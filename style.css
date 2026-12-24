@@ -5,8 +5,8 @@
    ========================================================================== */
 
 @font-face {
-  font-family: "Bricolage";
-  src: url("assets/fonts/bricolage-grotesque-var.woff2") format("woff2");
+  font-family: "Saira";
+  src: url("assets/fonts/saira-var.woff2") format("woff2");
   font-weight: 400 800;
   font-stretch: 75% 100%;
   font-style: normal;
@@ -21,13 +21,28 @@
   font-display: swap;
 }
 
-/* Metric-matched fallbacks keep the layout still while the fonts arrive. */
+/* Metric-matched fallbacks keep the layout still while the fonts arrive: one for running text,
+   one for the narrow titles. */
 @font-face {
-  font-family: "Bricolage Fallback";
+  font-family: "Saira Fallback";
   src: local("Arial"), local("Helvetica Neue"), local("Helvetica");
-  size-adjust: 96%;
-  ascent-override: 92%;
-  descent-override: 24%;
+  font-weight: 400;
+  font-stretch: 100%;
+  size-adjust: 99.5%;
+  ascent-override: 113.6%;
+  descent-override: 44.1%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: "Saira Fallback";
+  src: local("Arial Bold"), local("Arial-BoldMT"), local("Helvetica Neue Bold"), local("Helvetica Bold");
+  font-weight: 600 800;
+  font-stretch: 75%;
+  size-adjust: 74.4%;
+  ascent-override: 152%;
+  descent-override: 59%;
+  line-gap-override: 0%;
 }
 
 :root {
@@ -48,7 +63,7 @@
   --line-strong: rgba(147, 161, 181, 0.34);
   --rim: rgba(255, 214, 170, 0.17); /* the edge of a pane */
 
-  --font-sans: "Bricolage", "Bricolage Fallback", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-sans: "Saira", "Saira Fallback", "Segoe UI", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
 
   /* the type scale: labels never under 12px, running text never under 14px */
@@ -1327,6 +1342,18 @@ html[data-sound="on"] .sound-bars i {
   line-height: 1;
 }
 
+/* Saira has no arrow of its own: this one is drawn with the stroke of its bold */
+.story-arrow {
+  display: inline-block;
+  width: 0.9em;
+  height: 0.6em;
+  margin: 0 0.02em;
+  vertical-align: 0.04em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3.2;
+}
+
 .story-rail {
   display: none;
 }
@@ -1457,7 +1484,7 @@ html[data-sound="on"] .sound-bars i {
   margin: 0 0 12px;
   font-size: clamp(25px, 2.1vw, 30px);
   font-weight: 700;
-  font-stretch: 82%;
+  font-stretch: 75%;
   line-height: 1.05;
   text-wrap: balance;
 }
@@ -1709,7 +1736,7 @@ html[data-sound="on"] .sound-bars i {
   margin: 0;
   font-size: 29px;
   font-weight: 700;
-  font-stretch: 82%;
+  font-stretch: 75%;
   line-height: 1.05;
 }
 
@@ -2021,6 +2048,8 @@ html[data-sound="on"] .sound-bars i {
 
   .js .work {
     height: 340vh;
+    /* the stage grows as it flies past the camera: never the page */
+    overflow-x: clip;
   }
 
   .js .work-stage {
@@ -2193,7 +2222,7 @@ html[data-sound="on"] .sound-bars i {
   color: var(--foam);
   font-size: clamp(23px, 2.1vw, 31px);
   font-weight: 600;
-  font-stretch: 82%;
+  font-stretch: 75%;
   line-height: 1.16;
 }
 
@@ -2259,7 +2288,7 @@ html[data-sound="on"] .sound-bars i {
   color: var(--foam);
   font-size: 26px;
   font-weight: 700;
-  font-stretch: 80%;
+  font-stretch: 75%;
   line-height: 1.15;
 }
 
@@ -2292,7 +2321,7 @@ html[data-sound="on"] .sound-bars i {
   margin: 0;
   font-size: var(--t-card);
   font-weight: 700;
-  font-stretch: 80%;
+  font-stretch: 75%;
   line-height: 1.1;
 }
 
@@ -2435,7 +2464,7 @@ html[data-sound="on"] .sound-bars i {
   margin: 0 0 8px;
   font-size: var(--t-card);
   font-weight: 700;
-  font-stretch: 80%;
+  font-stretch: 75%;
   line-height: 1.12;
 }
 
@@ -2503,7 +2532,7 @@ html[data-sound="on"] .sound-bars i {
   color: var(--foam);
   font-size: clamp(24px, 2.2vw, 32px);
   font-weight: 600;
-  font-stretch: 82%;
+  font-stretch: 75%;
   line-height: 1.15;
   text-wrap: balance;
 }
@@ -3414,8 +3443,9 @@ html[data-sound="on"] .sound-bars i {
   padding-right: 40px;
   font-size: clamp(30px, 3vw, 46px);
   font-weight: 700;
-  font-stretch: 78%;
+  font-stretch: 75%;
   line-height: 0.95;
+  text-wrap: balance;
 }
 
 .detail-desc {
@@ -3813,6 +3843,7 @@ html.gate .sound-gate[hidden],
   color: var(--ink-soft);
   font-size: var(--t-lead);
   line-height: 1.6;
+  text-wrap: balance;
 }
 
 .gate-actions {

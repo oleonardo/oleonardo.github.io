@@ -41,7 +41,7 @@
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
     <link rel="manifest" href="site.webmanifest" />
-    <link rel="preload" href="assets/fonts/bricolage-grotesque-var.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="assets/fonts/saira-var.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="assets/fonts/jetbrains-mono-500.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="style.css" />
 
@@ -161,7 +161,11 @@
         <div class="story-stage">
           <header class="story-head">
             <p class="kicker mono">Linha do tempo</p>
-            <h2 id="historia-title" class="story-title">2013 → hoje</h2>
+            <h2 id="historia-title" class="story-title">
+              2013
+              <svg class="story-arrow" viewBox="0 0 24 16" role="img" aria-label="até"><path d="M1 8h20M14.5 1.5 21 8l-6.5 6.5" /></svg>
+              hoje
+            </h2>
           </header>
           <ol class="story-rail mono" id="story-rail" aria-label="Ir para um ano da linha do tempo">
             <li><button class="rail-year is-active" type="button" aria-current="step">2013</button></li>
