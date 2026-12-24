@@ -116,6 +116,7 @@
   // -------------------------------------------------------------------------
   const el = {
     canvas: $('#abyss'),
+    space: $('#space'),
     story: $('#historia'),
     work: $('#projetos'),
     orbit: $('#ai-governada'),
@@ -157,48 +158,132 @@
   const projectNames = el.projects.map((p) => $('.project-title', p).textContent.trim());
 
   const layout = { vw: 0, vh: 0, desktop: true, story: { top: 0, h: 1 }, work: { top: 0, h: 1 }, orbit: { top: 0, h: 1 }, contact: { top: 0, h: 1 } };
-  // With the guide on a desktop the deck reaches its last card early and holds it while
-  // the stage is still pinned: the guide runs off the end of it (avatar-scene.js,
-  // DECK_DWELL, the same share of the viewport).
-  const DECK_DWELL = 0.4;
-  const deckHold = () => (layout.desktop && doc.classList.contains('has-ledge') ? DECK_DWELL * layout.vh : 0);
+
+  // Where the page is, by its areas: laid out another way (a phone turned on its side), it
+  // is still there.
+  // (and from a page that runs on to one of pinned stages, or back, on the same card)
+  const place = { id: '', f: 0, kept: false, mark: null, tops: [] };
+  const AREAS = ['contact', 'orbit', 'work', 'story'];
+  function whereAt(y) {
+    const L = layout, id = AREAS.find((k) => y >= L[k].top - 4) || '';
+    place.id = id;
+    place.f = id ? clamp01((y - L[id].top) / Math.max(1, L[id].h - L.vh)) : y / Math.max(1, L.story.top);
+    place.mark = null;
+    if (id !== 'story' && id !== 'orbit') return;
+    let near = Infinity;
+    marks().forEach((m, i) => {
+      if (m.id !== id) return;
+      if (L.pins) {
+        const d = Math.abs(m.y() - y);
+        if (d < near) { near = d; place.mark = m; }
+      } else if (place.tops[i] <= y + L.vh * 0.45) place.mark = m;
+    });
+  }
+  // What there is to read along the two, in the page's order, and the scroll that has each up
+  // on its stage.
+  let marked = null;
+  function marks() {
+    if (marked) return marked;
+    const at = (id, n, y) => ({ id, n, y });
+    marked = el.items.map((n, i) => at('story', n, () => storyTop(i)));
+    el.beats.forEach((n, i) => {
+      marked.push(at('orbit', n, () => orbitTop(i)));
+      if (i === 1) el.phases.forEach((q, k) => marked.push(at('orbit', q, () => orbitTop(1, (k + 0.5) / 3))));
+      if (i === 2) el.layers.forEach((q, k) => marked.push(at('orbit', q, () => orbitTop(2, 0.06 + 0.86 * (1 - k / (el.layers.length - 1))))));
+      if (i === 3) el.levels.forEach((q, k) => marked.push(at('orbit', q, () => orbitTop(3, k * (STOP + LEG) + STOP * 0.5))));
+    });
+    return marked;
+  }
+  function backThere(sy, other) {
+    const L = layout, A = L[place.id], m = other && place.mark;
+    const y = Math.round(m ? (L.pins ? m.y() : m.n.getBoundingClientRect().top + window.scrollY - el.bar.getBoundingClientRect().bottom - 28) : A ? A.top + place.f * Math.max(0, A.h - L.vh) : place.f * L.story.top);
+    if (Math.abs(y - sy) < 3) return;
+    window.scrollTo({ top: y, behavior: 'instant' });
+    s.scrollY = window.scrollY;
+    s.snap = true;
+  }
 
   function measure() {
-    const sy = window.scrollY;
+    const sy = window.scrollY, vw = layout.vw, was = layout.spaced, pinned = layout.pins;
+    const areas = () => ['story', 'work', 'orbit', 'contact'].forEach((k) => { layout[k] = box(el[k]); });
     const box = (node) => {
       const r = node.getBoundingClientRect();
       return { top: r.top + sy, h: r.height };
     };
+    // (as it is laid out now, whatever has changed since the last time: a font come in, a
+    // page opened at one of its areas)
+    if (vw && !place.kept) { areas(); whereAt(sy); }
     layout.vw = window.innerWidth;
     layout.vh = window.innerHeight;
     layout.desktop = mqDesktop.matches;
-    layout.story = box(el.story);
-    layout.work = box(el.work);
-    layout.orbit = box(el.orbit);
-    layout.contact = box(el.contact);
-    painted.story = painted.deck = painted.year = painted.orbit = painted.warp = -1;
+    dress();
+    // (the page's areas are stages, pinned and run by the scroll: on a desktop, and wherever
+    // the cards stand in the space)
+    layout.spaced = spaced();
+    layout.pins = layout.desktop || layout.spaced;
+    areas();
+    if (vw && (vw !== layout.vw || !!was !== layout.spaced)) backThere(sy, !!pinned !== layout.pins);
+    place.kept = false;
+    place.tops = layout.pins ? [] : marks().map((m) => m.n.getBoundingClientRect().top + window.scrollY);
+    painted.story = painted.year = painted.orbit = painted.warp = -1;
     panel.measure();
-    if (!layout.desktop) clearInlineStyles();
+    if (!layout.pins) clearInlineStyles();
     // (where each card's middle is on the page, and along the deck: stacked, they turn by it)
     if (!layout.desktop) plates.forEach((P) => {
       const r = P.node.getBoundingClientRect();
-      P.midY = r.top + sy + r.height / 2;
+      P.midY = r.top + window.scrollY + r.height / 2;
       P.midX = r.left + r.width / 2 + (P.kind === 'deck' ? el.deck.scrollLeft : 0);
     });
     look.wasX = 9; // (laid out afresh)
+    if (flight) flight.resize(el.space.clientWidth || layout.vw, el.space.clientHeight || layout.vh);
     wake();
   }
 
+  // The page's cards out in the space, wherever there is a flight and the room for them: on
+  // a desktop, and on a phone or a tablet held upright.
+  let worn = ''; // '', 'stage' (its cards stand in the space, the page's stages pinned) or 'flow'
+  function dress() {
+    // (and on its side the screens and keys come along with the page, each behind what it is of)
+    const L = layout, mode = !flight ? '' : L.desktop || (L.vh >= 560 && L.vw / L.vh < 0.92) ? 'stage' : 'flow';
+    // (with the keyboard up the window is short for a while: that is no other layout)
+    if (mode === worn || (!L.desktop && spaced() && document.activeElement && document.activeElement.closest && document.activeElement.closest('.terminal-form'))) return;
+    clearInlineStyles();
+    if (worn && flight) flight.letGo();
+    worn = mode;
+    doc.classList.toggle('in-space', !!mode);
+    doc.classList.toggle('on-stage', mode === 'stage');
+    if (mode) {
+      flight.furnish({
+        flow: mode === 'flow',
+        years: el.items, phases: el.phases, layers: $('#layers'), levels: el.levels, seat: $('.seat-panel'), form: $('#terminal'), cases: el.projectCards, proof: $$('.proof > div'),
+        stage: el.orbitStage, beats: el.beats, bar: el.bar, head: $('.story-head'), rail: el.railBox, ways: [[el.railBox, 'story'], [el.orbitRail, 'orbit'], [el.ring, 'years']], last: $('.social'), foot: $('.footer'),
+        trims: [...$$('.legend-dot').map((n) => [n, n.classList.contains('is-teal') ? 'bulbt' : 'bulb', 'hero']), [$('.scroll-cue-line'), 'beam', 'hero'],
+          ...$$('.beat .help').map((n) => [n, 'lamp', `beat${el.beats.indexOf(n.closest('.beat'))}`])],
+        // what is pressed: where it is, and whether it is the lit one
+        keys: [['.hero', 'hero'], ['.beat-vision', 'vision'], ['.beat-seat', 'seat'], ['.contact', 'contact'], ['.free-bar', 'ship']]
+          .flatMap(([sel, at]) => $$(`${sel} :is(.btn, .seat, .social-link, .hero-exec)`).map((n) => [n, at, { lit: n.classList.contains('btn-amber'), dim: n.id === 'terminal-submit-btn' }])).concat($$('.land-btn').map((n) => [n, 'offer', { lit: true }])),
+        stops: $$('.route-bar button'),
+        letters: $$('.flight-hint kbd'),
+        wells: $$('.field :is(input, textarea)'),
+        // the shade under the text (as the style sheet has it: [on a desktop, on a tall screen])
+        shades: [[$('.hero'), [0, 1]], [el.orbitStage, [2, 3]], [$('.story-stage'), [-1, 3]], [$('.contact-info'), [-1, 6]], [el.orbitRail, [-1, 8], () => !!flight && flight.at > 9.95],
+          [el.workStage, [4, 5], () => el.workStage.matches('.is-live.is-pinned:not(.is-away)')]],
+        work: el.workStage,
+        scenes: [el.welcome, el.detail],
+        gate: $('#sound-gate'),
+      });
+    }
+  }
+
   function clearInlineStyles() {
-    el.heroInner.style.translate = el.deck.style.perspectiveOrigin = '';
-    el.items.concat(el.projects, el.beats, el.levels, [el.workStage, el.orbitStage, el.ring]).forEach((node) => {
+    el.heroInner.style.translate = '';
+    el.items.concat(el.beats, el.levels, [el.workStage, el.orbitStage, el.ring]).forEach((node) => {
       node.style.transform = '';
       node.style.opacity = '';
       node.style.visibility = '';
       node.style.pointerEvents = '';
       node.style.zIndex = '';
     });
-    markActiveProject();
   }
 
   // -------------------------------------------------------------------------
@@ -238,6 +323,7 @@
     };
     function draw(level) {
       const lean = reduced ? 0 : Math.max(-16, Math.min(16, P.v * 0.006));
+      if (flight) flight.panel.at({ x: P.x, level, face: P.face, lean });
       ship.style.transform = `translate3d(${P.x.toFixed(2)}px,0,0) rotate(${lean.toFixed(1)}deg) scaleX(${P.face})`;
       flame.style.transform = `scaleX(${(0.12 + 0.88 * level).toFixed(3)})`;
       gone.style.transform = `scaleX(${clamp01((P.x - P.from) / Math.max(1, P.to - P.from)).toFixed(4)})`;
@@ -245,7 +331,7 @@
       const at = Math.round((clamp01(P.y / P.max)) * FAR);
       if (at !== shown.km) km.textContent = (shown.km = at).toLocaleString('pt-BR');
       const warp = orbitState.rush > 0.12;
-      const say = warp ? 'Hiperespaço' : level > 0.04 ? 'Em voo' : 'Pairando';
+      const say = warp ? 'Hiperespaço' : s.roam ? 'Voo livre' : level > 0.04 ? 'Em voo' : 'Pairando';
       if (say !== shown.word) word.textContent = shown.word = say;
       const past = P.xs.filter((x) => x <= P.x + 1).length;
       if (past !== shown.past) {
@@ -283,6 +369,7 @@
         P.y = window.scrollY;
         P.x = place(P.y);
         shown.past = -1;
+        if (flight) flight.panel.measure({ xs: P.xs.slice(), from: P.from, to: P.to, a: P.xs[2] + 13, b: P.xs[3] - 13 });
         draw(0);
         tags.forEach((t) => { t.textContent = ''; });
       },
@@ -300,9 +387,14 @@
   const s = {
     scrollY: window.scrollY,
     storyP: 0,
-    workP: 0,
     orbitP: 0,
     warpP: 0,
+    offP: 0, // off from the hero to the road of the timeline
+    intoP: 0, // out of the timeline into the projects
+    endP: 0, // and from the last beat to the contact
+    snap: false, // (the next moment is there at once, not eased to)
+    roam: false, // flown by hand: the page is out of sight, and follows (see startFlight)
+    left: 0, // (and where it was left)
     jump: null,
     morph: 0,
     detail: false,
@@ -312,12 +404,13 @@
   };
   // Where the visitor looks from: the pointer, eased (-1..1, up is +). See stepDepth.
   const look = { x: 0, y: 0, toX: 0, toY: 0, wasX: 9, wasY: 9 };
-  const painted = { story: -1, gate: -1, deck: -1, year: -1, orbit: -1, warp: -1, stop: -1, phase: -1, layer: -1 };
+  const painted = { story: -1, gate: -1, year: -1, orbit: -1, warp: -1, stop: -1, phase: -1, layer: -1 };
 
   // -------------------------------------------------------------------------
-  // The sea
+  // The sky: the page's own (engine.js), or the space it flies through (flight.js), which
+  // comes up over it. engine: whichever of the two draws the figures of light.
   // -------------------------------------------------------------------------
-  let engine = null;
+  let engine = null, sky = null;
   let ladder = [];
   let level = 0;
 
@@ -334,6 +427,7 @@
       console.error(err);
       engine = null;
     }
+    sky = engine;
     if (!engine) {
       doc.classList.add('no-webgl');
       el.canvas.hidden = true;
@@ -363,15 +457,15 @@
   }
 
   function sizeCanvas() {
-    if (!engine) return;
-    engine.resize(el.canvas.clientWidth || window.innerWidth, el.canvas.clientHeight || window.innerHeight);
+    if (!sky) return;
+    sky.resize(el.canvas.clientWidth || window.innerWidth, el.canvas.clientHeight || window.innerHeight);
     wake();
   }
 
   // Frame-time watchdog: step down one rung when frames average slower than ~42 fps.
   const perf = { sum: 0, n: 0, since: 0, cooldown: 0 };
   function watchQuality(ms, now) {
-    if (!engine || level >= ladder.length - 1) return;
+    if (!sky || level >= ladder.length - 1) return;
     if (ms > 120 || now < perf.cooldown) { perf.sum = perf.n = 0; perf.since = now; return; }
     perf.sum += ms;
     perf.n++;
@@ -381,7 +475,7 @@
     perf.since = now;
     if (avg > 24) {
       level++;
-      engine.setQuality(ladder[level]);
+      sky.setQuality(ladder[level]);
       perf.cooldown = now + 2000;
     }
   }
@@ -414,16 +508,18 @@
     carry = 0;
 
     // After 20 s without any input the sea drifts at half the frame rate.
-    if (!reduced && now - s.lastInput > 20000 && (tick++ & 1)) {
+    if (!reduced && !s.roam && now - s.lastInput > 20000 && (tick++ & 1)) {
       carry = dt;
       raf = requestAnimationFrame(frame);
       return;
     }
 
     const settling = update(dt) | stepDepth(dt);
-    if (engine) {
-      engine.render(dt);
-      watchQuality(ms, now);
+    stepFlight(dt);
+    // (with the space over all of it there is nothing of this one to see)
+    if (sky && !(flight && flight.covers)) {
+      sky.render(dt);
+      if (!flight) watchQuality(ms, now);
     }
 
     const keepGoing = engine ? !reduced || engine.busy || settling : settling;
@@ -434,8 +530,10 @@
     }
   }
 
+  const chart = { x: 0, y: 0, s: 1, k: 1 };
   // Everything scroll-driven, computed from cached layout numbers.
   function update(dt) {
+    stepJump(dt);
     const L = layout;
     const y = s.scrollY;
     const vh = L.vh;
@@ -446,21 +544,30 @@
     s.morph = storyIn * (1 - workIn);
 
     const storyT = clamp01((y - L.story.top) / Math.max(1, L.story.h - vh));
-    const workT = clamp01((y - L.work.top) / Math.max(1, L.work.h - vh - deckHold()));
     // Into the orbit area: the screenful of scroll between the two stages is the jump.
     const warpT = clamp01((y + vh - L.orbit.top) / vh);
     const orbitT = clamp01((y - L.orbit.top) / Math.max(1, L.orbit.h - vh));
-    const k1 = reduced ? 1 : 1 - Math.exp(-dt * 7);
-    const k2 = reduced ? 1 : 1 - Math.exp(-dt * 16);
+    const intoT = clamp01((y + vh - L.work.top) / vh);
+    const endT = clamp01((y + vh - L.contact.top) / Math.max(1, Math.min(vh, L.contact.h)));
+    const at1 = reduced || s.snap;
+    s.snap = false;
+    const k1 = at1 ? 1 : 1 - Math.exp(-dt * 7);
+    const k2 = at1 ? 1 : 1 - Math.exp(-dt * 16);
     s.storyP += (storyT - s.storyP) * k1;
-    s.workP += (workT - s.workP) * k2;
     if (Math.abs(storyT - s.storyP) < 1e-4) s.storyP = storyT;
-    if (Math.abs(workT - s.workP) < 1e-4) s.workP = workT;
     s.orbitP += (orbitT - s.orbitP) * k1;
     s.warpP += (warpT - s.warpP) * k2;
     if (Math.abs(orbitT - s.orbitP) < 1e-4) s.orbitP = orbitT;
     if (Math.abs(warpT - s.warpP) < 1e-4) s.warpP = warpT;
-    stepJump(dt);
+    for (const [k, to] of [['offP', storyIn], ['intoP', intoT], ['endP', endT]]) {
+      s[k] += (to - s[k]) * k1;
+      if (Math.abs(to - s[k]) < 1e-4) s[k] = to;
+    }
+    // (through the gate on the clock, not the scroll: a link out of the projects)
+    if (s.jump && s.jump.gate) s.warpP = Math.max(s.warpP, ramp(s.jump.t, 0, 0.96));
+    // how far along the voyage that is (flight-map.js), and where the scroll is bound
+    s.way = s.offP + yearsAt(s.storyP) + s.intoP + s.warpP + orbitAt(s.orbitP).b + s.endP;
+    s.wayTo = storyIn + yearsAt(storyT) + intoT + (s.jump && s.jump.gate ? s.warpP : warpT) + orbitAt(orbitT).b + endT;
     const away = ramp(s.warpP, 0.08, 0.4); // (the projects' code rain, gone)
     const there = ramp(s.warpP, 0.5, 0.78); // (the orbit area, come up behind the streaks)
     const rush = Math.max(ramp(s.warpP, 0.1, 0.42) * (1 - ramp(s.warpP, 0.6, 0.94)), jumpRush());
@@ -477,10 +584,10 @@
 
     if (engine) {
       const t = engine.target;
-      t.morph = s.morph;
-      t.matrix = s.detail ? 0 : matrix;
+      t.morph = spaced() ? 0 : s.morph;
+      t.matrix = s.detail || flies() ? 0 : matrix;
       t.neural = contactIn;
-      t.orbit = s.detail ? 0 : there * (1 - contactIn);
+      t.orbit = s.detail || spaced() ? 0 : there * (1 - contactIn);
       t.warp = reduced ? 0 : rush;
       t.beat = O.b;
       t.phase = orbitState.phase;
@@ -497,8 +604,10 @@
       t.sky = (aside ? 0.4 : 1) * (open + (0.62 - open) * there) * (1 - 0.35 * contactIn);
       t.climb = (y / vh) * 0.17;
       const tall = L.vw / vh;
-      if (L.desktop) engine.setChart(tall * 0.484, 0.02, Math.min(0.88, (tall * 0.484 - 0.03) / 0.95), 1); // (behind the guide: anchorFor in avatar-scene.js)
-      else engine.setChart(0, 0.4, Math.min(0.62, tall * 0.98), 0.55);
+      Object.assign(chart, L.desktop
+        ? { x: tall * 0.484, y: 0.02, s: Math.min(0.88, (tall * 0.484 - 0.03) / 0.95), k: 1 } // (behind the guide: anchorFor in avatar-scene.js)
+        : { x: 0, y: 0.4, s: Math.min(0.62, tall * 0.98), k: 0.55 });
+      if (!flight) engine.setChart(chart.x, chart.y, chart.s, chart.k); // (in the space it keeps its place in the sky: flight.js)
       engine.setStage(L.desktop ? 0.48 : 0, L.desktop ? 1 : 0.2); // (stacked, they stand behind the text: faint)
       t.grid = s.detail ? 1 : 0;
       t.welcome = s.welcome ? 1 : 0;
@@ -518,16 +627,16 @@
       engine.setCamera(s.detail ? 14 : 0, s.detail ? 8 : 13);
     }
 
-    if (L.desktop) {
+    if (L.pins) {
       // With the guide's time tunnels the cards hold on a moment as the stage lets go:
       // it flies out through the last one while that is still in view.
       const hold = doc.classList.contains('has-tunnels') ? vh * 0.3 : 0;
-      placeStory(s.storyP, hold ? storyIn * (1 - clamp01((y + vh - L.work.top - hold) / (vh * 0.5))) : s.morph);
-      placeDeck(s.workP);
+      if (spaced()) placeYears(yearsAt(s.storyP));
+      else placeStory(s.storyP, hold ? storyIn * (1 - clamp01((y + vh - L.work.top - hold) / (vh * 0.5))) : s.morph);
       placeWarp(s.warpP, y);
       placeOrbit(s.orbitP, O);
     }
-    return s.storyP !== storyT || s.workP !== workT || s.orbitP !== orbitT || s.warpP !== warpT || !!s.jump;
+    return Math.abs(s.way - s.wayTo) > 1e-3 || !!s.jump;
   }
 
   // -------------------------------------------------------------------------
@@ -554,10 +663,11 @@
     return { b: 0, sub: 0 };
   }
   // the scroll that lands on a beat, a little way into its hold
-  function orbitTop(i) {
+  function orbitTop(i, sub) {
     let x = 0;
     for (let k = 0; k < i; k++) x += ORBIT.hold[k] + ORBIT.cross;
-    if (i) x += 0.04;
+    if (sub) x += sub * ORBIT.hold[i];
+    else if (i) x += 0.04;
     return layout.orbit.top + (x / ORBIT_LEN) * (layout.orbit.h - layout.vh);
   }
   // the platform's layer in focus, from the foundation (0) up to the experience (4)
@@ -573,6 +683,25 @@
     const i = Math.min(3, Math.floor(O.sub / (STOP + LEG)));
     return 0.125 + 0.25 * (i + (i < 3 ? ramp(O.sub - i * (STOP + LEG), STOP, STOP + LEG) : 0));
   };
+
+  // The road of the years stops at each stage for a while (the text is read there) and goes
+  // on to the next: hold, cross in screenfuls, as above.
+  const YEARS = { hold: 0.5, cross: 0.9 }, YEARS_LEN = YEARS.hold * 4 + YEARS.cross * 3;
+  const DRIFT = [0, 0.02, 0.036, 0.005, 0]; // (of the way to each stage: the longer that is the less)
+  // progress through the timeline -> how far along its stages, 0..3 (still moving a little
+  // while it holds, so that what is near keeps sliding over what is far)
+  function yearsAt(p) {
+    if (!flies()) return p * (N - 1);
+    let x = p * YEARS_LEN;
+    for (let i = 0; i < N; i++) {
+      const a = i - DRIFT[i], b = i + DRIFT[i + 1];
+      if (x <= YEARS.hold || i === N - 1) return a + (b - a) * clamp01(x / YEARS.hold);
+      x -= YEARS.hold;
+      if (x < YEARS.cross) return b + (i + 1 - DRIFT[i + 1] - b) * (x / YEARS.cross);
+      x -= YEARS.cross;
+    }
+    return N - 1;
+  }
 
   // The jump: the projects' stage, still where it was, flies past the camera; then the
   // new one comes up out of the distance, already in its place.
@@ -596,7 +725,7 @@
       S.transform = S.opacity = S.visibility = '';
     } else {
       const d = p <= 0 ? 0 : Math.max(-L.vh, Math.min(0, y - L.orbit.top));
-      S.transform = `translate3d(0, ${d.toFixed(1)}px, 0) scale(${(reduced ? 1 : 0.8 + 0.2 * come).toFixed(4)})`;
+      S.transform = `translate3d(0, ${d.toFixed(1)}px, 0) scale(${(reduced || spaced() ? 1 : 0.8 + 0.2 * come).toFixed(4)})`;
       S.opacity = come.toFixed(3);
       S.visibility = come <= 0 ? 'hidden' : '';
     }
@@ -610,7 +739,7 @@
       const off = O.b - i, k = ramp(Math.abs(off), 0.05, 0.5), on = k < 1;
       node.style.opacity = on ? (1 - k).toFixed(3) : '0';
       node.style.visibility = on ? '' : 'hidden';
-      node.style.transform = `translate3d(0, ${(-Math.sign(off) * k * 46).toFixed(1)}px, 0)`;
+      node.style.transform = spaced() ? '' : `translate3d(0, ${(-Math.sign(off) * k * 46).toFixed(1)}px, 0)`; // (its cards stand in the space there)
       node.classList.toggle('is-on', k < 0.5);
     });
     const stop = Math.round(O.b);
@@ -642,7 +771,7 @@
   }
 
   function scrollToBeat(i) {
-    if (!layout.desktop) {
+    if (!layout.pins) {
       el.beats[i].scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
       return;
     }
@@ -653,54 +782,212 @@
 
   // Straight there from a link (the menu, the hero's line for companies): the page goes
   // dark, the jump runs on the clock and the new area comes up behind it, instead of the
-  // whole page rushing by. The guide flies it too (avatar-scene.js: WARP.time, the same).
-  const JUMP = 2.1;
+  // whole page rushing by. The guide flies it too (avatar-scene.js: WARP.time, the same,
+  // for the one to AI Governada). Out of the projects, that one is flown through the gate.
+  const JUMP = { orbit: 2.1, other: 1.5 };
   function stepJump(dt) {
     const J = s.jump;
     if (!J) return;
-    J.t += Math.min(dt, 0.05) / JUMP;
+    J.t += Math.min(dt, 0.05) / J.time;
     if (!J.moved && J.t >= 0.45) {
       J.moved = true;
-      window.scrollTo({ top: Math.round(layout.orbit.top), behavior: 'instant' });
+      window.scrollTo({ top: J.top(), behavior: 'instant' });
       s.scrollY = window.scrollY;
-      s.warpP = 1;
-      s.orbitP = 0;
-      s.storyP = s.workP = 1;
-      el.orbit.focus({ preventScroll: true });
+      s.snap = true;
+      if (!J.to.hasAttribute('tabindex')) J.to.tabIndex = -1;
+      J.to.focus({ preventScroll: true });
     }
     const main = el.orbit.parentElement.style;
     main.transition = 'none';
-    main.opacity = (J.t < 0.45 ? 1 - ramp(J.t, 0, 0.2) : ramp(J.t, 0.68, 0.94)).toFixed(3);
+    main.opacity = (J.t < 0.45 ? 1 - ramp(J.t, 0, 0.2) : ramp(J.t, J.time > 2 ? 0.68 : 0.6, 0.94)).toFixed(3);
     if (J.t >= 1) {
       s.jump = null;
       main.opacity = main.transition = '';
     }
   }
   const jumpRush = () => (s.jump ? ramp(s.jump.t, 0.03, 0.26) * (1 - ramp(s.jump.t, 0.6, 0.9)) : 0);
+  // where a section starts, along the voyage and in the page
+  const PLACES = {
+    inicio: { s: 0, top: () => 0 },
+    historia: { s: 1, top: () => Math.round(layout.story.top) },
+    projetos: { s: 5, top: () => Math.round(layout.work.top) },
+    'ai-governada': { s: 6, top: () => Math.round(layout.orbit.top) },
+    contato: { s: 11, top: () => Math.round(layout.contact.top) },
+  };
+  // All there is to fly to, by hand: each with the part of the page it is (flight-free.js).
+  // (a page that runs on, with nothing pinned: where the card itself comes into view)
+  const placed = (node, or) => (layout.pins ? or() : Math.round(node.getBoundingClientRect().top + window.scrollY - layout.vh * 0.24));
+  const stations = () => [
+    { id: 'inicio', i: 0, s: 0, name: 'Início', top: () => 0 },
+    ...el.items.map((node, i) => ({ id: 'historia', i, s: 1 + i, name: el.rail[i].textContent.trim(), top: () => placed(node, () => Math.round(storyTop(i))) })),
+    ...el.projects.map((node, i) => ({ id: 'projetos', i, s: 5, name: node.dataset.short, top: () => stopTop(i) })),
+    ...el.beats.map((node, i) => ({ id: 'ai-governada', i, s: 6 + i, name: el.stops[i].textContent.trim(), top: () => placed(node, () => Math.round(orbitTop(i))) })),
+    { id: 'contato', i: 0, s: 11, name: 'Contato', top: () => Math.round(layout.contact.top) },
+  ];
   document.addEventListener('click', (e) => {
-    const a = e.target.closest && e.target.closest('a[href="#ai-governada"]');
-    if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    const a = e.target.closest && e.target.closest('a[href^="#"]');
+    const id = a ? a.getAttribute('href').slice(1) : '';
+    if (!PLACES[id] || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey) return;
     if (reduced || !engine) return; // (a plain link then)
-    e.preventDefault();
-    if (s.jump) return;
-    const y = window.scrollY, L = layout;
-    if (location.hash !== '#ai-governada') history.pushState(null, '', '#ai-governada');
-    // (already there: just back to its start)
-    if (y > L.orbit.top - L.vh * 0.5 && y < L.contact.top - L.vh * 0.5) {
-      window.scrollTo({ top: Math.round(L.orbit.top), behavior: 'smooth' });
+    // (flown by hand, it is flown there, and lands)
+    if (s.roam) {
+      e.preventDefault();
+      if (location.hash !== `#${id}`) history.pushState(null, '', `#${id}`);
+      flight.visit(PLACES[id].s);
       return;
     }
-    s.jump = { t: 0, moved: false };
+    // (the next one along is flown to, by the scroll itself)
+    if (id !== 'ai-governada' && !(flight && Math.abs(PLACES[id].s - s.way) > 1.6)) return;
+    e.preventDefault();
+    jumpTo(id);
+  });
+  function jumpTo(id) {
+    if (s.jump) return;
+    const y = window.scrollY, L = layout, P = PLACES[id];
+    if (location.hash !== `#${id}`) history.pushState(null, '', `#${id}`);
+    // (already there: just back to its start)
+    if (id === 'ai-governada' && y > L.orbit.top - L.vh * 0.5 && y < L.contact.top - L.vh * 0.5) {
+      window.scrollTo({ top: P.top(), behavior: 'smooth' });
+      return;
+    }
+    const orbit = id === 'ai-governada';
+    s.jump = { t: 0, moved: false, to: $(`#${id}`), top: P.top, time: orbit ? JUMP.orbit : JUMP.other, gate: orbit && !!flight && s.way > 4.6 && s.way < 6 && !s.roam };
     markInput();
     wake();
-  });
+  }
+
+  // -------------------------------------------------------------------------
+  // The space the whole page flies through, run by its scroll; over the projects, a flight
+  // from world to world (flight.js). It is fetched as soon as the page is up, and comes up
+  // over the first sky. Without WebGL 2, with reduced motion or a poor connection, that sky
+  // stays and the cases are what they are in the page: a row of cards.
+  // -------------------------------------------------------------------------
+  let flight = null, flightAsked = false;
+  const flies = () => doc.classList.contains('has-flight');
+  // (and the page's cards are screens in it: from when it is up)
+  const spaced = () => doc.classList.contains('on-stage');
+  const M = el.projects.length;
+  const conn = navigator.connection || {};
+  if (!reduced && el.space && 'WebGL2RenderingContext' in window && !conn.saveData && !/(^|-)2g$/.test(conn.effectiveType || '')) doc.classList.add('has-flight');
+  function noFlight(err, again) {
+    if (err) console.warn('[flight] not started:', err);
+    if (flight) { flight.letGo(); flight.drop(); }
+    doc.classList.remove('in-space', 'on-stage');
+    worn = '';
+    flight = window.abissalFlight = null;
+    engine = sky;
+    el.space.classList.remove('is-on');
+    el.workStage.classList.remove('is-live', 'is-ready');
+    if (!again) doc.classList.remove('has-flight');
+    sizeCanvas();
+    setDeckHud(0, 0);
+    measure();
+  }
+  // The graphics card may take it all away (short of memory, back from sleep): the page goes
+  // on over its first sky, and a moment later the space is made again, on a canvas of its
+  // own. The second time a lighter one; after that the page stays without.
+  let losses = 0, turn = 0;
+  function lostFlight() {
+    turn++;
+    if (++losses > 2) { noFlight('context lost'); return; }
+    noFlight('context lost', true);
+    const fresh = el.space.cloneNode(false);
+    el.space.replaceWith(fresh);
+    el.space = fresh;
+    const again = () => { if (document.hidden) { document.addEventListener('visibilitychange', again, { once: true }); return; } flightAsked = false; startFlight(); };
+    setTimeout(again, 1600);
+  }
+  function startFlight() {
+    if (flightAsked || !flies()) return;
+    flightAsked = true;
+    const mine = ++turn;
+    el.space.addEventListener('webglcontextlost', lostFlight, { once: true }); // (it may be while it is still being made)
+    const low = losses > 1 || matchMedia('(pointer: coarse)').matches || Math.min(screen.width, screen.height) < 820 || (navigator.hardwareConcurrency || 8) < 4;
+    import('./flight.js')
+      .then((m) => m.start({ stage: el.workStage, canvas: el.space, low, places: stations() }))
+      .then((f) => {
+        if (mine !== turn) { f.drop(); return; }
+        flight = window.abissalFlight = f;
+        // (the figures of light go on from where they are, drawn in there now)
+        const figures = sky && window.Abyss.create(el.space, { gl: f.gl, from: sky, reducedMotion: false, count: ladder[0].count, dpr: ladder[0].dpr, stages: spans.length, years: spans[spans.length - 1][1] });
+        if (figures) f.over = engine = figures;
+        f.onAsk = (i) => { if (stopAt(s.scrollY) !== i || !f.pinned) window.scrollTo({ top: stopTop(i), behavior: 'instant' }); };
+        f.onGate = () => jumpTo('ai-governada');
+        // By hand the page is out of sight (html.is-flying), and only follows: at each place
+        // it comes to, it is at what that is on it, so that landing there is being there.
+        f.onFree = (on) => {
+          s.roam = on;
+          s.left = window.scrollY;
+          doc.classList.toggle('is-flying', on);
+          const at = document.activeElement;
+          if (on && at && at !== document.body && at.closest('main')) at.blur();
+          markInput();
+          wake();
+          panel.wake();
+        };
+        f.onPlace = (o) => {
+          const y = Math.min(o.top(), doc.scrollHeight - layout.vh);
+          if (Math.abs(y - window.scrollY) > 1) window.scrollTo({ top: y, behavior: 'instant' });
+          s.scrollY = s.left = window.scrollY;
+          s.snap = true;
+          panel.wake();
+        };
+        f.onOpen = (node, door) => {
+          const guide = window.avatarGuide;
+          openProject(node.dataset.project, node, !!(guide && guide.caseIn && guide.caseIn(node)), door);
+        };
+        f.onLeft = () => {
+          // (the keyboard is back where it was: on the way into the world)
+          const btn = openNode && $('.project-open', openNode);
+          if (btn && (document.activeElement === document.body || !document.activeElement)) btn.focus({ preventScroll: true });
+        };
+        el.workStage.classList.add('is-ready');
+        measure();
+      })
+      .catch(noFlight);
+  }
+  // the scroll's world, and the scroll that is in the middle of one's stretch
+  const stopAt = (y) => Math.min(M - 1, Math.floor(clamp01((y - layout.work.top) / Math.max(1, layout.work.h - layout.vh)) * M));
+  const stopTop = (i) => Math.round(layout.work.top + ((i ? i + 0.5 : 0.02) / M) * (layout.work.h - layout.vh));
+  // (the question on the way in, still to be answered)
+  // Whether a card, or a key of the page, goes by behind the key that takes off (where the
+  // page is longer than the screen): looked at now and then.
+  let coverT = 0, cover = false;
+  function covered() {
+    const now = performance.now();
+    if (now - coverT < 200) return cover;
+    coverT = now;
+    const key = $('.pilot-btn');
+    if (!key || s.roam) return (cover = false);
+    const r = key.getBoundingClientRect();
+    return (cover = [[r.left - 6, r.top - 6], [r.right + 4, r.top - 6], [r.left - 6, r.bottom + 6], [r.right + 4, r.bottom + 6]].some(([x, y]) =>
+      document.elementsFromPoint(x, y).some((n) => n.matches('.capsule, .btn:not(.pilot-btn), .social-link, .seat, input, textarea') && !n.closest('.free-hud'))));
+  }
+  const gateEl = document.getElementById('sound-gate'), gateUp = () => !!gateEl && !gateEl.hidden;
+  function stepFlight(dt) {
+    if (!flies()) return;
+    const L = layout, y = s.scrollY;
+    if (!flight) return;
+    const J = s.jump;
+    flight.pinned = y >= L.work.top - 2 && y <= L.work.top + L.work.h - L.vh + 2 && !J;
+    // (coming up it takes the sky over; left by a link, it goes with the page)
+    const k = ramp(clamp01((y + L.vh - L.work.top) / (L.vh * 0.62)), 0.1, 1) * (y > L.orbit.top && !(J && J.gate) ? 0 : 1);
+    const guide = window.avatarGuide;
+    flight.frame(dt, {
+      s: s.way, goal: s.wayTo, jump: !!J && !J.moved && !J.gate, look, chart, aside: s.welcome, shut: s.detail || doc.classList.contains('is-locked') || gateUp(), under: covered(), stacked: !L.pins, tall: !L.desktop && L.pins, page: J && el.orbit.parentElement.style.opacity ? +el.orbit.parentElement.style.opacity : 1,
+      phase: orbitState.phase, layer: orbitState.layer, road: orbitState.road, seat: seatAt,
+      shift: Math.min(0, L.orbit.top + L.orbit.h - (el.orbitStage.offsetHeight || L.vh) - y),
+      k, pinned: flight.pinned, away: !!(guide && guide.away && guide.away()), index: stopAt(y),
+    });
+  }
 
   // The seat at the table: each one's own question. A tab list, arrows and all.
   const seats = $$('.seat');
-  let seatPicked = '';
+  let seatPicked = '', seatAt = 0;
   function pickSeat(btn, focus) {
     const data = SEATS[btn.dataset.seat];
     seatPicked = data.as;
+    seatAt = seats.indexOf(btn);
     seats.forEach((b) => {
       const on = b === btn;
       b.setAttribute('aria-selected', String(on));
@@ -710,7 +997,8 @@
     panel.setAttribute('aria-labelledby', btn.id);
     $('#seat-ask').textContent = data.ask;
     $('#seat-answer').textContent = data.answer;
-    if (!reduced && panel.animate) panel.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 380, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
+    if (spaced()) flight.relay(); // (its screen is as tall as what is on it)
+    if (!reduced && !spaced() && panel.animate) panel.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 380, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
     if (focus) btn.focus({ preventScroll: true });
   }
   seats.forEach((btn, i) => {
@@ -780,6 +1068,18 @@
       el.items[i].classList.toggle('is-focus', on);
       if (!on && s.hover === el.cards[i]) setHover(null);
     }
+    paintRail(p);
+  }
+  // In the space each stage is a station (flight-objects.js), and its text is on the screen
+  // by it: here, only which one it is at.
+  function placeYears(f) {
+    if (Math.abs(f - painted.story) < 1e-5) return;
+    painted.story = f;
+    const at = Math.round(f);
+    el.items.forEach((node, i) => node.classList.toggle('is-focus', i === at && Math.abs(f - at) < 0.2));
+    paintRail(f / (N - 1));
+  }
+  function paintRail(p) {
     if (el.railBox) el.railBox.style.setProperty('--p', p.toFixed(4));
     const year = Math.round(p * (N - 1));
     if (year !== painted.year) {
@@ -792,45 +1092,13 @@
     }
   }
 
-  // Projects coverflow: the card nearest the centre is the active one.
-  const M = el.projects.length;
+  // The row of cards (no flight): the one in the middle is on air.
   let activeProject = 0;
-  function placeDeck(p) {
-    if (Math.abs(p - painted.deck) < 1e-5) return;
-    painted.deck = p;
-    const f = p * (M - 1);
-    for (let i = 0; i < M; i++) {
-      const node = el.projects[i];
-      const rel = i - f;
-      const abs = Math.abs(rel);
-      const sign = rel < 0 ? -1 : rel > 0 ? 1 : 0;
-      const x = sign * Math.min(abs, 2.4) * 280;
-      const z = -Math.min(abs, 3) * 250;
-      const ry = -sign * Math.min(abs, 1.5) * 22;
-      const scale = Math.max(0.48, 1 - Math.min(abs, 2.5) * 0.17);
-      node.style.transform = `translate(-50%, -50%) translate3d(${x.toFixed(1)}px, 0, ${z.toFixed(1)}px) rotateY(${ry.toFixed(1)}deg) scale(${scale.toFixed(3)})`;
-      const P = plateOf.get(el.projectCards[i]);
-      P.yaw = ry;
-      P.px = x / (1600 - z);
-      node.style.opacity = Math.max(0, 1 - abs * 0.3).toFixed(3);
-      node.style.zIndex = String(1000 - Math.round(abs * 100));
-      node.classList.toggle('is-active', abs < 0.5);
-    }
-    setDeckHud(Math.round(f), p);
-  }
-
   function setDeckHud(index, progress) {
-    if (index !== activeProject || progress === 0) {
-      activeProject = index;
-      el.deckIndex.textContent = String(index + 1).padStart(2, '0');
-      el.deckName.textContent = projectNames[index] || '';
-      if (!layout.desktop) markActiveProject();
-    }
+    activeProject = index;
+    el.deckIndex.textContent = String(index + 1).padStart(2, '0');
+    el.deckName.textContent = projectNames[index] || '';
     el.deckFill.style.transform = `scaleX(${progress.toFixed(4)})`;
-  }
-
-  // Phones and tablets: the channel in the middle of the deck is on air.
-  function markActiveProject() {
     el.projects.forEach((node, i) => node.classList.toggle('is-active', i === activeProject));
   }
 
@@ -845,6 +1113,8 @@
     'scroll',
     () => {
       s.scrollY = window.scrollY;
+      // (scrolled on by the visitor: down, to wherever that is)
+      if (s.roam && flight && Math.abs(s.scrollY - s.left) > 24 && !flight.pull()) s.left = s.scrollY;
       markInput();
       wake();
       panel.wake();
@@ -877,6 +1147,7 @@
 
   let resizeTimer = 0;
   window.addEventListener('resize', () => {
+    if (!place.kept) { whereAt(s.scrollY); place.kept = true; }
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(measure, 120);
   });
@@ -1018,13 +1289,10 @@
     if (Math.abs(look.x - look.wasX) + Math.abs(look.y - look.wasY) > 1e-3) {
       look.wasX = look.x;
       look.wasY = look.y;
-      // the hero's text, nearer than the sky behind it; the ring, about the card in front;
-      // the deck, seen from a little to the side (its front card holds still: the guide
-      // stands on it)
+      // the hero's text, nearer than the sky behind it; the ring, about the card in front
       if (L.desktop) {
+        if (!spaced()) el.ring.style.transform = `rotateX(${pitch.toFixed(3)}deg) rotateY(${yaw.toFixed(3)}deg)`;
         el.heroInner.style.translate = `${(-look.x * 9).toFixed(2)}px ${(look.y * 6).toFixed(2)}px`;
-        el.ring.style.transform = `rotateX(${pitch.toFixed(3)}deg) rotateY(${yaw.toFixed(3)}deg)`;
-        el.deck.style.perspectiveOrigin = `calc(50% + ${(look.x * 190).toFixed(1)}px) calc(50% - ${(look.y * 26).toFixed(1)}px)`;
       }
     }
     for (const P of plates) {
@@ -1059,11 +1327,14 @@
   }
 
   // Year rail: travel straight to a year of the story.
-  function scrollToStory(i) {
+  function storyTop(i) {
     const L = layout;
     const n = el.items.length;
-    const top = L.story.top + (n > 1 ? i / (n - 1) : 0) * (L.story.h - L.vh);
-    window.scrollTo({ top: Math.round(top), behavior: reduced ? 'auto' : 'smooth' });
+    const at = flies() ? (i * (YEARS.hold + YEARS.cross) + YEARS.hold * (i ? 0.3 : 0)) / YEARS_LEN : n > 1 ? i / (n - 1) : 0;
+    return L.story.top + at * (L.story.h - L.vh);
+  }
+  function scrollToStory(i) {
+    window.scrollTo({ top: Math.round(storyTop(i)), behavior: reduced ? 'auto' : 'smooth' });
   }
   el.rail.forEach((btn, i) => btn.addEventListener('click', () => scrollToStory(i)));
   // Desktop ring: a click on the card above or below brings that year to the front.
@@ -1075,95 +1346,26 @@
     });
   });
 
-  // Projects: centre a side card first, open the active one. On desktop the deck is
-  // driven by the page scroll; on phones and tablets it is its own horizontal scroller.
-  // (phones and tablets: the scroll that centres card i, as far as the deck allows)
+  // Projects. In the flight a card is up when its world is in front, and its button goes
+  // in; as a row, a side card comes to the middle first (el.deck scrolls sideways).
   function deckLeftFor(i) {
     const deck = el.deck.getBoundingClientRect();
     const card = el.projects[i].getBoundingClientRect();
     const left = el.deck.scrollLeft + card.left + card.width / 2 - (deck.left + deck.width / 2);
     return Math.round(Math.max(0, Math.min(el.deck.scrollWidth - el.deck.clientWidth, left)));
   }
-  function isCentred(i) {
-    if (layout.desktop) return i === activeProject;
-    return Math.abs(deckLeftFor(i) - el.deck.scrollLeft) < 8;
-  }
-  function scrollToProject(i) {
-    const L = layout;
-    if (!L.desktop) {
-      el.deck.scrollTo({ left: deckLeftFor(i), behavior: reduced ? 'auto' : 'smooth' });
-      return;
-    }
-    const top = L.work.top + (M > 1 ? i / (M - 1) : 0) * (L.work.h - L.vh - deckHold());
-    window.scrollTo({ top: Math.round(top), behavior: reduced ? 'auto' : 'smooth' });
-  }
-
-  // The guide makes a show of opening a case: a few hops on the card, one big jump,
-  // and the card gives way under it; the case opens from there. Without the guide on
-  // that card (phones, reduced motion, mid-journey) it opens straight away, and a second
-  // click opens it at once.
-  let caseShow = null;
-  function openCase(node) {
-    const guide = window.avatarGuide;
-    if (caseShow) {
-      if (guide && guide.caseNow) guide.caseNow();
-      return;
-    }
-    const show = guide && guide.caseJump ? guide.caseJump(node) : null;
-    if (!show) {
-      openProject(node.dataset.project, node);
-      return;
-    }
-    caseShow = node;
-    show.then((go) => {
-      caseShow = null;
-      // (the guide goes on to the case and starts the video itself, once it is sat there)
-      if (go) openProject(node.dataset.project, node, !!(guide.perching && guide.perching()));
-    });
-  }
-  // (off to another case meanwhile: the show stops and nothing opens)
-  function stopCaseShow(node) {
-    const guide = window.avatarGuide;
-    if (caseShow && caseShow !== node && guide && guide.caseStop) guide.caseStop();
-  }
-
   el.projects.forEach((node, i) => {
-    const btn = $('.project-open', node);
-    // A click on a side card brings it to the centre (forward or back); only the
-    // card in focus opens its case.
-    btn.addEventListener('click', () => {
-      stopCaseShow(node);
-      if (!isCentred(i)) {
-        scrollToProject(i);
-        return;
-      }
-      openCase(node);
-    });
-    btn.addEventListener('focus', () => {
-      if (layout.desktop && !node.classList.contains('is-active')) {
-        stopCaseShow(node);
-        scrollToProject(i);
-      }
+    $('.project-open', node).addEventListener('click', () => {
+      if (flight) flight.ask(i);
+      else if (Math.abs(deckLeftFor(i) - el.deck.scrollLeft) >= 8) el.deck.scrollTo({ left: deckLeftFor(i), behavior: reduced ? 'auto' : 'smooth' });
+      else openProject(node.dataset.project, node);
     });
   });
-
-  // Desktop deck: arrow keys move between channels.
-  el.deck.addEventListener('keydown', (e) => {
-    if (!layout.desktop || (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft')) return;
-    const next = Math.max(0, Math.min(M - 1, activeProject + (e.key === 'ArrowRight' ? 1 : -1)));
-    if (next === activeProject) return;
-    e.preventDefault();
-    stopCaseShow(el.projects[next]);
-    scrollToProject(next);
-    $('.project-open', el.projects[next]).focus({ preventScroll: true });
-  });
-
-  // Phones: the deck is a native horizontal scroller; keep the HUD in sync.
   let deckRaf = 0;
   el.deck.addEventListener(
     'scroll',
     () => {
-      if (layout.desktop || deckRaf) return;
+      if (flies() || deckRaf) return;
       deckRaf = requestAnimationFrame(() => {
         deckRaf = 0;
         const max = el.deck.scrollWidth - el.deck.clientWidth;
@@ -1183,6 +1385,7 @@
   const canPortal = typeof document.startViewTransition === 'function' && !reduced;
   let portalBusy = false;
   let openNode = null;
+  let openDoor = null; // (what its video came out of, and goes back into)
 
   function portal(from, to, change, closing) {
     if (!canPortal || portalBusy || !from || !to || !from.getClientRects().length) return false;
@@ -1224,7 +1427,7 @@
 
   function sceneTarget(dialog) {
     if (dialog === el.welcome) return $('#hero-welcome-btn');
-    return openNode ? $('.project-media', openNode) : null;
+    return openDoor || (openNode ? $('.project-media', openNode) : null);
   }
 
   const closing = new Set();
@@ -1268,6 +1471,7 @@
   function sceneClosed(dialog) {
     if (dialog === el.welcome) s.welcome = false;
     if (dialog === el.detail) {
+      if (s.detail && flight) flight.leave();
       s.detail = false;
       doc.classList.remove('is-detail');
     }
@@ -1379,7 +1583,7 @@
     });
   }
 
-  function openProject(key, node, hold) {
+  function openProject(key, node, hold, door) {
     const data = PROJECTS[key];
     if (!data) return;
     $('#detail-tags').textContent = data.tag;
@@ -1395,6 +1599,7 @@
     v.src = data.video;
     v.muted = false; // (see the play button: a start without sound is for that once)
     openNode = node || null;
+    openDoor = door || null;
     const show = () => {
       s.detail = true;
       doc.classList.add('is-detail');
@@ -1404,7 +1609,7 @@
       if (el.detail.classList.contains('is-held') && !(guide && guide.perching && guide.perching())) el.detailPlay.click();
     };
     holdVideo(!!hold && !!el.detailPlay);
-    if (portal(node ? $('.project-media', node) : null, $('.video-frame', el.detail), show)) el.detail.classList.add('via-portal');
+    if (portal(sceneTarget(el.detail), $('.video-frame', el.detail), show)) el.detail.classList.add('via-portal');
     else show();
     if (hold && el.detailPlay) return;
     const p = v.play();
@@ -1481,6 +1686,7 @@
     await wait(700);
     line('SYSTEM: DISPARANDO PACOTE DE DADOS PARA LEONARDO DE OLIVEIRA!', 'key', true);
     const origin = guide ? guide.fire() : null;
+    if (flight) flight.send(); // (the dish turns to it, and off it goes)
 
     const done = (ok) => {
       if (ok) {
@@ -1531,7 +1737,8 @@
   // Boot: paint first, then light the sea.
   // -------------------------------------------------------------------------
   measure();
-  const boot = () => setTimeout(startEngine, 0);
+  if (!flies()) setDeckHud(0, 0);
+  const boot = () => setTimeout(() => { startEngine(); startFlight(); }, 0);
   if (document.readyState === 'complete') requestAnimationFrame(boot);
   else requestAnimationFrame(() => requestAnimationFrame(boot));
 })();

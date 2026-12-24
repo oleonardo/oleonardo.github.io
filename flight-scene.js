@@ -1,0 +1,1843 @@
+// The space the whole page flies through: the sky, the sun, the four worlds of the
+// projects, the road of light between them, a belt of rocks, a gate to the next area; and
+// the places before and after them (flight-places.js). Only what is seen lives here:
+// flight-map.js says where it all is, flight.js flies through it; the guide itself is drawn
+// over this by avatar-scene.js, on its own canvas.
+//
+//   0  ai-dlc     a dark world wrapped in a network of agents (teal), inside three rings
+//                 of people's decisions (amber)
+//   1  banco-abc  a world built of modules: plates that come off, fly and dock again over
+//                 a burning core
+//   2  ciee       a giant with rings, the charges running round them as light
+//   3  app-ouze   a world being rewritten: a front of light goes over the old rock and
+//                 leaves a living one behind it
+//
+// Everything is made here, by code: the textures are baked once on the GPU, a face at a
+// time, so the page never stops for them.
+import * as THREE from 'three';
+import { SUN, WORLDS, GATE } from './flight-map.js';
+import { addPlaces } from './flight-places.js';
+import { createKit } from './flight-kit.js';
+
+const TAU = Math.PI * 2;
+const clamp01 = (x) => Math.min(1, Math.max(0, x));
+const V3 = THREE.Vector3;
+
+// a dice that always falls the same way: the same space for everyone
+function dice(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Shader pieces
+// ---------------------------------------------------------------------------
+const NOISE = `
+vec3 h3(vec3 p) {
+  p = vec3(dot(p, vec3(127.1, 311.7, 74.7)), dot(p, vec3(269.5, 183.3, 246.1)), dot(p, vec3(113.5, 271.9, 124.6)));
+  return -1.0 + 2.0 * fract(sin(p) * 43758.5453123);
+}
+float h1(float n) { return fract(sin(n * 127.1) * 43758.5453123); }
+float hash(vec2 p) { p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
+float gn(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  return mix(mix(mix(dot(h3(i), f), dot(h3(i + vec3(1, 0, 0)), f - vec3(1, 0, 0)), u.x),
+                 mix(dot(h3(i + vec3(0, 1, 0)), f - vec3(0, 1, 0)), dot(h3(i + vec3(1, 1, 0)), f - vec3(1, 1, 0)), u.x), u.y),
+             mix(mix(dot(h3(i + vec3(0, 0, 1)), f - vec3(0, 0, 1)), dot(h3(i + vec3(1, 0, 1)), f - vec3(1, 0, 1)), u.x),
+                 mix(dot(h3(i + vec3(0, 1, 1)), f - vec3(0, 1, 1)), dot(h3(i + vec3(1, 1, 1)), f - vec3(1, 1, 1)), u.x), u.y), u.z);
+}
+float fbm(vec3 p) {
+  float a = 0.5, s = 0.0;
+  for (int i = 0; i < 7; i++) { s += a * gn(p); p = p * 2.03 + 17.3; a *= 0.5; }
+  return s;
+}
+float fbm3(vec3 p) {
+  return 0.5 * gn(p) + 0.25 * gn(p * 2.03 + 17.3) + 0.125 * gn(p * 4.12 + 41.7);
+}
+float ridge(vec3 p) {
+  float a = 0.5, s = 0.0, w = 1.0;
+  for (int i = 0; i < 7; i++) {
+    float n = 1.0 - abs(gn(p)) * 2.0;
+    n *= n * w;
+    w = clamp(n * 1.6, 0.0, 1.0);
+    s += a * n;
+    p = p * 2.07 + 11.1;
+    a *= 0.5;
+  }
+  return s;
+}
+// the nearest two points of a jittered grid: distances, and the nearest one's dice
+vec3 cell(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  float a = 9.0, b = 9.0, id = 0.0;
+  for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {
+    vec3 g = vec3(float(x), float(y), float(z));
+    vec3 o = h3(i + g) * 0.5 + 0.5;
+    vec3 r = g + o - f;
+    float d = dot(r, r);
+    if (d < a) { b = a; a = d; id = o.x * 7.0 + o.y * 13.0 + o.z; } else if (d < b) b = d;
+  }
+  return vec3(sqrt(a), sqrt(b), fract(id * 3.7));
+}
+float craters(vec3 p) {
+  vec3 c = cell(p);
+  float r = 0.24 + 0.3 * c.z;
+  float d = c.x / r;
+  float bowl = smoothstep(0.0, 0.9, d) - 1.0;
+  float rim = exp(-pow((d - 1.0) * 4.2, 2.0));
+  return bowl * step(d, 1.0) * 0.8 + rim * 0.55;
+}
+`;
+
+// Light: one warm sun, the cold sky for everything else.
+const LIGHT = `
+uniform vec3 uSun;
+const vec3 SUN_C = vec3(1.0, 0.86, 0.69) * 3.1;
+const vec3 SKY_C = vec3(0.012, 0.020, 0.032);
+float ggx(float nh, float r) { float a = r * r; float d = nh * nh * (a * a - 1.0) + 1.0; return a * a / (3.14159 * d * d + 1e-5); }
+vec3 lit(vec3 alb, vec3 N, vec3 V, float rough, float metal, float shade) {
+  float nl = max(dot(N, uSun), 0.0);
+  vec3 H = normalize(V + uSun);
+  float nh = max(dot(N, H), 0.0), vh = max(dot(V, H), 0.0), nv = max(dot(N, V), 1e-3);
+  vec3 F0 = mix(vec3(0.04), alb, metal);
+  vec3 F = F0 + (1.0 - F0) * pow(1.0 - vh, 5.0);
+  float k = (rough + 1.0) * (rough + 1.0) / 8.0;
+  float vis = 1.0 / (4.0 * (nl * (1.0 - k) + k) * (nv * (1.0 - k) + k) + 1e-3);
+  vec3 spec = F * min(ggx(nh, rough) * vis, 12.0);
+  vec3 fr = F0 + (1.0 - F0) * pow(1.0 - nv, 4.0) * 0.5;
+  vec3 amb = SKY_C * (alb * (1.0 - metal) + fr * 2.2) * (0.75 + 0.25 * N.y);
+  return (alb * (1.0 - metal) / 3.14159 * 2.4 + spec) * SUN_C * nl * shade + amb;
+}
+`;
+
+const FULL_VS = `
+varying vec2 vP;
+void main() { vP = position.xy; gl_Position = vec4(position.xy, 0.0, 1.0); }
+`;
+
+// the way out from the middle of a cube through this pixel of one of its faces
+const FACE = `
+varying vec2 vP;
+uniform int uFace;
+vec3 faceDir() {
+  float s = vP.x, t = vP.y;
+  if (uFace == 0) return normalize(vec3(1.0, -t, -s));
+  if (uFace == 1) return normalize(vec3(-1.0, -t, s));
+  if (uFace == 2) return normalize(vec3(s, 1.0, t));
+  if (uFace == 3) return normalize(vec3(s, -1.0, -t));
+  if (uFace == 4) return normalize(vec3(s, -t, 1.0));
+  return normalize(vec3(-s, -t, -1.0));
+}
+`;
+
+// ---------- the sky: the same clouds as the rest of the site, all the way round ----------
+const SKY_BAKE = `
+uniform vec3 uSun;
+void main() {
+  vec3 d = faceDir();
+  vec3 p = d * 1.35;
+  vec3 q = vec3(fbm(p * 1.5 + 1.7), fbm(p * 1.5 + 8.3), fbm(p * 1.5 + 14.9));
+  vec3 r = vec3(fbm(p * 1.7 + q * 2.0 + 3.1), fbm(p * 1.7 + q * 2.0 + 5.9), fbm(p * 1.7 + q * 2.0 + 23.0));
+  float f = fbm(p * 1.8 + r * 2.1) + 0.5;
+  float off = dot(d, normalize(vec3(0.30, 0.86, 0.36))) + q.x * 0.34 - 0.05;
+  float band = exp(-off * off * 8.5);
+  float cloud = smoothstep(0.36, 0.82, f);
+  float lane = smoothstep(0.03, 0.26, fbm(p * 4.2 + r * 1.7 + 11.0)) * exp(-off * off * 26.0);
+  float day = 0.5 + 0.5 * dot(d, uSun); // (warmer toward the sun)
+  vec3 col = vec3(0.0022, 0.0042, 0.0082) * (0.6 + 0.6 * band);
+  col += mix(vec3(0.004, 0.021, 0.036), vec3(0.022, 0.108, 0.124), cloud) * cloud * (0.08 + 0.92 * band);
+  col += vec3(0.012, 0.022, 0.054) * smoothstep(0.42, 0.82, fbm(p * 2.3 + q * 2.6 + 20.0) + 0.5) * (0.20 + 0.6 * band);
+  float warm = smoothstep(0.50, 0.80, fbm(p * 2.0 + r * 1.5 + 31.0) + 0.5) * (0.35 + 0.65 * band) * smoothstep(0.25, 0.95, day);
+  col = mix(col, vec3(0.270, 0.098, 0.028) * (0.14 + cloud), warm * 0.72);
+  col += vec3(0.300, 0.150, 0.060) * pow(day, 22.0) * (0.30 + 0.9 * cloud);
+  col += vec3(0.110, 0.300, 0.310) * pow(band, 3.0) * smoothstep(0.54, 0.84, f) * 0.34;
+  // the finest grain of the galaxy: stars too small to tell apart
+  col += vec3(0.60, 0.64, 0.70) * pow(max(0.0, gn(d * 210.0)), 3.0) * band * 0.22;
+  col *= 1.0 - 0.84 * lane;
+  float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) / 255.0;
+  gl_FragColor = vec4(sqrt(max(col, 0.0)) + n - 0.5 / 255.0, 1.0);
+}
+`;
+
+// ---------- the ground of each world: colour, and height in the alpha ----------
+const BAKE = {
+  // black rock and still seas of glass
+  net: `
+void main() {
+  vec3 d = faceDir();
+  vec3 w = vec3(fbm(d * 1.9 + 4.0), fbm(d * 1.9 + 9.0), fbm(d * 1.9 + 15.0));
+  float c = fbm(d * 1.5 + w * 0.9 + 2.0);
+  float land = smoothstep(-0.03, 0.06, c);
+  float m = ridge(d * 3.6 + w * 0.7);
+  float h = land * (0.30 + 0.55 * m) + 0.10 * land * fbm(d * 22.0);
+  vec3 rock = mix(vec3(0.045, 0.050, 0.062), vec3(0.270, 0.245, 0.225), smoothstep(0.15, 0.80, m));
+  rock = mix(rock, vec3(0.150, 0.088, 0.058), smoothstep(0.0, 0.35, fbm(d * 5.0 + 30.0)) * 0.6);
+  vec3 sea = vec3(0.006, 0.013, 0.021);
+  gl_FragColor = vec4(sqrt(mix(sea, rock, land)), 0.08 + h * 0.9);
+}`,
+  // a giant's weather: bands torn along each other, and the great storm
+  gas: `
+void main() {
+  vec3 d = faceDir();
+  // the great storm: the clouds are wound round it
+  vec3 sc = normalize(vec3(-0.62, -0.34, 0.70));
+  vec3 e = normalize(cross(vec3(0, 1, 0), sc)), nrt = cross(sc, e);
+  vec2 sp = vec2(dot(d, e) / 0.30, dot(d, nrt) / 0.17) * step(0.0, dot(d, sc)) + 9.0 * step(dot(d, sc), 0.0);
+  float sr = length(sp);
+  float wind = 3.4 * exp(-sr * sr * 0.9);
+  vec2 sq = mat2(cos(wind), -sin(wind), sin(wind), cos(wind)) * sp;
+  vec3 ds = normalize(sc + e * sq.x * 0.30 + nrt * sq.y * 0.17);
+  d = normalize(mix(d, ds, smoothstep(1.9, 0.9, sr)));
+  float y = d.y;
+  vec3 s = vec3(d.x * 2.6, y * 15.0, d.z * 2.6);
+  float t1 = fbm(s * vec3(1.0, 0.7, 1.0) + 3.0);
+  float t2 = fbm(vec3(d.x * 6.0, y * 34.0, d.z * 6.0) + t1 * 2.6);
+  float l = y + t1 * 0.075 + t2 * 0.022;
+  float b = 0.5 + 0.5 * sin(l * 21.0 + 1.3 * sin(l * 9.0 + 0.6));
+  float b2 = 0.5 + 0.5 * sin(l * 47.0 + 2.0);
+  vec3 cream = vec3(0.84, 0.69, 0.48), amber = vec3(0.70, 0.36, 0.12), rust = vec3(0.30, 0.115, 0.045), slate = vec3(0.12, 0.125, 0.15);
+  vec3 col = mix(amber, cream, smoothstep(0.30, 0.85, b));
+  col = mix(col, rust, smoothstep(0.55, 0.95, 1.0 - b) * 0.85);
+  col = mix(col, col * vec3(1.18, 1.1, 0.98), b2 * 0.5);
+  col *= 0.80 + 0.55 * (t2 + 0.35);
+  col = mix(col, slate, smoothstep(0.62, 0.98, abs(y)) * 0.8);
+  col = mix(col, vec3(0.92, 0.80, 0.62), smoothstep(0.30, 0.62, fbm(vec3(d.x * 9.0, y * 50.0, d.z * 9.0) + t1 * 4.0) + 0.18) * 0.35);
+  col = mix(col, vec3(0.62, 0.20, 0.06), smoothstep(1.0, 0.25, sr) * 0.75);
+  col = mix(col, vec3(0.95, 0.84, 0.66), exp(-pow((sr - 1.12) * 5.0, 2.0)) * 0.45);
+  gl_FragColor = vec4(sqrt(clamp(col, 0.0, 1.0)), 0.5 + 0.5 * t2);
+}`,
+  // the old rock: hit, burnt and left behind
+  old: `
+void main() {
+  vec3 d = faceDir();
+  float m = fbm(d * 2.2 + 5.0);
+  float cr = craters(d * 3.0) * 0.55 + craters(d * 7.0 + 3.0) * 0.32 + craters(d * 16.0 + 9.0) * 0.16;
+  float h = clamp(0.5 + m * 0.35 + cr * 0.34 + fbm(d * 26.0) * 0.10, 0.0, 1.0);
+  vec3 col = mix(vec3(0.070, 0.058, 0.052), vec3(0.235, 0.180, 0.142), smoothstep(0.25, 0.80, h));
+  col = mix(col, vec3(0.110, 0.062, 0.042), smoothstep(0.0, 0.4, fbm(d * 4.0 + 12.0)) * 0.7);
+  gl_FragColor = vec4(sqrt(col), h);
+}`,
+  // the new one: seas, green and dry land, ice at its poles (alpha: height, 0 is water)
+  fresh: `
+void main() {
+  vec3 d = faceDir();
+  vec3 w = vec3(fbm(d * 2.4 + 41.0), fbm(d * 2.4 + 47.0), fbm(d * 2.4 + 53.0));
+  float c = fbm(d * 1.55 + w * 0.8 + 21.0) + 0.03;
+  float land = smoothstep(0.0, 0.035, c);
+  float m = ridge(d * 4.2 + w * 0.8);
+  float h = land * clamp(0.18 + c * 1.1 + m * 0.42, 0.0, 1.0);
+  float dry = smoothstep(-0.12, 0.30, fbm(d * 3.1 + 60.0) + 0.25 - abs(d.y) * 0.5);
+  vec3 ground = mix(vec3(0.045, 0.082, 0.034), vec3(0.300, 0.210, 0.120), dry);
+  ground = mix(ground, vec3(0.200, 0.170, 0.150), smoothstep(0.50, 0.85, h));
+  vec3 sea = mix(vec3(0.004, 0.022, 0.060), vec3(0.012, 0.110, 0.150), smoothstep(-0.13, 0.0, c));
+  vec3 col = mix(sea, ground, land);
+  float ice = smoothstep(0.80, 0.90, abs(d.y) + fbm(d * 6.0) * 0.16);
+  col = mix(col, vec3(0.78, 0.85, 0.90), max(ice, smoothstep(0.80, 0.95, h) * land));
+  gl_FragColor = vec4(sqrt(col), max(h, ice * 0.35));
+}`,
+  // its weather
+  cloud: `
+void main() {
+  vec3 d = faceDir();
+  vec3 w = vec3(fbm(d * 1.8 + 1.0), fbm(d * vec3(1.8, 2.8, 1.8) + 6.0), fbm(d * 1.8 + 12.0));
+  vec3 w2 = vec3(fbm(d * 3.0 + w * 2.2 + 2.0), fbm(d * 3.0 + w * 2.2 + 7.0), fbm(d * 3.0 + w * 2.2 + 13.0));
+  float c = fbm(d * vec3(2.6, 4.4, 2.6) + w2 * 1.7) + 0.5;
+  float cov = smoothstep(0.50, 0.80, c + 0.08 * w.y);
+  gl_FragColor = vec4(vec3(cov), fbm(d * 14.0 + w2 * 2.0) + 0.5);
+}`,
+};
+
+// The pane every sphere is drawn through: its own way out (in its own turning frame), and
+// its place in the space.
+const GLOBE_VS = `
+varying vec3 vD;
+varying vec3 vW;
+void main() {
+  vD = position;
+  vec4 w = modelMatrix * vec4(position, 1.0);
+  vW = w.xyz;
+  gl_Position = projectionMatrix * viewMatrix * w;
+}
+`;
+const GLOBE = `
+varying vec3 vD;
+varying vec3 vW;
+uniform mat3 uTurn;   // its own frame to the space's
+uniform float uTime;
+uniform float uClose; // how near the camera is, 0..1: the finest grain fades in
+vec3 grd(samplerCube m, vec3 d, float e, float k) {
+  vec3 t = normalize(cross(abs(d.y) < 0.95 ? vec3(0, 1, 0) : vec3(1, 0, 0), d));
+  vec3 b = cross(d, t);
+  float h = textureCube(m, d).a;
+  float hx = textureCube(m, d + t * e).a - h, hy = textureCube(m, d + b * e).a - h;
+  return normalize(d - (t * hx + b * hy) * (k / e));
+}
+`;
+
+const NET_FS = `
+uniform samplerCube uA;
+${GLOBE}
+void main() {
+  vec3 d = normalize(vD);
+  vec4 a = textureCube(uA, d);
+  vec3 alb = a.rgb * a.rgb;
+  float sea = smoothstep(0.14, 0.09, a.a);
+  vec3 n = normalize(mix(grd(uA, d, 0.0028, 0.016), d, sea * 0.96));
+  if (uClose > 0.01) {
+    float g = fbm3(d * 90.0) + 0.5 * fbm3(d * 260.0);
+    alb *= 1.0 + g * 1.1 * uClose * (1.0 - sea);
+  }
+  vec3 N = normalize(uTurn * n), V = normalize(cameraPosition - vW);
+  vec3 col = lit(alb, N, V, mix(0.78, 0.24, sea), 0.0, 1.0);
+  // the network's light on the ground under it
+  col += vec3(0.05, 0.42, 0.36) * a.a * 0.020;
+  gl_FragColor = vec4(col, 1.0);
+}
+`;
+
+const GAS_FS = `
+uniform samplerCube uA;
+uniform sampler2D uRing;
+uniform vec3 uC;
+uniform vec3 uPole;
+uniform vec3 uBand; // the ring: from, to (in its radii); its radius
+${GLOBE}
+void main() {
+  vec3 d = normalize(vD);
+  // the bands slip past each other
+  float sl = sin(d.y * 24.0) * 0.012 * sin(uTime * 0.05 + d.y * 6.0);
+  vec3 dd = vec3(d.x * cos(sl) - d.z * sin(sl), d.y, d.x * sin(sl) + d.z * cos(sl));
+  vec4 a = textureCube(uA, dd);
+  vec3 alb = a.rgb * a.rgb;
+  if (uClose > 0.01) alb *= 1.0 + fbm3(vec3(dd.x * 22.0, dd.y * 110.0, dd.z * 22.0)) * 0.7 * uClose;
+  vec3 N = normalize(vW - uC), V = normalize(cameraPosition - vW);
+  // the ring's shadow, lying on the clouds
+  float k = dot(uSun, uPole), sh = 1.0;
+  vec3 rel = vW - uC;
+  float t = -dot(rel, uPole) / k;
+  if (t > 0.0) {
+    float rr = length(rel + uSun * t) / uBand.z;
+    float u = (rr - uBand.x) / (uBand.y - uBand.x);
+    if (u > 0.0 && u < 1.0) sh = 1.0 - 0.88 * texture2D(uRing, vec2(u, 0.5)).a;
+  }
+  float nl = dot(N, uSun);
+  // soft at the edge of night: light goes round in all that gas
+  vec3 col = alb * SUN_C * smoothstep(-0.12, 0.9, nl) * 0.66 * sh;
+  col *= mix(vec3(1.0, 0.60, 0.34), vec3(1.0), smoothstep(-0.05, 0.42, nl));
+  col += alb * SKY_C * 1.6;
+  col += vec3(1.0, 0.62, 0.30) * pow(1.0 - max(dot(N, V), 0.0), 3.4) * smoothstep(-0.25, 0.5, nl) * 0.42;
+  gl_FragColor = vec4(col, 1.0);
+}
+`;
+
+const NEW_FS = `
+uniform samplerCube uA;
+uniform samplerCube uB;
+uniform samplerCube uCl;
+uniform vec3 uAxis;   // the way the front goes
+uniform float uFront; // how far it is (-1..1 along it)
+uniform float uDrift;
+${NOISE}
+${GLOBE}
+void main() {
+  vec3 d = normalize(vD);
+  vec3 V = normalize(cameraPosition - vW);
+  float edge = dot(d, uAxis) + fbm3(d * 3.0 + 2.0) * 0.16;
+  float m = edge - uFront; // (behind the front, > 0: already rewritten)
+  float on = 0.0, hot = 0.0, wire = 0.0;
+  if (abs(m) < 0.30) {
+    // it goes over cell by cell: each one lights up, then turns
+    vec3 c = cell(d * 15.0);
+    float at = m + (c.z - 0.5) * 0.20;
+    on = smoothstep(-0.004, 0.004, at);
+    float line = smoothstep(0.075, 0.015, c.y - c.x);
+    float lip = exp(-pow(at * 24.0, 2.0));
+    hot = lip * (0.16 + 1.9 * line);
+    wire = line * smoothstep(0.24, 0.0, abs(at)) * 0.5;
+  } else on = step(0.0, m);
+
+  vec3 col;
+  if (on > 0.5) {
+    vec4 a = textureCube(uB, d);
+    vec3 alb = a.rgb * a.rgb;
+    float sea = smoothstep(0.05, 0.02, a.a);
+    vec3 n = normalize(mix(grd(uB, d, 0.0026, 0.010), d, sea));
+    float cs = cos(uDrift), sn = sin(uDrift);
+    vec3 dc = vec3(d.x * cs - d.z * sn, d.y, d.x * sn + d.z * cs);
+    float grow = smoothstep(0.02, 0.34, m); // (its weather comes in once the ground is there)
+    vec3 sunL = uSun * uTurn; // (the sun, in its own frame)
+    vec4 cl = textureCube(uCl, dc);
+    float cloud = cl.r * grow;
+    float under = textureCube(uCl, normalize(dc + sunL * 0.018)).r * grow;
+    if (uClose > 0.01) { float g = fbm3(d * 120.0); alb *= 1.0 + g * 0.8 * uClose * (1.0 - sea); cloud *= 1.0 + g * 0.5 * uClose; }
+    vec3 N = normalize(uTurn * n), S = normalize(uTurn * d);
+    col = lit(alb, N, V, mix(0.80, 0.26, sea), 0.0, 1.0 - 0.75 * under);
+    float nl = dot(S, uSun);
+    vec3 white = vec3(0.92, 0.94, 0.97) * SUN_C * (0.06 + smoothstep(-0.06, 0.9, nl) * (0.40 + 0.30 * cl.a)) * smoothstep(-0.12, 0.10, nl);
+    white *= mix(vec3(1.0, 0.55, 0.30), vec3(1.0), smoothstep(0.0, 0.40, nl));
+    col = mix(col, white, clamp(cloud, 0.0, 1.0) * 0.92);
+    // and at night, its towns
+    float where = smoothstep(0.02, 0.42, gn(d * 9.0) + 0.6 * gn(d * 21.0));
+    float web = smoothstep(0.075, 0.0, abs(gn(d * 34.0))) * 0.55;
+    float dots = smoothstep(0.30, 0.55, gn(d * 150.0)) + smoothstep(0.26, 0.55, gn(d * 320.0)) * 0.7;
+    float town = where * (dots * (0.35 + web) + web * 0.22) * (1.0 - sea);
+    col += vec3(1.0, 0.46, 0.12) * town * 1.9 * smoothstep(0.10, -0.10, nl) * (1.0 - 0.8 * cloud) * grow;
+  } else {
+    vec4 a = textureCube(uA, d);
+    vec3 alb = a.rgb * a.rgb;
+    if (uClose > 0.01) alb *= 1.0 + fbm3(d * 110.0) * 1.2 * uClose;
+    vec3 N = normalize(uTurn * grd(uA, d, 0.0030, 0.026));
+    col = lit(alb, N, V, 0.92, 0.0, 1.0);
+  }
+  col += vec3(1.0, 0.38, 0.07) * (hot * 2.4 + wire * 0.8);
+  gl_FragColor = vec4(col, 1.0);
+}
+`;
+
+// A moon: the old rock alone, bare under the sun.
+const MOON_FS = `
+uniform samplerCube uA;
+${GLOBE}
+void main() {
+  vec3 d = normalize(vD);
+  vec4 a = textureCube(uA, d);
+  vec3 alb = a.rgb * a.rgb * vec3(1.5, 1.6, 1.75);
+  if (uClose > 0.01) alb *= 1.0 + fbm3(d * 90.0) * 1.0 * uClose;
+  vec3 N = normalize(uTurn * grd(uA, d, 0.0030, 0.030)), V = normalize(cameraPosition - vW);
+  gl_FragColor = vec4(lit(alb, N, V, 0.94, 0.0, 1.0), 1.0);
+}
+`;
+
+// The plates of the modular world, each its own piece: it lies in its place, breathes, or
+// leaves for a while and comes back to dock.
+const PLATE_VS = `
+attribute vec3 aC;   // the middle of its plate, on the sphere
+attribute vec4 aS;   // its dice; how far in from the edge (0..1); its face (0 top, 1 bevel, 2 side); its dice again
+attribute vec2 aUv;
+uniform float uTime;
+uniform float uOpen; // how far apart they all stand
+varying vec3 vN, vW, vC;
+varying vec4 vS;
+varying vec2 vUv2;
+varying float vLift;
+mat3 turn(vec3 a, float t) {
+  float c = cos(t), s = sin(t), o = 1.0 - c;
+  return mat3(o * a.x * a.x + c, o * a.x * a.y + a.z * s, o * a.z * a.x - a.y * s,
+              o * a.x * a.y - a.z * s, o * a.y * a.y + c, o * a.y * a.z + a.x * s,
+              o * a.z * a.x + a.y * s, o * a.y * a.z - a.x * s, o * a.z * a.z + c);
+}
+void main() {
+  float away = 0.0;
+  if (aS.x > 0.86) { // out and back, each in its own time
+    float p = fract(uTime * 0.045 + aS.w * 7.0);
+    away = smoothstep(0.06, 0.34, p) * (1.0 - smoothstep(0.62, 0.90, p));
+  }
+  float lift = 0.012 + uOpen * (0.05 + 0.16 * aS.x) + 0.014 * sin(uTime * 0.7 + aS.x * 40.0) + away * (0.20 + 0.32 * aS.w);
+  mat3 R = turn(aC, away * (aS.w - 0.5) * 2.4);
+  vec3 side = normalize(cross(aC, vec3(0.31, 0.9, 0.2)));
+  mat3 T = turn(side, away * (aS.w - 0.35) * 0.6);
+  vec3 mid = aC * 0.985;
+  vec3 p = mid + T * (R * (position - mid)) + aC * lift;
+  vN = normalize(mat3(modelMatrix) * (T * (R * normal)));
+  vC = normalize(mat3(modelMatrix) * aC);
+  vec4 w = modelMatrix * vec4(p, 1.0);
+  vW = w.xyz;
+  vS = aS;
+  vUv2 = aUv;
+  vLift = lift;
+  gl_Position = projectionMatrix * viewMatrix * w;
+}
+`;
+const PLATE_FS = `
+varying vec3 vN, vW, vC;
+varying vec4 vS;
+varying vec2 vUv2;
+varying float vLift;
+uniform float uTime;
+${NOISE}
+${LIGHT}
+void main() {
+  vec3 N = normalize(vN), V = normalize(cameraPosition - vW);
+  float id = vS.x * 91.0;
+  // plating: panels cut into the face, the big ones cut again
+  vec2 u = vUv2 * 9.0;
+  vec2 g = floor(u);
+  float big = hash(g + floor(id));
+  vec2 f = fract(u);
+  if (big > 0.45) { vec2 k = big > 0.75 ? vec2(3.0, 1.0) : vec2(2.0, 2.0); vec2 u2 = f * k; g += floor(u2) * 0.31 + 3.0; f = fract(u2); }
+  float tone = hash(g * 1.7 + id);
+  vec2 e = min(f, 1.0 - f);
+  vec2 fw = fwidth(vUv2) * 9.0;
+  float seam = (1.0 - smoothstep(0.0, 0.05 + max(fw.x, fw.y), min(e.x, e.y))) * (1.0 - smoothstep(0.15, 0.6, max(fw.x, fw.y)));
+  float top = step(vS.z, 0.5);
+  vec3 steel = mix(vec3(0.085, 0.100, 0.125), vec3(0.235, 0.250, 0.275), vS.x * 0.6 + tone * 0.4);
+  if (vS.w > 0.80) steel = mix(vec3(0.30, 0.185, 0.090), vec3(0.42, 0.27, 0.13), tone); // (a few in bronze)
+  vec3 alb = steel * (1.0 - 0.72 * seam * top);
+  float rough = mix(0.34 + 0.30 * tone, 0.30, step(0.5, vS.z));
+  vec3 col = lit(alb, N, V, rough, 0.55, 1.0);
+  // the core shows on the sides, and in the gaps
+  float side = step(1.5, vS.z);
+  col += vec3(1.0, 0.30, 0.045) * side * (0.55 + 1.3 * vS.y) * (0.5 + 0.5 / (1.0 + vLift * 14.0));
+  // a line of light just inside the rim, and lit windows
+  float rim = smoothstep(0.030, 0.0, abs(vS.y - 0.16)) * top;
+  float run = 0.45 + 0.55 * smoothstep(0.75, 1.0, sin(uTime * 0.9 + vS.x * 60.0));
+  col += vec3(1.0, 0.42, 0.09) * rim * run * step(0.34, vS.w) * 1.5;
+  float win = step(0.93, hash(g + id * 1.3)) * step(0.24, vS.y) * top * step(0.16, min(e.x, e.y));
+  col += vec3(1.0, 0.50, 0.17) * win * (0.25 + 0.75 * hash(g + 4.0)) * 0.8 * (1.0 - 0.75 * max(dot(vC, uSun), 0.0));
+  gl_FragColor = vec4(col, 1.0);
+}
+`;
+const CORE_FS = `
+${NOISE}
+${GLOBE}
+void main() {
+  vec3 d = normalize(vD);
+  float a = fbm3(d * 5.0 + vec3(0.0, uTime * 0.10, 0.0));
+  float b = 1.0 - abs(fbm3(d * 9.0 + a * 2.0 - uTime * 0.06)) * 3.0;
+  vec3 col = mix(vec3(0.42, 0.055, 0.004), vec3(1.0, 0.34, 0.055), smoothstep(-0.2, 0.9, b));
+  col = mix(col, vec3(1.0, 0.62, 0.24), smoothstep(0.76, 1.0, b));
+  gl_FragColor = vec4(col * (1.0 + 1.1 * smoothstep(0.5, 1.0, b)), 1.0);
+}
+`;
+
+// A world's air: the light it holds along the way through it, thicker near the ground,
+// red where the sun is going down.
+const AIR_FS = `
+varying vec3 vD;
+varying vec3 vW;
+uniform vec3 uSun;
+uniform vec3 uC;
+uniform vec4 uAir; // radius, outer radius, thickness, haze toward the sun
+uniform vec3 uTint;
+uniform vec3 uDusk;
+#ifdef LINE
+uniform vec3 uLine; // a thin layer of it that glows by itself, all night
+#endif
+vec2 hit(vec3 o, vec3 d, float r) {
+  float b = dot(o, d), c = dot(o, o) - r * r, h = b * b - c;
+  if (h < 0.0) return vec2(1e9, -1e9);
+  h = sqrt(h);
+  return vec2(-b - h, -b + h);
+}
+void main() {
+  vec3 ro = cameraPosition - uC, rd = normalize(vW - cameraPosition);
+  vec2 a = hit(ro, rd, uAir.y);
+  if (a.y < 0.0) discard;
+  float t0 = max(a.x, 0.0), t1 = a.y;
+  vec2 g = hit(ro, rd, uAir.x);
+  float veil = 1.0;
+  if (g.y > 0.0 && g.x > 0.0) {
+    t1 = min(t1, g.x);
+    // (from inside it, looking down: the ground is to be seen, the haze keeps to the horizon)
+    if (a.x < 0.0) veil = mix(1.0, 0.16, smoothstep(0.03, 0.34, -dot(normalize(ro + rd * g.x), rd)));
+  }
+  float st = (t1 - t0) / float(STEPS), od = 0.0;
+  vec3 acc = vec3(0.0);
+#ifdef LINE
+  float line = 0.0;
+#endif
+  for (int i = 0; i < STEPS; i++) {
+    vec3 p = ro + rd * (t0 + st * (float(i) + 0.5));
+    float r = length(p);
+    float h = clamp((r - uAir.x) / (uAir.y - uAir.x), 0.0, 1.0);
+    float den = exp(-h * 5.2) * (1.0 - h) * st / uAir.x * uAir.z;
+    float mu = dot(p / r, uSun);
+    float day = smoothstep(-0.30, 0.30, mu);
+    od += den;
+    acc += mix(uDusk, uTint, smoothstep(-0.08, 0.42, mu)) * day * den * exp(-od * 0.7);
+#ifdef LINE
+    line += exp(-pow((h - 0.40) * 6.5, 2.0)) * st / uAir.x + den * 0.05;
+#endif
+  }
+  float cs = dot(rd, uSun);
+  float ph = 0.72 * (1.0 + cs * cs) + uAir.w * pow(max(cs, 0.0), 8.0) * 3.0;
+  float al = 1.0 - exp(-od * 0.55);
+  gl_FragColor = vec4(acc * ph * 2.3, al * 0.5) * veil;
+#ifdef LINE
+  gl_FragColor.rgb += uLine * line;
+#endif
+}
+`;
+
+// The rings of the giant: dust and ice, shaded by the world, lit through from behind; and
+// the light that runs round them.
+const RING_VS = `
+varying vec3 vW;
+varying vec3 vL;
+void main() { vL = position; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }
+`;
+const RING_FS = `
+varying vec3 vW;
+varying vec3 vL;
+uniform sampler2D uRing;
+uniform vec3 uC;
+uniform vec3 uPole;
+uniform vec3 uBand;
+uniform float uTime;
+${NOISE}
+${LIGHT}
+void main() {
+  float r = length(vL.xy);
+  float u = (r - uBand.x) / (uBand.y - uBand.x);
+  if (u < 0.0 || u > 1.0) discard;
+  vec4 t = texture2D(uRing, vec2(u, 0.5));
+  float an = atan(vL.y, vL.x) / 6.2831853;
+  vec3 V = cameraPosition - vW;
+  float far = length(V);
+  V /= far;
+  // near, it is made of pieces
+  float spin = uTime * 0.0045 / (r * sqrt(r));
+  vec2 gp = vec2(r * 520.0, (an + spin) * 2400.0);
+  vec2 gw = fwidth(vec2(r * 520.0, r * 2400.0));
+  float seen = 1.0 - smoothstep(0.25, 0.9, gw.x);
+  float grain = hash(floor(gp)) ;
+  float den = t.a * mix(1.0, 0.30 + 1.5 * grain * grain, seen * 0.85);
+  // the world's shadow across it
+  vec3 rel = vW - uC;
+  float along = dot(rel, uSun);
+  float off = length(rel - uSun * along) / uBand.z;
+  float sh = along > 0.0 ? 1.0 : smoothstep(0.975, 1.03, off);
+  float thru = pow(max(dot(-V, uSun), 0.0), 5.0); // (looking toward the sun, it glows)
+  float face = 0.30 + 0.70 * abs(dot(uPole, uSun));
+  vec3 col = t.rgb * SUN_C * (0.34 * face + 1.25 * thru * (1.0 - t.a * 0.5)) * sh;
+  col += t.rgb * SKY_C * 2.0;
+  // the charges: beads of light, each on a track of its own
+  float lane = floor(u * 26.0);
+  float lk = h1(lane + 3.0);
+  if (lk > 0.45) {
+    float dir = 0.010 + 0.016 * h1(lane + 9.0);
+    float n = 5.0 + floor(9.0 * h1(lane + 17.0));
+    float ph = fract((an + uTime * dir) * n + lk * 7.0);
+    float bead = pow(1.0 - ph, 26.0) + 0.55 * exp(-pow((ph - 0.004) * 260.0, 2.0));
+    float w = exp(-pow((fract(u * 26.0) - 0.5) * 5.5, 2.0));
+    col += vec3(1.0, 0.42, 0.10) * bead * w * 3.6 * (0.4 + 0.6 * t.a);
+    den = max(den, bead * w * 0.7);
+  }
+  den *= smoothstep(0.0, 0.02, u) * smoothstep(1.0, 0.97, u) * smoothstep(uBand.z * 0.02, uBand.z * 0.16, far);
+  gl_FragColor = vec4(col * den, den * 0.92);
+}
+`;
+
+// A strip of light from one point to another over a world, always facing us; and a pulse
+// going along it.
+const ARC_VS = `
+attribute vec3 aTan;
+attribute vec4 aS; // side (-1, 1), how far along, dice, its hub (1: it ends where people decide)
+uniform float uW;
+varying vec4 vS;
+varying float vFace;
+void main() {
+  vec4 w = modelMatrix * vec4(position, 1.0);
+  vec3 V = normalize(cameraPosition - w.xyz);
+  vec3 T = normalize(mat3(modelMatrix) * aTan);
+  vec3 N = normalize(mat3(modelMatrix) * position);
+  float far = length(cameraPosition - w.xyz);
+  w.xyz += normalize(cross(T, V)) * aS.x * uW * (1.0 + far * 0.0032);
+  vS = aS;
+  vFace = dot(N, V);
+  gl_Position = projectionMatrix * viewMatrix * w;
+}
+`;
+const ARC_FS = `
+varying vec4 vS;
+varying float vFace;
+uniform float uTime;
+float h1(float n) { return fract(sin(n * 127.1) * 43758.5453123); }
+void main() {
+  float x = exp(-vS.x * vS.x * 3.6);
+  float p = fract(uTime * (0.10 + 0.14 * vS.z) + vS.z * 9.0) * 1.5 - 0.25;
+  float d = p - vS.y;
+  float pulse = exp(-pow(d * 26.0, 2.0)) + (d > 0.0 ? exp(-d * 9.0) * 0.32 : 0.0);
+  vec3 teal = vec3(0.10, 0.80, 0.66), amber = vec3(1.0, 0.42, 0.09);
+  vec3 c = mix(teal, amber, vS.w * smoothstep(0.62, 1.0, vS.y));
+  float ends = smoothstep(0.0, 0.04, vS.y) * smoothstep(1.0, 0.96, vS.y);
+  gl_FragColor = vec4(c * x * (0.34 + 3.6 * pulse) * (0.35 + 0.65 * ends) * smoothstep(-0.10, 0.22, vFace), 1.0);
+}
+`;
+const NODE_VS = `
+attribute vec2 aS; // dice, its kind (1: people)
+uniform float uPx;
+uniform float uTime;
+varying vec2 vS;
+varying float vF;
+void main() {
+  vec4 w = modelMatrix * vec4(position, 1.0);
+  vec4 v = viewMatrix * w;
+  gl_Position = projectionMatrix * v;
+  vec3 N = normalize(mat3(modelMatrix) * position);
+  vF = smoothstep(-0.08, 0.25, dot(N, normalize(cameraPosition - w.xyz)));
+  vS = aS;
+  gl_PointSize = clamp(uPx * (1.3 + 1.9 * aS.x + 3.2 * aS.y) / -v.z, 1.5, 90.0);
+}
+`;
+const NODE_FS = `
+varying vec2 vS;
+varying float vF;
+uniform float uTime;
+void main() {
+  vec2 q = gl_PointCoord * 2.0 - 1.0;
+  float r = length(q);
+  float g = exp(-r * r * 18.0) * 2.4 + exp(-r * r * 4.0) * 0.32;
+  g += vS.y * smoothstep(0.07, 0.0, abs(r - 0.62)) * 0.9;
+  vec3 c = mix(vec3(0.14, 0.85, 0.72), vec3(1.0, 0.45, 0.11), vS.y);
+  float tw = 0.75 + 0.25 * sin(uTime * (1.0 + vS.x * 2.0) + vS.x * 50.0);
+  gl_FragColor = vec4(c * g * tw * vF * smoothstep(1.0, 0.7, r), 1.0);
+}
+`;
+
+// Built things: the rings of light on the road, the great rings round the first world, the
+// gate. Dark metal with a strip of light let into it.
+const HOOP_VS = `
+varying vec3 vN, vW;
+varying vec2 vU;
+#ifdef USE_INSTANCING
+attribute vec4 aHoop; // its dice, its place on the road, when it was flown through, a spare
+varying vec4 vH;
+#endif
+uniform float uTime;
+void main() {
+  vU = uv;
+  mat4 M = modelMatrix;
+  vec3 p = position;
+#ifdef USE_INSTANCING
+  M = modelMatrix * instanceMatrix;
+  vH = aHoop;
+  float gone = clamp((uTime - aHoop.z) / 0.7, 0.0, 1.0) * step(0.0, aHoop.z);
+  p *= 1.0 + 0.5 * gone * (1.0 - gone) * 2.0;
+#endif
+  vN = normalize(mat3(M) * normal);
+  vec4 w = M * vec4(p, 1.0);
+  vW = w.xyz;
+  gl_Position = projectionMatrix * viewMatrix * w;
+}
+`;
+const HOOP_FS = `
+varying vec3 vN, vW;
+varying vec2 vU;
+#ifdef USE_INSTANCING
+varying vec4 vH;
+#endif
+uniform float uTime;
+uniform float uShow; // how much of it is there
+uniform vec4 uCut; // segments round it, how much of each is lit, how bright, how fast the light runs
+${NOISE}
+${LIGHT}
+void main() {
+  vec3 V = normalize(cameraPosition - vW);
+  vec3 N = normalize(cross(dFdx(vW), dFdy(vW)));
+  float a = vU.x * uCut.x;
+  float s = fract(a), id = floor(a);
+  float gap = smoothstep(0.02, 0.05, s) * smoothstep(0.98, 0.95, s);
+  vec3 alb = vec3(0.30, 0.29, 0.29) * (0.6 + 0.6 * h1(id));
+  vec3 col = lit(alb * gap, N, V, 0.36, 0.7, 1.0);
+  float strip = smoothstep(0.24, 0.16, abs(fract(vU.y * 4.0) - 0.5)); // (along the middle of each of its faces)
+  float dash = smoothstep(0.5 - uCut.y * 0.5 - 0.02, 0.5 - uCut.y * 0.5, s) * smoothstep(0.5 + uCut.y * 0.5 + 0.02, 0.5 + uCut.y * 0.5, s);
+  float run = 0.55 + 0.45 * smoothstep(0.55, 1.0, sin(vU.x * 6.2831853 * 3.0 - uTime * uCut.w));
+  float k = uCut.z * run;
+#ifdef USE_INSTANCING
+  float gone = step(0.0, vH.z) * exp(-(uTime - vH.z) * 2.2);
+  k = uCut.z * (0.55 + 0.45 * sin(uTime * 2.6 - vH.y * 0.9)) * (vH.z > 0.0 ? 0.35 : 1.0) + gone * 9.0;
+  float close = smoothstep(5.0, 34.0, length(cameraPosition - vW)); // (going by our ears, it is not a wall of light)
+  k *= close;
+  col *= 0.25 + 0.75 * close;
+#endif
+  col += vec3(1.0, 0.42, 0.085) * strip * dash * k;
+  gl_FragColor = vec4(col, uShow);
+}
+`;
+// what the gate holds: the way to the next area, turning
+const EYE_FS = `
+varying vec2 vUv;
+uniform float uTime;
+uniform float uLit;
+${NOISE}
+void main() {
+  vec2 p = vUv * 2.0 - 1.0;
+  float r = length(p);
+  if (r > 1.0) discard;
+  float a = atan(p.y, p.x);
+  float tw = a + 2.6 / (r + 0.25) - uTime * 0.35;
+  float n = fbm3(vec3(cos(tw) * 1.6, sin(tw) * 1.6, r * 3.0 - uTime * 0.22)) + 0.5;
+  float arm = smoothstep(0.45, 0.85, n);
+  vec3 c = mix(vec3(0.30, 0.11, 0.03), vec3(1.0, 0.62, 0.28), arm);
+  float deep = exp(-r * r * 5.0);
+  c = c * (0.16 + 0.75 * arm * smoothstep(0.05, 0.6, r)) + vec3(1.0, 0.88, 0.70) * deep * 1.5;
+  float edge = smoothstep(1.0, 0.86, r);
+  float al = (0.30 + 0.55 * arm + deep) * edge * (0.45 + 0.55 * uLit);
+  gl_FragColor = vec4(c * al * (0.8 + 1.2 * uLit), al * 0.6);
+}
+`;
+
+const ROCK_VS = `
+attribute vec4 aSpin; // the axis it turns on, and how fast
+uniform float uTime;
+varying vec3 vN, vW, vP2;
+void main() {
+  float t = uTime * aSpin.w + aSpin.x * 20.0;
+  vec3 a = normalize(aSpin.xyz);
+  float c = cos(t), s = sin(t);
+  vec3 p = position * c + cross(a, position) * s + a * dot(a, position) * (1.0 - c);
+  vec3 n = normal * c + cross(a, normal) * s + a * dot(a, normal) * (1.0 - c);
+  vP2 = position;
+  vN = normalize(mat3(instanceMatrix) * n);
+  vec4 w = modelMatrix * instanceMatrix * vec4(p, 1.0);
+  // (from too far off it is not there yet: no cloud of dots behind what is near)
+  vec3 mid = instanceMatrix[3].xyz;
+  w.xyz = mix(w.xyz, mid, smoothstep(1050.0, 1400.0, distance(cameraPosition, mid)));
+  vW = w.xyz;
+  gl_Position = projectionMatrix * viewMatrix * w;
+}
+`;
+const ROCK_FS = `
+varying vec3 vN, vW, vP2;
+${NOISE}
+${LIGHT}
+void main() {
+  vec3 N = normalize(vN), V = normalize(cameraPosition - vW);
+  float g = fbm3(vP2 * 3.0), g2 = gn(vP2 * 13.0);
+  vec3 dx = vec3(gn(vP2 * 7.0), gn(vP2 * 7.0 + 9.0), gn(vP2 * 7.0 + 21.0));
+  N = normalize(N + dx * 0.55);
+  vec3 alb = mix(vec3(0.060, 0.052, 0.048), vec3(0.190, 0.155, 0.128), smoothstep(-0.3, 0.4, g + g2 * 0.4));
+  vec3 col = lit(alb, N, V, 0.85, 0.05, 1.0);
+  float back = pow(1.0 - max(dot(N, V), 0.0), 3.0) * max(dot(-V, uSun), 0.0);
+  col += vec3(1.0, 0.62, 0.34) * back * 0.35;
+  gl_FragColor = vec4(col, 1.0);
+}
+`;
+
+const STAR_VS = `
+attribute vec4 aS; // magnitude, temperature, phase, a spare
+uniform float uPx;
+uniform float uTime;
+varying vec3 vC;
+varying float vBig;
+void main() {
+  vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0);
+  gl_Position = p.xyww;
+  gl_Position.z = p.w * 0.99999;
+  float m = aS.x;
+  vBig = step(0.965, m);
+  gl_PointSize = (vBig > 0.5 ? 13.0 + 22.0 * (m - 0.965) / 0.035 : 1.3 + 1.7 * m) * uPx;
+  float tw = 1.0 - 0.35 * (0.5 + 0.5 * sin(uTime * (0.8 + aS.z * 2.4) + aS.z * 60.0));
+  vec3 cool = mix(vec3(0.97, 0.98, 1.0), vec3(0.58, 0.80, 1.0), clamp(aS.y * 2.0 - 1.0, 0.0, 1.0));
+  vC = mix(vec3(1.0, 0.72, 0.44), cool, clamp(aS.y * 2.4, 0.0, 1.0)) * (0.10 + 1.0 * m * m) * tw;
+}
+`;
+const STAR_FS = `
+varying vec3 vC;
+varying float vBig;
+void main() {
+  vec2 q = (gl_PointCoord - 0.5) * 2.0;
+  float r2 = dot(q, q);
+  float a = exp(-r2 * 2.6);
+  if (vBig > 0.5) {
+    a = exp(-r2 * 120.0) * 3.0 + exp(-r2 * 14.0) * 0.22;
+    a += (exp(-abs(q.x) * 32.0) * exp(-abs(q.y) * 4.6) + exp(-abs(q.y) * 32.0) * exp(-abs(q.x) * 4.6)) * 0.5;
+    a *= smoothstep(1.0, 0.5, r2);
+  }
+  gl_FragColor = vec4(vC * a, 1.0);
+}
+`;
+const SKY_VS = `
+varying vec3 vR;
+uniform vec3 uTan; // half the view, across and up
+uniform mat3 uCam;
+void main() {
+  vR = uCam * vec3(position.xy * uTan.xy, -1.0);
+  gl_Position = vec4(position.xy, 0.99999, 1.0);
+}
+`;
+const SKY_FS = `
+varying vec3 vR;
+uniform samplerCube uSky;
+uniform vec3 uSun;
+uniform float uCalm; // looking into the sun, behind a page of text: its side of the sky held down
+void main() {
+  vec3 r = normalize(vR), c = textureCube(uSky, r).rgb;
+  float toward = smoothstep(-0.10, 0.90, dot(r, uSun));
+  c = c * c * 1.12 * (1.0 - uCalm * (0.30 + 0.45 * toward));
+  float warm = 1.0 - 0.55 * smoothstep(0.70, 1.0, dot(r, uSun));
+  c *= mix(vec3(1.0), vec3(0.50, 0.74, 1.02), uCalm * warm);
+  gl_FragColor = vec4(c, 1.0);
+}
+`;
+const SUN_VS = `
+varying vec2 vP;
+uniform float uSize;
+uniform vec3 uSun;
+void main() {
+  vP = position.xy;
+  vec4 v = vec4(mat3(viewMatrix) * uSun, 1.0);
+  v.xy += position.xy * uSize;
+  vec4 p = projectionMatrix * v;
+  gl_Position = vec4(p.xy, p.w * 0.99998, p.w);
+}
+`;
+const SUN_FS = `
+varying vec2 vP;
+uniform float uTime;
+uniform float uCalm;
+void main() {
+  float r = length(vP);
+  if (r > 1.0) discard;
+  float a = atan(vP.y, vP.x);
+  float core = smoothstep(0.062, 0.052, r);
+  float ray = 0.6 + 0.4 * sin(a * 7.0 + uTime * 0.05) * sin(a * 11.0 - uTime * 0.07);
+  vec3 c = vec3(1.0, 0.93, 0.80) * core * 26.0;
+  c += vec3(1.0, 0.72, 0.42) * exp(-r * 22.0) * 5.0;
+  c += vec3(1.0, 0.52, 0.22) * exp(-r * 6.5) * 0.55 * (0.7 + 0.3 * ray);
+  gl_FragColor = vec4(c * smoothstep(1.0, 0.55, r) * (1.0 - 0.74 * uCalm), 1.0);
+}
+`;
+
+// Dust, seen only by how it goes past: a box of it round the camera, never ending.
+const DUST_VS = `
+attribute vec4 aP;     // its place in the box (0..1), its dice
+uniform vec3 uEye;
+uniform vec3 uVel;     // how far the camera goes in the time the eye holds
+uniform float uBox;
+uniform float uThin;
+uniform float uAspect;
+varying float vA;
+varying float vK;
+void main() {
+  vec3 p = (fract(aP.xyz - uEye / uBox + 0.5) - 0.5) * uBox + uEye;
+  vec4 a = projectionMatrix * viewMatrix * vec4(p, 1.0);
+  vec4 b = projectionMatrix * viewMatrix * vec4(p + uVel, 1.0);
+  if (a.w < 0.4 || b.w < 0.4) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  vec2 d = (b.xy / b.w - a.xy / a.w) * vec2(uAspect, 1.0);
+  float l = length(d);
+  vec2 dir = l > 1e-5 ? d / l : vec2(1.0, 0.0);
+  vec4 o = position.y < 0.0 ? a : b;
+  vec2 n = vec2(-dir.y / uAspect, dir.x);
+  vec2 t = vec2(dir.x / uAspect, dir.y);
+  float w = uThin * (0.6 + 26.0 / a.w);
+  o.xy += (n * position.x + t * position.y * 0.9) * w * o.w;
+  gl_Position = o;
+  float far = length(p - uEye) / (uBox * 0.5);
+  vA = smoothstep(1.0, 0.45, far) * smoothstep(0.4, 5.0, a.w) / (1.0 + l * 7.0);
+  vK = aP.w;
+}
+`;
+const DUST_FS = `
+varying float vA;
+varying float vK;
+uniform float uGain;
+void main() {
+  vec3 c = vK > 0.82 ? vec3(1.0, 0.70, 0.38) : vec3(0.72, 0.84, 0.95);
+  gl_FragColor = vec4(c * vA * uGain * (0.35 + 0.65 * fract(vK * 9.0)), 1.0);
+}
+`;
+
+// ---------- the picture ----------
+const DOWN_FS = `
+varying vec2 vP;
+uniform sampler2D uT;
+uniform vec2 uPx;
+uniform float uFirst;
+vec3 s(vec2 o) {
+  vec3 c = texture2D(uT, vP * 0.5 + 0.5 + o * uPx).rgb;
+  return min(c, vec3(24.0));
+}
+void main() {
+  vec3 a = s(vec2(-1, -1)) + s(vec2(1, -1)) + s(vec2(-1, 1)) + s(vec2(1, 1));
+  vec3 b = s(vec2(-2, -2)) + s(vec2(2, -2)) + s(vec2(-2, 2)) + s(vec2(2, 2));
+  vec3 c = s(vec2(0, -2)) + s(vec2(-2, 0)) + s(vec2(2, 0)) + s(vec2(0, 2));
+  vec3 o = a * 0.125 + b * 0.03125 + c * 0.0625 + s(vec2(0)) * 0.125;
+  if (uFirst > 0.5) {
+    float l = max(o.r, max(o.g, o.b));
+    float k = clamp(l - 0.55, 0.0, 0.9);
+    o *= max(k * k * 0.45, l - 1.0) / max(l, 1e-4);
+  }
+  gl_FragColor = vec4(o, 1.0);
+}
+`;
+const UP_FS = `
+varying vec2 vP;
+uniform sampler2D uT;
+uniform vec2 uPx;
+uniform float uK;
+vec3 s(float x, float y) { return texture2D(uT, vP * 0.5 + 0.5 + vec2(x, y) * uPx).rgb; }
+void main() {
+  vec3 o = s(0.0, 0.0) * 4.0 + (s(-1.0, 0.0) + s(1.0, 0.0) + s(0.0, -1.0) + s(0.0, 1.0)) * 2.0
+         + s(-1.0, -1.0) + s(1.0, -1.0) + s(-1.0, 1.0) + s(1.0, 1.0);
+  gl_FragColor = vec4(o / 16.0 * uK, 1.0);
+}
+`;
+const FINAL_FS = `
+varying vec2 vP;
+uniform sampler2D uT;
+uniform sampler2D uBloom;
+uniform float uAspect;
+uniform float uTime;
+uniform float uRush;   // speed, smeared out from where it heads
+uniform vec2 uHead;
+uniform vec4 uFlare;   // the sun on screen, how much of it shows, a spare
+uniform float uHeat;   // coming down through the air
+uniform vec4 uFlash;
+uniform float uDim;
+float hash(vec2 p) { p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
+vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+vec3 ghost(vec2 p, vec2 at, float r, vec3 c) {
+  float d = length((p - at) * vec2(uAspect, 1.0)) / r;
+  return c * (smoothstep(1.0, 0.86, d) * 0.5 + smoothstep(0.10, 0.0, abs(d - 0.95)) * 0.5);
+}
+void main() {
+  vec2 uv = vP * 0.5 + 0.5;
+  vec3 c;
+  if (uRush > 0.004) {
+    vec2 d = (vP - uHead) * 0.5;
+    float l = length(d);
+    vec2 st = d * uRush * l * 0.085;
+    st *= 8.0 / float(TAPS);
+    float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); // (even, not grainy)
+    c = vec3(0.0);
+    for (int i = 0; i < TAPS; i++) c += min(texture2D(uT, uv - st * (float(i) + j)).rgb, vec3(3.0)); // (a single spark is no snow)
+    c /= float(TAPS);
+  } else c = texture2D(uT, uv).rgb;
+  vec3 b = texture2D(uBloom, uv).rgb;
+  c += b * 0.6;
+  if (uFlare.z > 0.002) {
+    vec2 s = uFlare.xy;
+    vec2 q = (vP - s) * vec2(uAspect, 1.0);
+    float k = uFlare.z;
+    c += vec3(1.0, 0.58, 0.28) * exp(-abs(q.y) * 95.0) * exp(-abs(q.x) * 1.5) * 0.55 * k; // the streak of a wide lens
+    c += vec3(1.0, 0.70, 0.42) * exp(-dot(q, q) * 2.2) * 0.12 * k;
+    c += ghost(vP, -s * 0.32, 0.075, vec3(0.045, 0.026, 0.012)) * k;
+    c += ghost(vP, -s * 0.62, 0.15, vec3(0.012, 0.026, 0.026)) * k;
+    c += ghost(vP, -s * 1.05, 0.05, vec3(0.05, 0.03, 0.014)) * k;
+    c += ghost(vP, s * 0.38, 0.034, vec3(0.05, 0.034, 0.018)) * k;
+  }
+  if (uHeat > 0.003) {
+    vec2 q = (vP - uHead) * vec2(uAspect, 1.0);
+    float r = length(q), a = atan(q.y, q.x);
+    float n = hash(vec2(floor(a * 46.0), 1.0));
+    float run = fract(n * 7.0 + uTime * (1.6 + n * 1.8));
+    float streak = smoothstep(0.30, 0.0, abs(r - run * 2.3)) * step(0.35, n) * smoothstep(0.5, 0.0, abs(fract(a * 46.0) - 0.5));
+    c += vec3(1.0, 0.46, 0.14) * (streak * 0.9 * smoothstep(0.15, 0.7, r) + smoothstep(0.35, 1.7, r) * 0.85) * uHeat;
+  }
+  c = mix(c, uFlash.rgb, uFlash.a);
+  c *= uDim;
+  float v = dot(vP, vP);
+  c *= 1.0 - 0.20 * v * v * 0.5 - 0.10 * v;
+  c = aces(c * 1.06);
+  c = pow(c, vec3(1.0 / 2.2));
+  c += (hash(gl_FragCoord.xy + fract(uTime) * 61.0) - 0.5) * 0.014;
+  gl_FragColor = vec4(c, 1.0);
+}
+`;
+
+// ---------------------------------------------------------------------------
+// The space
+// ---------------------------------------------------------------------------
+export function createSpace(canvas, { low = false } = {}) {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: true, depth: false, stencil: false, powerPreference: 'high-performance' });
+  if (!renderer.capabilities.isWebGL2 || !renderer.extensions.has('EXT_color_buffer_float')) {
+    renderer.dispose();
+    throw new Error('flight: no float targets');
+  }
+  renderer.autoClear = false;
+  renderer.toneMapping = THREE.NoToneMapping;
+  renderer.outputColorSpace = THREE.LinearSRGBColorSpace; // (the last pass writes sRGB itself)
+  renderer.debug.checkShaderErrors = !!window.__flightDebug;
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 14000); // (from one end of the voyage to the planet at the other)
+  const time = { value: 0 };
+  const sun = { value: SUN };
+  const rnd = dice(2027);
+  const Q = low
+    ? { cube: 384, sky: 512, stars: 1700, dust: 220, rocks: 90, steps: 8, plates: 3, globe: 64, msaa: 2 }
+    : { cube: 1024, sky: 1024, stars: 5200, dust: 520, rocks: 260, steps: 14, plates: 5, globe: 128, msaa: 4 };
+
+  // ---------- baking, a face at a time ----------
+  const tri = new THREE.BufferGeometry();
+  tri.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+  const flat = new THREE.Mesh(tri);
+  flat.frustumCulled = false;
+  const flatScene = new THREE.Scene();
+  flatScene.add(flat);
+  const flatCam = new THREE.Camera();
+  const jobs = [];
+  function bake(fs, size, mip = true) {
+    const rt = new THREE.WebGLCubeRenderTarget(size, { type: THREE.UnsignedByteType, generateMipmaps: mip, minFilter: mip ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
+    const mat = new THREE.ShaderMaterial({ vertexShader: FULL_VS, fragmentShader: `precision highp float;\n${FACE}\n${NOISE}\n${fs}`, uniforms: { uFace: { value: 0 }, uSun: sun }, depthTest: false, depthWrite: false });
+    for (let f = 0; f < 6; f++) {
+      jobs.push(() => {
+        mat.uniforms.uFace.value = f;
+        flat.material = mat;
+        // (the smaller copies are made once, when all six are there)
+        rt.texture.generateMipmaps = mip && f === 5;
+        renderer.setRenderTarget(rt, f);
+        renderer.render(flatScene, flatCam);
+        renderer.setRenderTarget(null);
+        if (f === 5) mat.dispose();
+      });
+    }
+    return rt.texture;
+  }
+
+  // ---------- the sky ----------
+  const skyTex = bake(SKY_BAKE, Q.sky, false);
+  // (first what the page opens on: the sky, and the ground and weather of the planet under it)
+  const shared = { fresh: bake(BAKE.fresh, Q.cube), cloud: bake(BAKE.cloud, Q.cube) };
+  const opening = jobs.length;
+  shared.old = bake(BAKE.old, Q.cube);
+  const kit = createKit({ renderer, bake, parts: { NOISE, LIGHT }, time, sun, low });
+  const calm = { value: 0 };
+  const skyU = { uSky: { value: skyTex }, uSun: sun, uCalm: calm, uTan: { value: new V3() }, uCam: { value: new THREE.Matrix3() } };
+  const sky = new THREE.Mesh(tri, new THREE.ShaderMaterial({ vertexShader: SKY_VS, fragmentShader: SKY_FS, uniforms: skyU, depthWrite: false, depthTest: true }));
+  sky.frustumCulled = false;
+  sky.renderOrder = 1;
+  scene.add(sky);
+
+  const px = { value: 1 };
+  {
+    const n = Q.stars, pos = new Float32Array(n * 3), s = new Float32Array(n * 4);
+    const pole = new V3(0.3, 0.86, 0.36).normalize(), v = new V3();
+    for (let i = 0; i < n; i++) {
+      do {
+        const z = rnd() * 2 - 1, a = rnd() * TAU, r = Math.sqrt(1 - z * z);
+        v.set(r * Math.cos(a), z, r * Math.sin(a));
+      } while (rnd() > 0.3 + 0.7 * Math.exp(-Math.pow(v.dot(pole), 2) * 9));
+      v.toArray(pos, i * 3);
+      s[i * 4] = Math.pow(rnd(), 2.6);
+      s[i * 4 + 1] = rnd();
+      s[i * 4 + 2] = rnd();
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('aS', new THREE.BufferAttribute(s, 4));
+    const stars = new THREE.Points(g, new THREE.ShaderMaterial({ vertexShader: STAR_VS, fragmentShader: STAR_FS, uniforms: { uPx: px, uTime: time }, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
+    stars.frustumCulled = false;
+    stars.renderOrder = 2;
+    scene.add(stars);
+  }
+  const sunMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ vertexShader: SUN_VS, fragmentShader: SUN_FS, uniforms: { uSize: { value: 0.62 }, uSun: sun, uTime: time, uCalm: calm }, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
+  sunMesh.frustumCulled = false;
+  sunMesh.renderOrder = 3;
+  scene.add(sunMesh);
+
+  // ---------- the worlds ----------
+  const globeGeo = new THREE.SphereGeometry(1, Q.globe, Q.globe / 2);
+  const airGeo = new THREE.SphereGeometry(1, 48, 32);
+  const worlds = WORLDS.map((w, i) => {
+    const g = new THREE.Group();
+    g.position.copy(w.c);
+    scene.add(g);
+    const body = new THREE.Group(); // (what turns)
+    g.add(body);
+    return { ...w, i, group: g, body, turn: { value: new THREE.Matrix3() }, close: { value: 0 }, spin: 0, tick: null };
+  });
+  const fineGeo = new THREE.SphereGeometry(1, low ? 160 : 288, low ? 80 : 144); // (seen from so near that its edge must be round)
+  const globeMat = (W, fs, uniforms, noise = true) => new THREE.ShaderMaterial({
+    vertexShader: GLOBE_VS,
+    fragmentShader: `precision highp float;\n${noise ? NOISE : ''}\n${LIGHT}\n${fs}`,
+    uniforms: { uSun: sun, uTime: time, uTurn: W.turn, uClose: W.close, uC: { value: W.c }, ...uniforms },
+  });
+  function addGlobe(W, mat, k = 1) {
+    const m = new THREE.Mesh(W.far ? fineGeo : globeGeo, mat);
+    m.scale.setScalar(W.r * k);
+    W.body.add(m);
+    return m;
+  }
+  function addAir(W, tint, dusk, thick, haze, line) {
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: GLOBE_VS, fragmentShader: `precision highp float;\n#define STEPS ${line ? Q.steps + 6 : Q.steps}\n${line ? '#define LINE\n' : ''}${AIR_FS}`,
+      uniforms: { uSun: sun, uC: { value: W.c }, uAir: { value: new THREE.Vector4(W.r, W.r * W.air, thick, haze) }, uTint: { value: new THREE.Color(...tint) }, uDusk: { value: new THREE.Color(...dusk) }, ...(line ? { uLine: { value: new THREE.Color(...line) } } : {}) },
+      transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    });
+    const m = new THREE.Mesh(airGeo, mat);
+    m.scale.setScalar(W.r * W.air * 1.004);
+    m.renderOrder = 10;
+    W.group.add(m);
+    W.shell = m;
+  }
+
+  const ringMat = (cut) => new THREE.ShaderMaterial({ vertexShader: HOOP_VS, fragmentShader: `precision highp float;\n${HOOP_FS}`, uniforms: { uSun: sun, uTime: time, uShow: { value: 1 }, uCut: { value: new THREE.Vector4(...cut) } }, transparent: true });
+
+  // 0 · the network
+  {
+    const W = worlds[0];
+    W.speed = 0.022;
+    W.body.rotation.z = 0.28;
+    addGlobe(W, globeMat(W, NET_FS, { uA: { value: bake(BAKE.net, Q.cube) } }));
+    addAir(W, [0.16, 0.52, 0.62], [0.95, 0.42, 0.18], 3.0, 0.5);
+    // agents all over it, each joined to its nearest; every ninth is a person
+    const n = low ? 200 : 420, P = [];
+    for (let i = 0; i < n; i++) {
+      const y = 1 - (2 * (i + 0.5)) / n, r = Math.sqrt(1 - y * y), a = i * 2.399963 + rnd() * 0.5;
+      P.push(new V3(r * Math.cos(a), y + (rnd() - 0.5) * 0.12, r * Math.sin(a)).normalize());
+    }
+    const kind = P.map((_, i) => (i % 9 === 4 ? 1 : 0));
+    const seen = new Set(), pos = [], tan = [], s = [], idx = [];
+    const SEG = 14, A = new V3(), B = new V3();
+    P.forEach((p, i) => {
+      const near = []; // its nearest, in order
+      P.forEach((q, j) => {
+        if (j === i) return;
+        const d = p.distanceToSquared(q), most = kind[i] ? 6 : 3;
+        if (near.length === most && d >= near[most - 1][0]) return;
+        near.push([d, j]);
+        near.sort((a, b) => a[0] - b[0]);
+        if (near.length > most) near.pop();
+      });
+      for (const [d2, j] of near) {
+        const [from, to] = kind[i] ? [j, i] : [i, j]; // (toward the people)
+        const key = Math.min(i, j) * 1000 + Math.max(i, j);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const hop = 0.008 + Math.sqrt(d2) * 0.13, seed = rnd(), base = pos.length / 3;
+        const at = (u, out) => out.copy(P[from]).lerp(P[to], u).normalize().multiplyScalar(1.004 + hop * 4 * u * (1 - u));
+        for (let k = 0; k <= SEG; k++) {
+          const u = k / SEG;
+          at(u, A);
+          at(Math.min(1, u + 0.01), B);
+          if (u === 1) { B.copy(A); at(0.99, A); B.sub(A); at(1, A); } else B.sub(A);
+          B.normalize();
+          for (const side of [-1, 1]) {
+            pos.push(A.x, A.y, A.z);
+            tan.push(B.x, B.y, B.z);
+            s.push(side, u, seed, kind[to]);
+          }
+          if (k < SEG) { const q = base + k * 2; idx.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
+        }
+      }
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('aTan', new THREE.Float32BufferAttribute(tan, 3));
+    g.setAttribute('aS', new THREE.Float32BufferAttribute(s, 4));
+    g.setIndex(idx);
+    const add = { blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide };
+    const arcs = new THREE.Mesh(g, new THREE.ShaderMaterial({ vertexShader: ARC_VS, fragmentShader: ARC_FS, uniforms: { uTime: time, uW: { value: 0.15 } }, ...add }));
+    arcs.scale.setScalar(W.r);
+    arcs.renderOrder = 12;
+    W.body.add(arcs);
+    const ng = new THREE.BufferGeometry();
+    ng.setAttribute('position', new THREE.Float32BufferAttribute(P.flatMap((p) => [p.x * 1.008, p.y * 1.008, p.z * 1.008]), 3));
+    ng.setAttribute('aS', new THREE.Float32BufferAttribute(P.flatMap((_, i) => [rnd(), kind[i]]), 2));
+    const nodes = new THREE.Points(ng, new THREE.ShaderMaterial({ vertexShader: NODE_VS, fragmentShader: NODE_FS, uniforms: { uTime: time, uPx: { value: 900 } }, ...add }));
+    nodes.scale.setScalar(W.r);
+    nodes.renderOrder = 13;
+    W.body.add(nodes);
+    W.nodes = nodes;
+    // and the three rings of people's decisions round it all
+    W.rings = [[1.34, 0.011, 1.18, 0.35, 48], [1.47, 0.0085, 0.5, 1.2, 72], [1.6, 0.0125, 1.62, -0.75, 36]].map(([r, t, rx, rz, seg], k) => {
+      const m = new THREE.Mesh(new THREE.TorusGeometry(r, t, 4, 220), ringMat([seg, 0.62, 2.2 - k * 0.35, 1.2 + k * 0.4]));
+      m.scale.setScalar(W.r);
+      const h = new THREE.Group();
+      h.rotation.set(rx, 0, rz);
+      h.add(m);
+      W.group.add(h);
+      return { h, m, v: [0.09, -0.06, 0.045][k] };
+    });
+    W.tick = (dt) => { for (const r of W.rings) { r.m.rotation.z += r.v * dt; r.h.rotation.y += r.v * 0.32 * dt; } };
+  }
+
+  // 1 · the modules
+  {
+    const W = worlds[1];
+    W.speed = 0.03;
+    W.body.rotation.set(0.2, 0, -0.18);
+    W.air = 1.34;
+    addGlobe(W, globeMat(W, CORE_FS, {}, false), 0.925);
+    const plates = new THREE.Mesh(plateGeometry(Q.plates, rnd), new THREE.ShaderMaterial({ vertexShader: PLATE_VS, fragmentShader: PLATE_FS, uniforms: { uSun: sun, uTime: time, uOpen: { value: 0 } } }));
+    plates.scale.setScalar(W.r);
+    plates.frustumCulled = false;
+    W.body.add(plates);
+    W.open = plates.material.uniforms.uOpen;
+    addAir(W, [0.62, 0.30, 0.13], [0.95, 0.36, 0.10], 0.62, 0.4);
+  }
+
+  // 2 · the giant
+  {
+    const W = worlds[2];
+    W.speed = 0.018;
+    const lean = new THREE.Euler(0.36, 0, -0.42);
+    W.group.rotation.copy(lean);
+    W.pole = new V3(0, 1, 0).applyEuler(lean);
+    const band = new V3(1.3, 2.42, W.r);
+    const n = 2048, d = new Uint8Array(n * 4);
+    for (let i = 0; i < n; i++) {
+      const u = i / n;
+      const wave = (f, p) => 0.5 + 0.5 * Math.sin(u * f + p + 2.2 * Math.sin(u * f * 0.37 + p * 3));
+      let a = 0.34 + 0.4 * wave(38, 1) + 0.26 * wave(131, 2) * wave(17, 5) + 0.22 * (wave(420, 1) - 0.5) + 0.12 * (rnd() - 0.5);
+      if (u < 0.2) a *= 0.16 + 1.8 * u; // the thin inner veil
+      const gap = (at, w) => { a *= 1 - 0.96 * Math.exp(-Math.pow((u - at) / w, 4)); };
+      gap(0.61, 0.026);
+      gap(0.845, 0.007);
+      gap(0.34, 0.006);
+      if (u > 0.87) a *= 0.55;
+      const t = wave(23, 4) * 0.7 + 0.3 * wave(210, 3);
+      d[i * 4] = 255 * Math.min(1, 0.62 + 0.3 * t);
+      d[i * 4 + 1] = 255 * Math.min(1, 0.47 + 0.3 * t);
+      d[i * 4 + 2] = 255 * Math.min(1, 0.33 + 0.3 * t);
+      d[i * 4 + 3] = 255 * clamp01(a);
+    }
+    const tex = new THREE.DataTexture(d, n, 1);
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.generateMipmaps = true;
+    tex.needsUpdate = true;
+    const U = { uRing: { value: tex }, uPole: { value: W.pole }, uBand: { value: band } };
+    addGlobe(W, globeMat(W, GAS_FS, { uA: { value: bake(BAKE.gas, Q.cube) }, ...U }));
+    addAir(W, [0.86, 0.60, 0.36], [1.0, 0.36, 0.12], 1.5, 0.8);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(band.x, band.y, 160, 1), new THREE.ShaderMaterial({
+      vertexShader: RING_VS, fragmentShader: `precision highp float;\n${RING_FS}`, uniforms: { uSun: sun, uTime: time, uC: { value: W.c }, ...U },
+      side: THREE.DoubleSide, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.scale.setScalar(W.r);
+    ring.renderOrder = 11;
+    W.group.add(ring);
+    W.ring = ring;
+  }
+
+  // 3 · the one being rewritten
+  {
+    const W = worlds[3];
+    W.speed = 0.02;
+    W.body.rotation.z = -0.24;
+    const U = { uA: { value: shared.old }, uB: { value: shared.fresh }, uCl: { value: shared.cloud }, uAxis: { value: new V3(0, 1, 0) }, uFront: { value: 0 }, uDrift: { value: 0 } };
+    addGlobe(W, globeMat(W, NEW_FS, U, false));
+    addAir(W, [0.24, 0.50, 0.95], [1.0, 0.40, 0.15], 2.9, 0.7);
+    const ax = new V3(), inv = new THREE.Quaternion();
+    W.tick = (dt, t) => {
+      // (the front stands across the face we see: it is laid out in the space, not on the
+      // turning ground)
+      ax.set(0.80, 0.34, 0.42).normalize().applyQuaternion(inv.copy(W.body.quaternion).invert());
+      U.uAxis.value.copy(ax);
+      U.uFront.value = 0.12 + 0.2 * Math.sin(t * 0.12);
+      U.uDrift.value += dt * 0.006;
+    };
+  }
+
+  // ---------- the rocks ----------
+  const rocks = [];
+  {
+    const geos = [0, 1, 2].map((k) => rockGeometry(low ? 2 : 4, dice(91 + k * 7)));
+    const spots = [];
+    const a = worlds[0].c, b = worlds[1].c, dir = new V3().subVectors(b, a), up = new V3(0, 1, 0), side = new V3().crossVectors(dir, up).normalize();
+    for (let i = 0; i < Q.rocks * 1.4; i++) {
+      // most across the road from the first world to the second; some further on; and some,
+      // thinly, by the road of the years
+      const v = new V3();
+      if (i >= Q.rocks) {
+        const s = rnd() < 0.5 ? -1 : 1;
+        v.set(-150 + s * (70 + Math.pow(rnd(), 1.6) * 420), 110 + (rnd() - 0.5) * 300, 330 + rnd() * 2250);
+      } else if (i < Q.rocks * 0.72) {
+        const t = 0.5 + (rnd() - 0.5) * 0.34, s = (rnd() - 0.5) * 900;
+        v.copy(a).addScaledVector(dir, t).addScaledVector(side, s).addScaledVector(up, (rnd() - 0.5) * 150 * (0.4 + rnd()));
+      } else {
+        v.set((rnd() - 0.5) * 1500, (rnd() - 0.5) * 520, -700 - rnd() * 2500);
+      }
+      spots.push({ p: v, r: 1.2 + Math.pow(rnd(), 5) * (i < Q.rocks ? 15 : 9) });
+    }
+    geos.forEach((geo, k) => {
+      const mine = spots.filter((_, i) => i % 3 === k);
+      const m = new THREE.InstancedMesh(geo, new THREE.ShaderMaterial({ vertexShader: ROCK_VS, fragmentShader: `precision highp float;\n${ROCK_FS}`, uniforms: { uSun: sun, uTime: time } }), mine.length);
+      const s = new Float32Array(mine.length * 4), M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
+      mine.forEach((o, i) => {
+        o.mesh = m;
+        o.i = i;
+        o.q = q.setFromEuler(e.set(rnd() * TAU, rnd() * TAU, 0)).clone();
+        o.s = new V3(o.r * (0.8 + rnd() * 0.4), o.r * (0.7 + rnd() * 0.5), o.r);
+        m.setMatrixAt(i, M.compose(o.p, o.q, o.s));
+        s.set([rnd() - 0.5, rnd() - 0.5, rnd() - 0.5, (rnd() - 0.5) * 0.4], i * 4);
+        rocks.push(o);
+      });
+      geo.setAttribute('aSpin', new THREE.InstancedBufferAttribute(s, 4));
+      m.frustumCulled = false;
+      scene.add(m);
+    });
+  }
+  // (kept off the road: see flight.js, which knows it)
+  function clearRoad(pts, room) {
+    const M = new THREE.Matrix4(), d = new V3();
+    for (const o of rocks) {
+      for (const p of pts) {
+        d.subVectors(o.p, p);
+        const need = room + o.r;
+        if (d.lengthSq() < need * need) { d.y += 0.01; o.p.copy(p).addScaledVector(d.normalize(), need * (1.05 + rnd() * 0.8)); }
+      }
+      for (const w of worlds) {
+        d.subVectors(o.p, w.c);
+        if (d.length() < w.r * w.reach + 24) o.p.copy(w.c).addScaledVector(d.normalize(), w.r * w.reach + 24 + rnd() * 60);
+      }
+      o.mesh.setMatrixAt(o.i, M.compose(o.p, o.q, o.s));
+      o.mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  // ---------- the hoops along the road ----------
+  const HOOPS = 24;
+  let hoops = null;
+  const laid = {};
+  // Nor in front of, behind, or across what there is to read at a stop: V, { p, q, th, asp, boxes:
+  // [x0, x1, y0, y1] (-1..1, up) }.
+  function clearView(views) {
+    const M = new THREE.Matrix4(), d = new V3(), q = new THREE.Quaternion();
+    for (const o of rocks) {
+      let moved = false;
+      for (let n = 0; n < 4; n++) {
+        const V = views.find((v) => {
+          d.subVectors(o.p, v.p).applyQuaternion(q.copy(v.q).invert());
+          if (d.z > -6 || d.z < -1100) return false;
+          const z = -d.z, x = d.x / z / (v.th * v.asp), y = d.y / z / v.th, r = o.r / z / v.th;
+          return v.boxes.some((b) => x > b[0] - r / v.asp && x < b[1] + r / v.asp && y > b[2] - r && y < b[3] + r);
+        });
+        if (!V) break;
+        // (down out of it, under the road)
+        o.p.y -= 150 + rnd() * 170;
+        moved = true;
+      }
+      if (!moved) continue;
+      o.mesh.setMatrixAt(o.i, M.compose(o.p, o.q, o.s));
+      o.mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+  function layHoops(list, set = 'road') { // [{ p, dir, r }]; road: the projects' (they light up, flown through); years
+    const old = laid[set];
+    if (old) { scene.remove(old.m); old.m.geometry.dispose(); old.m.material.dispose(); old.m.dispose(); }
+    const geo = new THREE.TorusGeometry(1, 0.026, 4, 72);
+    const s = new Float32Array(HOOPS * 4);
+    const m = new THREE.InstancedMesh(geo, new THREE.ShaderMaterial({ vertexShader: HOOP_VS, fragmentShader: `precision highp float;\n${HOOP_FS}`, uniforms: { uSun: sun, uTime: time, uShow: { value: 1 }, uCut: { value: new THREE.Vector4(12, 0.7, 2.6, 0) } }, transparent: true }), Math.min(HOOPS, list.length));
+    const M = new THREE.Matrix4(), q = new THREE.Quaternion(), z = new V3(0, 0, 1), one = new V3();
+    for (let i = 0; i < m.count; i++) {
+      const h = list[i];
+      m.setMatrixAt(i, M.compose(h.p, q.setFromUnitVectors(z, h.dir), one.setScalar(h.r)));
+      s.set([rnd(), i, -1, 0], i * 4);
+    }
+    geo.setAttribute('aHoop', new THREE.InstancedBufferAttribute(s, 4));
+    m.frustumCulled = false;
+    scene.add(m);
+    laid[set] = { m, s, attr: geo.attributes.aHoop };
+    hoops = laid.road || null;
+  }
+  // What there is of the road: the ring before each stop, the hoops of the years and the
+  // projects', and the worlds themselves (each 0..1). Stopped at a station, what is only on the
+  // way, or a dot far beyond, is not there to be seen through it.
+  function showRoad({ rings, years, road, worlds: W1, gov: G1 }) {
+    places.rings.forEach(({ g, parts: P }, i) => { g.visible = rings[i] > 0.004; for (const m of P) m.material.uniforms.uShow.value = rings[i]; });
+    for (const [set, k] of [['years', years], ['road', road]]) if (laid[set]) { laid[set].m.visible = k > 0.004; laid[set].m.material.uniforms.uShow.value = k; }
+    gate.visible = W1 > 0.02;
+    for (const W of [...worlds, places.gov]) {
+      const W1 = W === places.gov ? G1 : arguments[0].worlds;
+      W.group.visible = W1 > 0.02;
+      if (W.shown === W1) continue;
+      W.shown = W1;
+      // (come up out of the distance)
+      W.group.scale.setScalar(Math.max(W1, 0.02));
+      if (W.shell) { const U = W.shell.material.uniforms.uAir.value; U.x = W.r * W1; U.y = W.r * W.air * W1; }
+    }
+  }
+  function lightHoop(i) {
+    if (!hoops || i >= hoops.m.count) return;
+    hoops.s[i * 4 + 2] = time.value;
+    hoops.attr.needsUpdate = true;
+  }
+
+  // ---------- the gate ----------
+  const gate = new THREE.Group();
+  const gateLit = { value: 0 };
+  {
+    gate.position.copy(GATE.c);
+    gate.quaternion.setFromUnitVectors(new V3(0, 0, 1), GATE.n);
+    const mk = (r, t, cut) => {
+      const m = new THREE.Mesh(new THREE.TorusGeometry(r, t, 4, 200), ringMat(cut));
+      m.scale.setScalar(GATE.r);
+      gate.add(m);
+      return m;
+    };
+    gate.userData.rings = [mk(1, 0.05, [24, 0.66, 2.4, 1.4]), mk(1.14, 0.022, [60, 0.4, 1.8, -2]), mk(1.25, 0.03, [12, 0.24, 2.6, 0.8])];
+    const eye = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `precision highp float;\n${EYE_FS}`, uniforms: { uTime: time, uLit: gateLit },
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    }));
+    eye.scale.setScalar(GATE.r * 0.97);
+    eye.renderOrder = 14;
+    gate.add(eye);
+    scene.add(gate);
+  }
+
+  // ---------- the places before and after ----------
+  const places = addPlaces({ scene, bake, BAKE, parts: { NOISE, GLOBE, LIGHT, MOON_FS }, globeMat, addGlobe, addAir, ringMat, time, sun, low, rnd, shared });
+  const bodies = [...worlds, ...places.bodies];
+
+  // ---------- dust ----------
+  const dustU = { uEye: { value: new V3() }, uVel: { value: new V3() }, uBox: { value: 150 }, uThin: { value: 0.001 }, uAspect: { value: 1 }, uGain: { value: 0.6 } };
+  {
+    const g = new THREE.InstancedBufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], 3));
+    g.setIndex([0, 1, 2, 1, 3, 2]);
+    const p = new Float32Array(Q.dust * 4);
+    for (let i = 0; i < p.length; i++) p[i] = rnd();
+    g.setAttribute('aP', new THREE.InstancedBufferAttribute(p, 4));
+    const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ vertexShader: DUST_VS, fragmentShader: DUST_FS, uniforms: dustU, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+    m.frustumCulled = false;
+    m.renderOrder = 20;
+    scene.add(m);
+  }
+
+  // ---------- the picture ----------
+  const HDR = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, generateMipmaps: false };
+  let main = null, chain = [];
+  const size = { w: 0, h: 0 };
+  const pass = (fs, uniforms, blend) => new THREE.ShaderMaterial({ vertexShader: FULL_VS, fragmentShader: `precision highp float;\n${fs}`, uniforms, depthTest: false, depthWrite: false, ...(blend ? { blending: THREE.AdditiveBlending, transparent: true } : { blending: THREE.NoBlending }) });
+  const down = pass(DOWN_FS, { uT: { value: null }, uPx: { value: new THREE.Vector2() }, uFirst: { value: 0 } });
+  const up = pass(UP_FS, { uT: { value: null }, uPx: { value: new THREE.Vector2() }, uK: { value: 1 } }, true);
+  const last = pass(`#define TAPS ${low ? 9 : 14}\n${FINAL_FS}`, {
+    uT: { value: null }, uBloom: { value: null }, uAspect: { value: 1 }, uTime: time, uRush: { value: 0 }, uHead: { value: new THREE.Vector2() },
+    uFlare: { value: new THREE.Vector4() }, uHeat: { value: 0 }, uFlash: { value: new THREE.Vector4(0.95, 0.56, 0.25, 0) }, uDim: { value: 1 },
+  });
+  // ---------- the deck ----------
+  // The page's screens and keys, drawn last: over the light of the figures too, with edges of
+  // their own, onto a plate that is laid over the picture. And under them the shade the
+  // page's text is read on (what the style sheet has it be where there is no flight).
+  const deck = new THREE.Scene();
+  let plate = null;
+  const LAID = { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor };
+  const over = Object.assign(pass('varying vec2 vP; uniform sampler2D uT; void main() { gl_FragColor = texture2D(uT, vP * 0.5 + 0.5); }', { uT: { value: null } }), LAID);
+  const shade = Object.assign(pass(`
+    varying vec2 vP;
+    uniform vec4 uBox; // where it is on the screen (0..1, y down): left, top, right, foot
+    uniform float uK;
+    uniform int uKind;
+    float ways(float x, float a, float va, float b, float vb, float c, float vc) { return x < b ? mix(va, vb, clamp((x - a) / (b - a), 0.0, 1.0)) : mix(vb, vc, clamp((x - b) / (c - b), 0.0, 1.0)); }
+    void main() {
+      vec2 q = (vec2(vP.x, -vP.y) * 0.5 + 0.5 - uBox.xy) / (uBox.zw - uBox.xy);
+      if (q.y < 0.0 || q.y > 1.0) discard;
+      float a;
+      if (uKind == 0) a = ways(q.x, 0.0, 0.78, 0.40, 0.50, 0.62, 0.0) * (1.0 - clamp((q.y - 0.62) / 0.38, 0.0, 1.0));
+      else if (uKind == 1) a = ways(1.0 - q.y, 0.0, 0.72, 0.55, 0.60, 1.0, 0.15) * (1.0 - clamp((q.y - 0.62) / 0.38, 0.0, 1.0));
+      else if (uKind == 2) a = ways(q.x, 0.0, 0.82, 0.42, 0.50, 0.66, 0.0);
+      else if (uKind == 4) {
+        // over the projects: the corner of the card, and the head
+        float r = length(vec2(q.x / 0.62, (1.0 - q.y) / 0.74));
+        a = 1.0 - (1.0 - 0.78 * (1.0 - clamp(r / 0.72, 0.0, 1.0))) * (1.0 - 0.62 * (1.0 - clamp(q.y / 0.24, 0.0, 1.0)));
+      } else if (uKind == 5) a = 1.0 - (1.0 - 0.82 * (1.0 - clamp((1.0 - q.y) / 0.52, 0.0, 1.0))) * (1.0 - 0.66 * (1.0 - clamp(q.y / 0.22, 0.0, 1.0)));
+      else if (uKind == 7) a = 0.6 * clamp((length((q - 0.5) / vec2(1.2, 0.9)) - 0.45) / 0.55, 0.0, 1.0); // (behind a scene that is open)
+      else if (uKind == 8) a = 0.74 * smoothstep(0.0, 0.28, q.y) * smoothstep(1.0, 0.78, q.y) * smoothstep(0.0, 0.05, q.x) * smoothstep(1.0, 0.95, q.x); // (names over the sun coming up)
+      else if (uKind == 6) a = 0.62 * smoothstep(0.0, 0.16, q.y) * smoothstep(1.0, 0.72, q.y);
+      else {
+        float up = ways(q.y, 0.0, 0.0, 0.09, 0.7, 0.26, 0.0), f = 1.0 - q.y, dn = f < 0.4 ? ways(f, 0.0, 0.0, 0.10, 0.8, 0.40, 0.4) : 0.4 * (1.0 - clamp((f - 0.4) / 0.2, 0.0, 1.0));
+        a = 1.0 - (1.0 - up) * (1.0 - dn);
+      }
+      if (uKind == 2 || uKind == 3) {
+        // (scrolled part of the way, it has no edge)
+        a *= mix(1.0, smoothstep(1.0, 0.80, q.y), clamp((1.0 - uBox.w) * 14.0, 0.0, 1.0));
+        a *= mix(1.0, smoothstep(0.0, 0.20, q.y), clamp(uBox.y * 14.0, 0.0, 1.0));
+      }
+      a *= uK;
+      gl_FragColor = vec4(vec3(5.0, 8.0, 16.0) / 255.0 * a, a);
+    }`, { uBox: { value: new THREE.Vector4() }, uK: { value: 1 }, uKind: { value: 0 } }), LAID);
+  // The panel of the page's top (flight-hud.js), for a moment on the first h rows of the
+  // canvas: it is taken from there before the space is drawn.
+  const lift = pass('varying vec2 vP; uniform sampler2D uT; void main() { gl_FragColor = texture2D(uT, vP * 0.5 + 0.5); }', { uT: { value: null } });
+  function strip(what, eye, h, w = size.w) {
+    let band = what.userData.band;
+    if (!band || band.width !== w || band.height !== h) {
+      if (band) band.dispose();
+      band = what.userData.band = new THREE.WebGLRenderTarget(w, h, { type: THREE.UnsignedByteType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false, depthBuffer: true, samples: 4 });
+    }
+    kit.deck.value = 1;
+    renderer.setRenderTarget(band);
+    renderer.setClearColor(0x000000, 0);
+    renderer.clear();
+    renderer.setClearColor(0x000000, 1);
+    renderer.render(what, eye);
+    lift.uniforms.uT.value = band.texture;
+    renderer.setRenderTarget(null);
+    renderer.setViewport(0, size.h - h, w, h);
+    draw(lift, null);
+    renderer.setViewport(0, 0, size.w, size.h);
+  }
+  // (the canvas can be seen through, for the panel's sake; the space cannot)
+  function seal() {
+    const gl = renderer.getContext();
+    renderer.setRenderTarget(null);
+    renderer.setClearColor(0x000000, 1);
+    gl.colorMask(false, false, false, true);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.colorMask(true, true, true, true);
+  }
+  // D: { shades: [{ kind, k, box }], any: something of the deck is there, dim }
+  function showDeck(D) {
+    for (const h of D.shades) {
+      if (h.k < 0.01) continue;
+      shade.uniforms.uBox.value.copy(h.box);
+      shade.uniforms.uK.value = h.k;
+      shade.uniforms.uKind.value = h.kind;
+      draw(shade, null);
+    }
+    if (!D.any) return;
+    if (!plate) plate = new THREE.WebGLRenderTarget(size.w, size.h, { type: THREE.UnsignedByteType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false, depthBuffer: true, samples: 4 });
+    kit.deck.value = D.dim;
+    renderer.setRenderTarget(plate);
+    renderer.setClearColor(0x000000, 0);
+    renderer.clear();
+    renderer.setClearColor(0x000000, 1);
+    renderer.render(deck, camera);
+    over.uniforms.uT.value = plate.texture;
+    draw(over, null);
+  }
+
+  function draw(mat, target) {
+    flat.material = mat;
+    renderer.setRenderTarget(target);
+    renderer.render(flatScene, flatCam);
+  }
+  function resize(w, h, dpr) {
+    const W = Math.max(2, Math.round(w * dpr)), H = Math.max(2, Math.round(h * dpr));
+    camera.aspect = w / h;
+    px.value = Math.max(1, dpr * Math.min(1.2, 0.7 + h / 2600));
+    if (W === size.w && H === size.h) return;
+    size.w = W;
+    size.h = H;
+    renderer.setPixelRatio(1);
+    renderer.setSize(W, H, false);
+    if (main) main.dispose();
+    if (plate) plate.dispose();
+    plate = null;
+    chain.forEach((t) => t.dispose());
+    main = new THREE.WebGLRenderTarget(W, H, { ...HDR, depthBuffer: true, samples: Q.msaa });
+    chain = [];
+    let cw = W, ch = H;
+    for (let i = 0; i < (low ? 5 : 6); i++) {
+      cw = Math.max(2, cw >> 1);
+      ch = Math.max(2, ch >> 1);
+      chain.push(new THREE.WebGLRenderTarget(cw, ch, HDR));
+    }
+  }
+
+  const tmp = new V3(), tmp2 = new V3(), qInv = new THREE.Quaternion();
+  let flareK = 0;
+  // S: what flight.js says of this moment: { cam {pos, quat, fov}, vel (the camera's, per
+  //    second), rush, heat, flash, dim, warp, open (the modules part), lit (the gate) }
+  function render(S, dt) {
+    time.value += dt;
+    const t = time.value;
+    camera.position.copy(S.cam.pos);
+    camera.quaternion.copy(S.cam.quat);
+    camera.fov = S.cam.fov;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    calm.value = S.calm || 0;
+    const th = Math.tan((S.cam.fov * Math.PI) / 360);
+    skyU.uTan.value.set(th * camera.aspect, th, 1);
+    skyU.uCam.value.setFromMatrix4(camera.matrixWorld);
+
+    for (const W of bodies) {
+      W.spin += (W.speed || 0) * dt;
+      W.body.rotation.y = W.spin;
+      if (W.tick) W.tick(dt, t);
+      W.group.updateMatrixWorld();
+      W.turn.value.setFromMatrix4(W.body.matrixWorld);
+      const d = tmp.subVectors(W.c, camera.position).length() / W.r;
+      W.close.value = clamp01((2.6 - d) / 1.4);
+      // (inside its air, the far side of the shell is the one to draw)
+      const inside = d < W.air * 1.03;
+      if (W.shell && W.shell.material.side !== (inside ? THREE.BackSide : THREE.FrontSide)) {
+        W.shell.material.side = inside ? THREE.BackSide : THREE.FrontSide;
+        W.shell.material.depthTest = !inside;
+      }
+      // the far ones first, so a nearer one's air goes over them
+      const back = Math.round(d * W.r);
+      if (W.shell) W.shell.renderOrder = 10 - back * 1e-4;
+      if (W.ring) W.ring.renderOrder = W.shell.renderOrder + 5e-5;
+    }
+    if (worlds[0].nodes) worlds[0].nodes.material.uniforms.uPx.value = size.h / (2 * th);
+    if (worlds[1].open) worlds[1].open.value += ((S.open || 0) - worlds[1].open.value) * (1 - Math.exp(-1.6 * dt));
+    gateLit.value += ((S.lit || 0) - gateLit.value) * (1 - Math.exp(-1.2 * dt));
+    gate.userData.rings.forEach((r, i) => { r.rotation.z += dt * [0.05, -0.11, 0.07][i] * (1 + 2 * gateLit.value); });
+
+    places.tick(dt);
+
+    dustU.uEye.value.copy(camera.position);
+    dustU.uVel.value.copy(S.vel).multiplyScalar(0.022 + 0.05 * (S.warp || 0));
+    dustU.uAspect.value = camera.aspect;
+    dustU.uThin.value = 1.05 / size.h;
+    dustU.uGain.value = 0.45 + Math.min(1, S.vel.length() / 260) * 0.9 + 1.4 * (S.warp || 0);
+
+    // the sun on the lens: where, and how much of it the worlds leave showing
+    tmp.copy(SUN).applyQuaternion(qInv.copy(camera.quaternion).invert());
+    let k = 0;
+    if (tmp.z < -0.05) {
+      const fx = tmp.x / -tmp.z / (th * camera.aspect), fy = tmp.y / -tmp.z / th;
+      last.uniforms.uFlare.value.x = fx;
+      last.uniforms.uFlare.value.y = fy;
+      k = clamp01((1.5 - Math.max(Math.abs(fx), Math.abs(fy))) / 0.5);
+      for (const W of bodies) {
+        if (!W.group.visible) continue;
+        tmp2.subVectors(W.c, camera.position);
+        const along = tmp2.dot(SUN);
+        if (along <= 0) continue;
+        const off = Math.sqrt(Math.max(0, tmp2.lengthSq() - along * along));
+        k *= clamp01((off - W.r * 0.985) / (along * 0.035) + 0.5);
+      }
+    }
+    flareK += (k - flareK) * (1 - Math.exp(-12 * dt));
+    last.uniforms.uFlare.value.z = flareK * (1 - 0.6 * calm.value);
+
+    renderer.setRenderTarget(main);
+    renderer.clear();
+    renderer.render(scene, camera);
+
+    // the glow: down the sizes, and back up
+    let src = main;
+    chain.forEach((c, i) => {
+      down.uniforms.uT.value = src.texture;
+      down.uniforms.uPx.value.set(0.5 / c.width * 1.0, 0.5 / c.height * 1.0);
+      down.uniforms.uFirst.value = i === 0 ? 1 : 0;
+      draw(down, c);
+      src = c;
+    });
+    for (let i = chain.length - 1; i > 0; i--) {
+      up.uniforms.uT.value = chain[i].texture;
+      up.uniforms.uPx.value.set(1 / chain[i].width, 1 / chain[i].height);
+      up.uniforms.uK.value = 0.86;
+      draw(up, chain[i - 1]);
+    }
+    const L = last.uniforms;
+    L.uT.value = main.texture;
+    L.uBloom.value = chain[0].texture;
+    L.uAspect.value = camera.aspect;
+    L.uRush.value = S.rush || 0;
+    L.uHead.value.set(S.head ? S.head.x : 0, S.head ? S.head.y : 0);
+    L.uHeat.value = S.heat || 0;
+    L.uFlash.value.w = S.flash || 0;
+    L.uDim.value = S.dim == null ? 1 : S.dim;
+    draw(last, null);
+  }
+
+  // Everything baked, everything compiled, a little each frame. Ready is as soon as there is
+  // what the page opens on; the rest goes on being made while that is looked at.
+  let left = jobs.length;
+  const rest = () => new Promise((r) => { const f = () => r(); document.hidden ? setTimeout(f, 30) : requestAnimationFrame(f); });
+  async function make(until) {
+    while (jobs.length > until) {
+      const t = performance.now();
+      do jobs.shift()(); while (jobs.length > until && performance.now() - t < 3 && low === false && jobs.length % 2);
+      left = jobs.length;
+      await rest();
+    }
+  }
+  const later = jobs.length - opening;
+  const ready = (async () => {
+    for (const m of [down, up, last]) { flat.material = m; await renderer.compileAsync(flatScene, flatCam).catch(() => {}); }
+    await renderer.compileAsync(scene, camera).catch(() => {});
+    await make(later);
+  })();
+  const whole = ready.then(() => make(0));
+
+  return {
+    renderer, scene, deck, showDeck, strip, seal, camera, worlds, bodies, places, kit, rocks, ready, whole, resize, render, clearRoad, clearView, layHoops, lightHoop, showRoad,
+    sun, clock: time,
+    get time() { return time.value; },
+    get left() { return left; },
+    size,
+    dispose() { renderer.dispose(); },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Shapes
+// ---------------------------------------------------------------------------
+// A ball of six-sided plates (and twelve five-sided): the corners of a finely split
+// icosahedron are their middles. Each stands off its neighbours, with a bevel.
+function plateGeometry(split, rnd) {
+  const src = new THREE.IcosahedronGeometry(1, split).attributes.position;
+  const verts = new Map(), faces = [];
+  const id = (i) => {
+    const v = new V3().fromBufferAttribute(src, i).normalize();
+    const k = `${Math.round(v.x * 4e3)},${Math.round(v.y * 4e3)},${Math.round(v.z * 4e3)}`;
+    if (!verts.has(k)) verts.set(k, { v, f: [] });
+    return verts.get(k);
+  };
+  for (let i = 0; i < src.count; i += 3) {
+    const t = [id(i), id(i + 1), id(i + 2)];
+    const c = new V3().add(t[0].v).add(t[1].v).add(t[2].v).normalize();
+    faces.push(c);
+    t.forEach((q) => q.f.push(c));
+  }
+  const pos = [], nor = [], cen = [], s = [], uv = [];
+  const e1 = new V3(), e2 = new V3(), n = new V3(), a = new V3(), b = new V3();
+  for (const { v, f } of verts.values()) {
+    const dieA = rnd(), dieB = rnd();
+    e1.crossVectors(Math.abs(v.y) < 0.9 ? new V3(0, 1, 0) : new V3(1, 0, 0), v).normalize();
+    e2.crossVectors(v, e1);
+    const ring = f.map((c) => ({ c, a: Math.atan2(c.dot(e2), c.dot(e1)) })).sort((x, y) => x.a - y.a).map((o) => o.c);
+    const wide = ring.reduce((m, c) => Math.max(m, c.distanceTo(v)), 0);
+    const high = 1 + dieA * 0.012;
+    // its corners: at the foot, at the rim, and in from the rim on its face
+    const at = (c, k, r) => new V3().copy(v).lerp(c, k).normalize().multiplyScalar(r);
+    const foot = ring.map((c) => at(c, 0.9, 0.93)), rim = ring.map((c) => at(c, 0.93, high - 0.012)), face = ring.map((c) => at(c, 0.86, high));
+    const mid = new V3().copy(v).multiplyScalar(high);
+    const put = (p, kind, inn) => {
+      pos.push(p.x, p.y, p.z);
+      nor.push(n.x, n.y, n.z);
+      cen.push(v.x, v.y, v.z);
+      s.push(dieA, inn, kind, dieB);
+      uv.push(a.subVectors(p, mid).dot(e1) / wide, a.dot(e2) / wide);
+    };
+    const flat = (p, q, r, kind, ip, iq, ir) => {
+      n.crossVectors(b.subVectors(q, p), a.subVectors(r, p)).normalize();
+      put(p, kind, ip);
+      put(q, kind, iq);
+      put(r, kind, ir);
+    };
+    ring.forEach((_, i) => {
+      const j = (i + 1) % ring.length;
+      flat(mid, face[i], face[j], 0, 1, 0, 0);
+      flat(face[i], rim[i], rim[j], 1, 0, 0, 0);
+      flat(face[i], rim[j], face[j], 1, 0, 0, 0);
+      flat(rim[i], foot[i], foot[j], 2, 0, 1, 1);
+      flat(rim[i], foot[j], rim[j], 2, 0, 1, 0);
+    });
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('aC', new THREE.Float32BufferAttribute(cen, 3));
+  g.setAttribute('aS', new THREE.Float32BufferAttribute(s, 4));
+  g.setAttribute('aUv', new THREE.Float32BufferAttribute(uv, 2));
+  return g;
+}
+
+// A rock: a ball knocked out of shape, with a few big bites out of it.
+function rockGeometry(split, rnd) {
+  const g = new THREE.IcosahedronGeometry(1, split);
+  const p = g.attributes.position, v = new V3();
+  const bites = Array.from({ length: 7 }, () => ({ c: new V3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize(), r: 0.45 + rnd() * 0.5, d: 0.12 + rnd() * 0.2 }));
+  const w = Array.from({ length: 9 }, () => [rnd() * 3 + 1.2, rnd() * 3 + 1.2, rnd() * 3 + 1.2, rnd() * TAU, 0.03 + rnd() * 0.06]);
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i).normalize();
+    let r = 1;
+    for (const b of bites) { const d = v.distanceTo(b.c); if (d < b.r) r -= b.d * Math.pow(1 - d / b.r, 0.7); }
+    for (const [x, y, z, a, k] of w) r += k * Math.sin(v.x * x * 2 + a) * Math.sin(v.y * y * 2 + a * 2) * Math.sin(v.z * z * 2 + a * 3);
+    v.multiplyScalar(r);
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+  // (smooth over its corners: the copies of each share one normal)
+  const sum = new Map(), key = (i) => `${p.getX(i).toFixed(3)},${p.getY(i).toFixed(3)},${p.getZ(i).toFixed(3)}`;
+  const a = new V3(), b = new V3(), c = new V3();
+  for (let i = 0; i < p.count; i += 3) {
+    a.fromBufferAttribute(p, i);
+    b.fromBufferAttribute(p, i + 1).sub(a);
+    c.fromBufferAttribute(p, i + 2).sub(a);
+    b.cross(c);
+    for (let k = 0; k < 3; k++) { const q = key(i + k); if (!sum.has(q)) sum.set(q, new V3()); sum.get(q).add(b); }
+  }
+  const n = g.attributes.normal;
+  for (let i = 0; i < p.count; i++) { a.copy(sum.get(key(i))).normalize(); n.setXYZ(i, a.x, a.y, a.z); }
+  return g;
+}

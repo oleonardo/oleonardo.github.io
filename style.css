@@ -193,7 +193,8 @@ p {
 }
 
 /* ---------- the sea (WebGL) ---------- */
-.abyss {
+.abyss,
+.space {
   position: fixed;
   top: 0;
   left: 0;
@@ -202,6 +203,16 @@ p {
   height: 100vh;
   height: 100lvh;
   pointer-events: none;
+}
+
+/* the space the whole page flies through (flight.js), over that first sky */
+.space {
+  display: none;
+  opacity: 0;
+}
+
+.space.is-on {
+  display: block;
 }
 
 main {
@@ -1499,7 +1510,9 @@ html[data-sound="on"] .sound-bars i {
 /* ==========================================================================
    3 · PROJECTS
    Default: a native horizontal scroller with snap points.
-   Desktop with JS: a coverflow scrubbed by the scroll, over the code rain.
+   Where it can be flown (html.has-flight, app.js): one pinned stage over the space, the
+   guide flying from world to world (flight.js), and the card of the world in front as a
+   panel. See "The flight" below.
    ========================================================================== */
 .work {
   position: relative;
@@ -1855,6 +1868,814 @@ html[data-sound="on"] .sound-bars i {
   margin-left: auto;
 }
 
+.work-lead {
+  display: none;
+  margin: 10px 0 0;
+  color: var(--ink-soft);
+  font-size: var(--t-text);
+  line-height: 1.5;
+  text-wrap: balance;
+}
+
+/* ---------- The flight ---------- */
+.has-flight .work {
+  /* a stretch of the scroll for each world, and one to get in and out */
+  height: 340vh;
+  overflow-x: clip; /* (the stage grows as it flies past the camera: never the page) */
+}
+
+.has-flight .work-stage {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100svh;
+  padding: 0;
+  overflow: hidden;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.has-flight .work-stage.is-hand {
+  cursor: crosshair;
+}
+
+/* the panel's shades: what is written over the sky always reads */
+.has-flight .work-stage::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(62% 74% at 0% 100%, rgba(4, 7, 14, 0.78), transparent 72%),
+    linear-gradient(180deg, rgba(4, 7, 14, 0.62), transparent 24%);
+  opacity: 0;
+  transition: opacity 0.6s ease;
+  pointer-events: none;
+}
+
+.has-flight .work-stage.is-live.is-pinned:not(.is-away)::before {
+  opacity: 1;
+}
+
+.has-flight .work-head {
+  position: absolute;
+  top: calc(var(--topbar-h) + clamp(16px, 4.2vh, 40px));
+  left: var(--gutter);
+  z-index: 2;
+  max-width: 420px;
+  margin: 0;
+  padding: 0;
+  pointer-events: none;
+  transition: opacity 0.4s ease;
+}
+
+.has-flight .work-lead {
+  display: block;
+}
+
+/* the card of the world in front: a panel, its poster is the world itself */
+.has-flight .deck {
+  position: absolute;
+  bottom: calc(clamp(20px, 3.6vh, 34px) + 62px);
+  left: var(--gutter);
+  z-index: 3;
+  display: grid;
+  width: min(430px, 34vw);
+  padding: 0;
+  overflow: visible;
+}
+
+.has-flight .project {
+  grid-area: 1 / 1;
+  align-self: end;
+  width: 100%;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateX(-28px);
+  transition:
+    opacity 0.28s ease,
+    transform 0.5s var(--ease-out),
+    visibility 0s 0.28s;
+}
+
+.has-flight .project.is-active {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition:
+    opacity 0.45s ease 0.08s,
+    transform 0.7s var(--ease-out) 0.08s,
+    visibility 0s;
+}
+
+.has-flight .project-card {
+  height: auto;
+}
+
+.has-flight .project-media {
+  display: none;
+}
+
+.has-flight .project-body {
+  gap: 12px;
+  padding: 22px 26px 24px;
+}
+
+.has-flight .project-title {
+  font-size: clamp(27px, 2.3vw, 34px);
+}
+
+.has-flight .cta {
+  min-height: 46px;
+  padding: 0 18px;
+  background: var(--amber);
+  box-shadow: none;
+  color: var(--amber-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.has-flight .project.is-active .cta,
+.has-flight .project-card:hover .cta {
+  background: var(--amber);
+}
+
+.has-flight .project-card:hover .cta {
+  background: var(--amber-hi);
+}
+
+.flight-hint {
+  margin-left: 14px;
+  color: var(--mist);
+  letter-spacing: 0.06em;
+}
+
+.flight-hint kbd,
+.flight-help kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  margin: 0 2px;
+  padding: 0 6px;
+  border-radius: 3px;
+  background: rgba(5, 8, 16, 0.6);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--foam);
+  font: inherit;
+  font-size: 12px;
+}
+
+/* in a world, or on the way in or out of it, there is only the world */
+.has-flight .work-stage.is-away :is(.work-head, .deck, .flight-bar) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.has-flight .deck-hud {
+  display: none;
+}
+
+/* what is drawn over the space: markers, sights, the way in */
+.flight-hud {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 0.5s ease;
+  pointer-events: none;
+}
+
+/* (the space stands still behind the stage as it comes up and goes: its marks wait) */
+.is-live.is-pinned > .flight-hud,
+.free-hud > .flight-hud {
+  opacity: 1;
+}
+
+.mark {
+  --s: 60px;
+  --a: 0rad;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--foam);
+  transition: opacity 0.35s ease;
+  will-change: transform;
+}
+
+.mark.is-hidden {
+  opacity: 0;
+  visibility: hidden;
+}
+
+/* four corners round the world, as large as it looks */
+.mark-box {
+  position: absolute;
+  width: var(--s);
+  height: var(--s);
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  cursor: pointer;
+  opacity: 0.75;
+  background:
+    linear-gradient(var(--mist), var(--mist)) 0 0 / 14px 1px,
+    linear-gradient(var(--mist), var(--mist)) 0 0 / 1px 14px,
+    linear-gradient(var(--mist), var(--mist)) 100% 0 / 14px 1px,
+    linear-gradient(var(--mist), var(--mist)) 100% 0 / 1px 14px,
+    linear-gradient(var(--mist), var(--mist)) 0 100% / 14px 1px,
+    linear-gradient(var(--mist), var(--mist)) 0 100% / 1px 14px,
+    linear-gradient(var(--mist), var(--mist)) 100% 100% / 14px 1px,
+    linear-gradient(var(--mist), var(--mist)) 100% 100% / 1px 14px;
+  background-repeat: no-repeat;
+}
+
+.mark-tag {
+  position: absolute;
+  top: calc(var(--s) * -0.5 - 8px);
+  left: calc(var(--s) * -0.5);
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  transform: translate(var(--dx, 0px), -100%);
+  font-size: var(--t-label);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  text-shadow: 0 0 10px rgba(4, 7, 14, 0.95), 0 1px 3px rgba(4, 7, 14, 0.9);
+  transition: opacity 0.25s ease;
+}
+
+.mark.is-mute .mark-tag {
+  opacity: 0;
+}
+
+.mark-tag b {
+  font-weight: 500;
+}
+
+.mark-tag em {
+  color: var(--amber);
+  font-style: normal;
+}
+
+.mark-tag small {
+  color: var(--mist);
+  font-size: inherit;
+  letter-spacing: 0.04em;
+  text-transform: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.mark-arrow {
+  position: absolute;
+  display: none;
+  width: 16px;
+  height: 16px;
+  color: var(--amber);
+  transform: translate(-50%, -50%) rotate(var(--a)) translateX(24px);
+}
+
+.mark path {
+  fill: currentColor;
+}
+
+/* the one it is at */
+.mark.is-near .mark-box {
+  opacity: 1;
+  background-image: linear-gradient(var(--amber), var(--amber)), linear-gradient(var(--amber), var(--amber)), linear-gradient(var(--amber), var(--amber)), linear-gradient(var(--amber), var(--amber)),
+    linear-gradient(var(--amber), var(--amber)), linear-gradient(var(--amber), var(--amber)), linear-gradient(var(--amber), var(--amber)), linear-gradient(var(--amber), var(--amber));
+  background-size: 26px 2px, 2px 26px, 26px 2px, 2px 26px, 26px 2px, 2px 26px, 26px 2px, 2px 26px;
+}
+
+/* the gate to the next area: a ring */
+.mark.is-gate .mark-box {
+  border: 1px dashed rgba(255, 179, 92, 0.55);
+  border-radius: 50%;
+  background: none;
+}
+
+/* off the screen: at its edge, an arrow the way it lies */
+.mark.is-out .mark-box {
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--mist);
+  background: none;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.mark.is-out .mark-arrow {
+  display: block;
+}
+
+.mark.is-out .mark-tag {
+  top: 26px;
+  left: 0;
+  flex-direction: column;
+  gap: 2px;
+  align-items: center;
+  transform: translateX(calc(-50% + var(--dx, 0px)));
+}
+
+.sight i {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+
+.sight.is-on i {
+  opacity: 1;
+}
+
+.sight i::before {
+  content: "";
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  border: 1px solid rgba(233, 241, 247, 0.6);
+  border-right-color: transparent;
+  border-left-color: transparent;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.sight i + i::before {
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--amber);
+}
+
+/* (all of them things of the ship's, where its cards are: flight-objects.js, mark) */
+.flight-hud.is-thing .mark-box,
+.flight-hud.is-thing .mark.is-near .mark-box,
+.flight-hud.is-thing .mark.is-gate .mark-box,
+.flight-hud.is-thing .sight i::before {
+  border-color: transparent;
+  background: none;
+}
+
+.flight-hud.is-thing .mark-arrow {
+  visibility: hidden;
+}
+
+/* the way in: the video, round, opening on the ground ahead */
+.flight-portal {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: min(46vh, 60vw);
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 50%;
+  opacity: 0;
+  visibility: hidden;
+  box-shadow:
+    0 0 0 2px var(--amber),
+    0 0 60px 8px rgba(255, 179, 92, 0.65),
+    0 0 160px 40px rgba(255, 150, 60, 0.35);
+}
+
+.flight-portal.is-on {
+  visibility: visible;
+}
+
+.flight-portal img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* along the foot of the screen: the route, and how to fly */
+.flight-bar {
+  position: absolute;
+  right: var(--gutter);
+  bottom: clamp(20px, 3.6vh, 34px);
+  left: var(--gutter);
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  opacity: 0;
+  transition: opacity 0.5s ease;
+  pointer-events: none;
+}
+
+.is-live > .flight-bar {
+  opacity: 1;
+}
+
+.is-live > .flight-bar :is(button) {
+  pointer-events: auto;
+}
+
+.route-bar ol {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.route-bar li {
+  position: relative;
+}
+
+.route-bar button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 22px 0 0;
+  border: 0;
+  background: none;
+  color: var(--mist);
+  font: inherit;
+  font-size: var(--t-label);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.3s ease;
+}
+
+.route-n {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  background: rgba(5, 8, 16, 0.55);
+  color: var(--mist);
+  transition:
+    background-color 0.3s ease,
+    box-shadow 0.3s ease,
+    color 0.3s ease;
+}
+
+.route-bar button:hover,
+.route-bar .is-here {
+  color: var(--foam);
+}
+
+.route-bar .is-seen .route-n {
+  box-shadow: inset 0 0 0 1px var(--amber);
+  color: var(--amber);
+}
+
+.route-bar .is-here .route-n {
+  background: var(--amber);
+  box-shadow: 0 0 16px rgba(255, 179, 92, 0.55);
+  color: var(--amber-ink);
+}
+
+.route-bar button:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
+.flight-help {
+  margin: 0;
+  color: var(--mist);
+  font-size: var(--t-label);
+  letter-spacing: 0.04em;
+  line-height: 1.7;
+  text-align: right;
+  text-shadow: 0 0 10px rgba(4, 7, 14, 0.95), 0 1px 3px rgba(4, 7, 14, 0.9);
+}
+
+/* ---------- flown by hand, from any area ----------
+   The key that takes the guide off and lands it is the ship's: the same one in the corner of
+   every area, with how to fly beside it wherever there is nothing else to read. In the air
+   the page is out of sight, all but what stands in the space itself (its cards, the case of
+   the world in front), and all of the screen is the stick. (flight-free.js, flight.js) */
+.free-hud {
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.5s ease, visibility 0s linear 0.5s;
+  pointer-events: none;
+}
+
+.free-hud.is-on {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.5s ease, visibility 0s;
+}
+
+.free-bar {
+  position: absolute;
+  right: var(--gutter);
+  bottom: clamp(20px, 3.6vh, 34px);
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.free-bar .flight-help {
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}
+
+.free-hud.has-help .flight-help {
+  opacity: 1;
+}
+
+.free-hud .btn {
+  pointer-events: auto;
+}
+
+.pilot-btn .btn-icon {
+  transition: transform 0.45s var(--ease-out);
+}
+
+.is-out .pilot-btn .btn-icon {
+  transform: rotate(180deg);
+}
+
+/* (at the start there is the pad behind it there: over the line that says to scroll) */
+.at-start .flight-help {
+  position: fixed;
+  bottom: 78px;
+  left: max(var(--gutter), calc((62vw - 740px) / 2)); /* (the words of the hero: --hero-x) */
+  text-align: left;
+}
+
+.free-hud:not(.at-start) .flight-help {
+  padding: 4px 12px;
+}
+
+.is-out .flight-help {
+  color: var(--foam);
+}
+
+/* (whatever goes by behind them) */
+.has-flight :is(.mark-tag, .free-hud:not(.at-start) .flight-help) {
+  padding: 3px 9px 2px;
+  background: rgba(4, 7, 14, 0.66);
+  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+}
+
+/* (at once: one never shows through another) */
+.mark.is-mute .mark-tag {
+  transition-duration: 0.08s;
+}
+
+.mark.is-crowd {
+  transition-duration: 0.08s;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* at a place: the way in */
+.land-btn {
+  position: absolute;
+  bottom: clamp(84px, 13vh, 124px);
+  left: 50%;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, 10px);
+  transition: opacity 0.3s ease, transform 0.45s var(--ease-out), visibility 0s linear 0.3s;
+}
+
+.land-btn.is-on {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+  transition: opacity 0.3s ease, transform 0.45s var(--ease-out), visibility 0s;
+}
+
+.is-flying body {
+  cursor: crosshair;
+}
+
+/* (what is there to read goes out; the areas themselves stay where they are) */
+.has-flight :is(.hero > *, .story-head, .story-rail, .orbit-rail, .beat > *, .contact > *) {
+  transition: opacity 0.45s ease, visibility 0s;
+}
+
+.is-flying :is(.hero, .story-stage, .orbit-stage, .contact) {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.is-flying :is(.hero > *, .story-head, .story-rail, .orbit-rail, .beat > :not(.phases, .layers, .road, .seat-panel), .contact > *) {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.25s ease, visibility 0s linear 0.25s;
+}
+
+.is-held,
+.is-held * {
+  cursor: grabbing !important;
+}
+
+.is-pilot,
+.is-pilot body {
+  overscroll-behavior: none;
+  touch-action: none;
+}
+
+:is(.is-pilot, .is-held) body {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .flight-hint {
+    display: none;
+  }
+}
+
+@media (max-width: 1024px) {
+  .has-flight .work-stage::before {
+    background:
+      linear-gradient(0deg, rgba(4, 7, 14, 0.82), transparent 52%),
+      linear-gradient(180deg, rgba(4, 7, 14, 0.66), transparent 22%);
+  }
+
+  .has-flight .work-head {
+    top: calc(var(--topbar-h) + 10px);
+    right: var(--gutter);
+    max-width: none;
+  }
+
+  .has-flight .work-title {
+    font-size: 30px;
+  }
+
+  /* (it explains itself once, before the first world) */
+  .has-flight .work-lead {
+    margin-top: 6px;
+    font-size: var(--t-note);
+  }
+
+  .has-flight .work-stage.has-near .work-lead {
+    opacity: 0;
+    transition: opacity 0.4s ease;
+  }
+
+  .has-flight .deck {
+    right: var(--gutter);
+    bottom: calc(max(12px, env(safe-area-inset-bottom, 0px)) + 58px);
+    width: auto;
+    max-width: 520px;
+    margin: 0 auto;
+  }
+
+  .has-flight .project {
+    transform: translateY(24px);
+  }
+
+  .has-flight .project-body {
+    gap: 8px;
+    padding: 16px 20px 18px;
+  }
+
+  .has-flight .project-title {
+    font-size: 25px;
+  }
+
+  .has-flight .project-desc {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    font-size: var(--t-note);
+  }
+
+  .has-flight .cta {
+    margin-top: 4px;
+  }
+
+  .flight-bar {
+    right: var(--gutter);
+    bottom: max(12px, env(safe-area-inset-bottom, 0px));
+    left: var(--gutter);
+    gap: 10px;
+  }
+
+  /* (the foot of the screen is taken there, by the stops of each area: up by the panel) */
+  .free-bar {
+    top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px) + 14px);
+    bottom: auto;
+  }
+
+  .free-bar .flight-help {
+    display: none;
+  }
+
+  .is-out .free-bar .flight-help {
+    position: fixed;
+    right: var(--gutter);
+    bottom: max(18px, env(safe-area-inset-bottom, 0px));
+    left: var(--gutter);
+    display: block;
+    width: fit-content;
+    margin: 0 auto;
+    text-align: center;
+  }
+
+  .land-btn {
+    bottom: 64px;
+  }
+
+  .is-flying .flight-bar {
+    visibility: hidden;
+  }
+
+  .is-pilot .deck {
+    pointer-events: none;
+  }
+
+  .is-pilot .deck .project-open {
+    pointer-events: auto;
+  }
+
+  .route-bar .route-name {
+    display: none;
+  }
+
+  .route-bar button {
+    justify-content: center;
+    width: 44px;
+    padding: 0;
+  }
+
+  .pilot-btn {
+    position: relative;
+    min-height: 34px;
+    padding: 0 11px;
+    gap: 7px;
+    font-size: 0.66rem;
+  }
+
+  /* (what a finger needs) */
+  .pilot-btn::after {
+    content: "";
+    position: absolute;
+    inset: -8px -10px;
+  }
+}
+
+@media (max-width: 1024px) and (max-height: 700px) {
+  .has-flight .project-desc {
+    display: none;
+  }
+}
+
+/* (a phone on its side: the panel at the left, as on a wide screen, the guide clear of it) */
+@media (max-width: 1024px) and (max-height: 560px) and (min-aspect-ratio: 1/1) {
+  .has-flight .deck {
+    right: auto;
+    width: min(330px, 35vw);
+    margin: 0;
+  }
+
+  .has-flight .project-body {
+    padding: 12px 16px 14px;
+  }
+
+  .has-flight .project-title {
+    font-size: 21px;
+  }
+
+  .has-flight .project-tags {
+    display: none;
+  }
+
+  .has-flight .work-lead {
+    display: none;
+  }
+}
+
+@media (min-width: 1025px) and (max-height: 720px) {
+  .has-flight .project-desc {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+
+  .has-flight .work-lead {
+    display: none;
+  }
+}
+
 /* ---------- desktop 3D stages (need JS to be driven) ---------- */
 @media (min-width: 1025px) {
   .hero-inner {
@@ -1904,7 +2725,7 @@ html[data-sound="on"] .sound-bars i {
     display: grid;
     gap: 18px;
     margin: 0;
-    padding: 4px 0 4px 20px;
+    padding: 4px 0 4px 16px;
     border-left: 1px solid var(--line);
     list-style: none;
     font-size: var(--t-label);
@@ -1945,7 +2766,7 @@ html[data-sound="on"] .sound-bars i {
     content: "";
     position: absolute;
     top: 50%;
-    left: -24px;
+    left: -20px;
     width: 7px;
     height: 7px;
     margin-top: -3.5px;
@@ -2032,7 +2853,7 @@ html[data-sound="on"] .sound-bars i {
   }
 
   .js .tl-item .tags li {
-    padding: 6px 14px 6px 11px;
+    padding: 6px 11px 6px 14px;
     font-size: 13px;
   }
 
@@ -2044,97 +2865,6 @@ html[data-sound="on"] .sound-bars i {
   /* the career span draws itself when a card locks on */
   .js .tl-item:not(.is-focus) .tl-span-bar {
     transform: scaleX(0);
-  }
-
-  .js .work {
-    height: 340vh;
-    /* the stage grows as it flies past the camera: never the page */
-    overflow-x: clip;
-  }
-
-  .js .work-stage {
-    position: sticky;
-    top: 0;
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr) auto;
-    height: 100vh;
-    height: 100svh;
-    padding: calc(var(--topbar-h) + 20px) var(--gutter) 28px;
-    overflow: hidden;
-  }
-
-  .js .work-head {
-    margin: 0;
-    padding: 0;
-  }
-
-  html.is-detail .work-stage {
-    /* shoved aside by the guide, the way it flew in (avatar-scene.js sets the push) */
-    transform: translateX(var(--guide-push, -14vw));
-    opacity: 0;
-  }
-
-  .js .deck {
-    position: relative;
-    display: block;
-    padding: 0;
-    overflow: visible;
-    perspective: 1600px;
-    perspective-origin: 50% 50%;
-    scroll-snap-type: none;
-  }
-
-  .js .project {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 380px;
-    height: min(560px, 100%);
-    transform: translate(-50%, -50%);
-    will-change: transform, opacity;
-  }
-
-  /* side channels idle in duotone, the one in focus is on air */
-  .js .project:not(.is-active) .project-media img {
-    filter: saturate(0.2) brightness(0.7) contrast(1.05);
-  }
-
-  .js .project:not(.is-active) .project-card:hover .project-media img {
-    filter: saturate(0.6) brightness(0.85);
-  }
-
-  .js .project .play-badge {
-    border-color: rgba(233, 241, 247, 0.3);
-    background: rgba(5, 8, 16, 0.6);
-    color: var(--foam);
-  }
-
-  .js .project.is-active .play-badge {
-    border-color: var(--amber);
-    background: var(--amber);
-    color: var(--amber-ink);
-  }
-
-  .js .project:not(.is-active) .project-card:hover .play-badge {
-    transform: none;
-  }
-
-  .js .project:not(.is-active) .play-badge::before {
-    animation: none;
-  }
-
-  .js .project-desc {
-    overflow: hidden;
-    -webkit-mask-image: linear-gradient(180deg, #000 75%, transparent);
-    mask-image: linear-gradient(180deg, #000 75%, transparent);
-  }
-
-  .js .deck-hud {
-    padding: 18px 0 0;
-  }
-
-  .js .deck-hint {
-    display: inline;
   }
 }
 
@@ -2446,8 +3176,7 @@ html[data-sound="on"] .sound-bars i {
 }
 
 /* (and as a gauge: a cell for each level reached) */
-.level-rank::after {
-  content: "";
+.level-cells {
   flex: none;
   width: 48px;
   height: 5px;
@@ -2892,7 +3621,7 @@ html[data-sound="on"] .sound-bars i {
     white-space: nowrap;
   }
 
-  .js .level-rank::after {
+  .js .level-cells {
     display: none;
   }
 
@@ -2921,6 +3650,1019 @@ html[data-sound="on"] .sound-bars i {
   .js .level {
     top: calc(50vh - var(--topbar-h) - 8px + 13vh - var(--i) * 9vh);
     padding: 8px 14px 9px;
+  }
+}
+
+/* ==========================================================================
+   In the space (html.in-space, app.js): the page's cards are screens that stand in it
+   (flight-objects.js: slates). What is left of them here is their text, laid over its
+   screen by a matrix of its own, each frame.
+   ========================================================================== */
+.in-space :is(.tl-card, .phase, .level, .project-card, .terminal, .detail-info).capsule {
+  --lit: 0;
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+  transform: none;
+}
+
+.in-space :is(.tl-card, .phase, .level, .project-card, .terminal, .detail-info).capsule::before,
+.in-space :is(.tl-card, .phase, .level, .project-card, .terminal, .detail-info).capsule::after,
+.in-space :is(.tl-card, .phase, .level, .project-card, .terminal, .detail-info) > .cap {
+  display: none;
+}
+
+@media (min-width: 1025px) and (max-width: 1240px), (min-width: 1025px) and (max-height: 760px) {
+  .in-space .tl-meta,
+  .in-space .tl-span {
+    margin-bottom: 14px;
+    font-size: 12px;
+  }
+
+  .in-space .tl-title {
+    margin-bottom: 10px;
+    font-size: 27px;
+  }
+
+  .in-space .tl-desc {
+    margin-bottom: 16px;
+    font-size: 15.5px;
+  }
+}
+
+/* (the shade under the text is in the space itself there, behind its screens and keys:
+   flight-scene.js, showDeck) */
+.in-space .hero::before,
+.has-flight.in-space .work-stage::before,
+.js.on-stage :is(.story-stage, .orbit-stage)::before {
+  display: none;
+}
+
+.in-space .terminal {
+  padding: 14px;
+}
+
+/* (the depth between its layers is the space's own now) */
+.in-space .capsule.has-depth :is(.tl-meta, .tl-span, .project-tags, .phase-row, .level-rank, .level-gate, .tl-title, .project-title, .phase-title, .level-title, .tags, .cta, .project-icon) {
+  translate: none;
+}
+
+.on-stage :is(.tl-item, .phase, .layers, .level, .seat-panel) {
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+/* (the page itself keeps its place when these are laid out another way: app.js, backThere) */
+.has-flight {
+  overflow-anchor: none;
+}
+
+@media (min-width: 1025px) {
+  .in-space .proof {
+    gap: 34px;
+    margin: clamp(60px, 10.6vh, 104px) 0 0 10px;
+  }
+
+  .has-flight .story {
+    height: 570vh; /* (a hold at each station: app.js, YEARS) */
+  }
+
+  .in-space .story-stage {
+    perspective: none;
+  }
+
+  .in-space .story-orbit {
+    position: fixed;
+    inset: 0;
+    transform: none;
+    transform-style: flat;
+  }
+
+  .in-space .tl-item {
+    top: 0;
+    left: 0;
+    width: clamp(440px, 40.3vw, 580px);
+  }
+
+  .in-space .tl-card {
+    padding: clamp(24px, 3.8vh, 34px) clamp(28px, 2.6vw, 38px) clamp(28px, 4.2vh, 38px);
+  }
+
+  .in-space .story-head::before {
+    opacity: 0.5;
+  }
+
+  .in-space .seat-panel {
+    max-width: 620px;
+    margin: 42px 0 0 20px;
+    padding: 28px 32px 30px;
+  }
+
+  .in-space .beat-seat .hero-actions {
+    margin-top: 40px;
+  }
+
+  .in-space .beat-cycle {
+    bottom: 100px;
+  }
+
+  .in-space .phases {
+    gap: 40px;
+    margin: 0 18px;
+  }
+
+  .in-space .phase {
+    padding: 24px 28px 28px;
+  }
+
+  .in-space .level {
+    width: calc(25% - 34px);
+    margin: -34px 0 0 11px;
+    padding: 18px 20px 20px;
+  }
+
+  .in-space .project-body {
+    padding: 28px 32px 30px;
+  }
+
+  .in-space .beat-platform .layers {
+    margin: 26px 0 0 12px;
+    padding: 20px 28px 22px;
+  }
+}
+
+.in-space .layer:first-child {
+  border-top-color: transparent;
+}
+
+.in-space .seat {
+  border-radius: 9px;
+  corner-shape: bevel;
+}
+
+/* What is pressed or typed in, once there is a key or a well of the ship's behind it
+   (flight-objects.js, key): the page's own keeps its word, and goes down with it. */
+/* (their housings are wider than they are) */
+.in-space .hero-actions {
+  gap: 26px;
+}
+
+.in-space :is(.seats, .social) {
+  gap: 24px;
+}
+
+.in-space .is-key,
+.in-space .project .cta.is-key,
+.in-space .project-card:hover .cta.is-key {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+  clip-path: none;
+  transform: none;
+  transition: translate 0.12s ease-out, color 0.3s ease;
+}
+
+.in-space .is-key:not(.cta)::after {
+  display: none;
+}
+
+.in-space .is-key:active,
+.in-space .is-key[aria-selected="true"] {
+  translate: 0 1.5px;
+}
+
+.in-space .is-key .social-icon {
+  background: none;
+  clip-path: none;
+}
+
+.in-space .is-key:focus-visible {
+  outline: 2px solid var(--foam);
+  outline-offset: 7px;
+}
+
+/* the scenes: the video and what goes with it, in frames of the ship's too */
+.in-space .scene::backdrop {
+  background: transparent;
+}
+
+.in-space .video-frame {
+  border-color: transparent;
+  border-radius: 22px;
+  corner-shape: bevel;
+  background: transparent;
+  box-shadow: none;
+}
+
+.in-space .hud-corners {
+  display: none;
+}
+
+.in-space .detail-panel {
+  gap: 44px;
+}
+
+.in-space .detail-info {
+  padding: 34px 34px 36px;
+}
+
+.in-space .close-btn {
+  border-radius: 9px;
+}
+
+.in-space .close-btn.is-key:hover {
+  color: var(--amber);
+  transform: none;
+}
+
+.in-space .detail-info .close-btn {
+  top: 24px;
+  right: 26px;
+}
+
+@media (min-width: 1240px) {
+  .in-space .welcome-panel .close-btn {
+    top: 2px;
+    right: -72px;
+  }
+}
+
+@media (max-width: 1239px) {
+  .in-space .welcome-panel .close-btn {
+    top: -64px;
+    right: 8px;
+  }
+}
+
+@media (max-width: 1024px) {
+  .in-space .detail-panel {
+    gap: 34px;
+  }
+
+  .in-space .detail-info {
+    padding: 26px 24px 28px;
+  }
+}
+
+/* the way in to AI Governada: a key as the others are, its two lines on it */
+.in-space .hero-exec {
+  gap: 3px;
+  margin: 2px 0 0;
+  padding: 10px 26px 11px 22px;
+  border-left-color: transparent;
+}
+
+/* (its housing clear of the last line over it) */
+.in-space .project .cta {
+  margin-top: 9px;
+}
+
+/* (small lamps, round as the rest is) */
+.in-space .legend-dot {
+  width: 10px;
+  height: 10px;
+  margin-right: 10px;
+  vertical-align: -1px;
+}
+
+.in-space .legend-dot.is-teal {
+  background: radial-gradient(circle at 34% 28%, #f2fffc 0 8%, #7df0de 26%, #1f9c8b 58%, #06302c 100%);
+}
+
+.in-space .legend-dot.is-amber {
+  background: radial-gradient(circle at 34% 28%, #fffaf0 0 8%, #ffc987 26%, #c9731f 58%, #3d1c04 100%);
+}
+
+.in-space .terminal-dots i {
+  background: radial-gradient(circle at 34% 28%, #c9d3e2 0 6%, #6b788c 28%, #2a3340 62%, #0b0f16 100%);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+}
+
+/* the rails of the years and of the parts of an area (flight-objects.js: rail) */
+.in-space .is-beam,
+.in-space .is-beam::before,
+.in-space .is-beam::after,
+.in-space .is-beam .tl-item::before,
+.in-space .is-beam .rail-year::before {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+}
+
+.in-space .is-set .tags li {
+  background: none;
+  clip-path: none;
+}
+
+.in-space .is-set .tl-span-track,
+.in-space .is-set .tl-span-bar,
+.in-space .is-set .tl-span-bar::after {
+  background: none;
+  box-shadow: none;
+  animation: none;
+}
+
+/* what is of a card's lines, lamps and gauges is set into its screen (flight-objects.js:
+   inlays, and trim for those on none) */
+.in-space .is-set :is(.tl-span, .phase-row.is-human, .level-gate, .layer, .terminal-bar) {
+  border-color: transparent;
+}
+
+.in-space .is-set .layer::before,
+.in-space .is-set :is(.level-cells, .terminal-dots i, .terminal-link i),
+.in-space .is-set .detail-metrics li::before,
+.in-space .is-trim:is(.legend-dot, .scroll-cue-line) {
+  background: none;
+  box-shadow: none;
+}
+
+/* (they are placed from its corner) */
+.in-space .layers {
+  position: relative;
+}
+
+.in-space .level-cells {
+  width: 58px;
+  height: 8px;
+}
+
+.in-space .is-set .level-cells {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+.in-space .is-trim.help {
+  border-color: transparent;
+}
+
+/* (gone by, the worlds' numbers have no keys under them any more) */
+.in-space .work-stage :is(.route-n, kbd):not(.is-key) {
+  background: none;
+  box-shadow: none;
+}
+
+.in-space kbd.is-key {
+  background: none;
+  box-shadow: none;
+}
+
+.in-space .flight-help kbd {
+  margin: 0 5px;
+}
+
+@media (min-width: 1025px) {
+  .in-space .orbit-rail {
+    right: auto;
+    justify-content: space-between;
+    width: min(700px, 54vw);
+  }
+
+  .in-space .orbit-stop {
+    padding-top: 9px;
+  }
+}
+
+/* On its side, a phone has the page run on as it is, its screens and keys going by with it:
+   room for their housings. */
+@media (max-width: 1024px) {
+  .in-space:not(.on-stage) :is(.phases, .road) {
+    gap: 34px;
+  }
+
+  .in-space:not(.on-stage) .layers {
+    margin: 34px 0;
+    padding: 14px 26px;
+  }
+
+  .in-space:not(.on-stage) .seat-panel {
+    margin-top: 30px;
+    padding: 24px 28px 26px;
+  }
+
+  .in-space:not(.on-stage) .proof {
+    gap: 26px;
+    margin-top: 72px;
+  }
+
+  .in-space:not(.on-stage) .beat-seat .hero-actions {
+    margin-top: 34px;
+  }
+}
+
+/* ---------- the ship's panel, once it is a thing (flight-hud.js) ----------
+   Its modules, the rail, the stones and the helmet are drawn under what is written on it. */
+.hud-3d {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: -1;
+  width: 100%;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.4s ease;
+}
+
+.has-panel .hud-3d {
+  opacity: 1;
+}
+
+.has-panel .topbar::after,
+.has-panel .hud-pod::before,
+.has-panel .hud-pod::after,
+.has-panel .route,
+.has-panel .hud-vel,
+.has-panel .brand-mark,
+.has-panel .sound-toggle .sound-bars i,
+.has-panel .nav-link .nav-name::before,
+.has-panel .nav-link .nav-name::after,
+.has-panel .nav-node {
+  opacity: 0;
+  animation: none;
+}
+
+/* (a key has a housing round it: clear of the gauge) */
+@media (min-width: 641px) {
+  .has-flight .sound-toggle {
+    margin-left: 2px;
+  }
+
+  .has-flight .sound-toggle .sound-bars {
+    margin-right: 5px;
+  }
+}
+
+html.gate .hud-3d {
+  opacity: 0;
+}
+
+/* (its bars are things: wide enough to be seen as such) */
+.has-flight .sound-bars i {
+  width: 3px;
+}
+
+/* what a key has raised on its face takes the place of what the page draws there */
+.in-space .is-signed :is(.btn-icon, .sound-bars i),
+.in-space .is-signed > svg {
+  opacity: 0;
+}
+
+/* the lamp over a video that runs: dark, and lit over that */
+.hud-rec i.is-thing {
+  position: relative;
+  width: 16px;
+  height: 16px;
+  margin: 0 -2px 0 -4px;
+  background: none;
+  box-shadow: none;
+  animation: none;
+}
+
+.hud-rec i.is-thing canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.hud-rec i.is-thing canvas + canvas {
+  filter: drop-shadow(0 0 5px rgba(255, 179, 92, 0.8));
+  animation: rec-lamp 1.6s ease-in-out infinite;
+}
+
+@keyframes rec-lamp {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* The question on the way in, a console before the empty pad (flight-objects.js, door): what
+   is behind it is the space itself, and the page's own words wait. */
+.has-flight .gate-panel {
+  width: min(100%, 620px);
+  padding: 50px 46px 44px;
+}
+
+.has-flight .gate-actions {
+  gap: 26px;
+  margin: 14px 0 6px;
+}
+
+.gate-3d .sound-gate::before {
+  opacity: 0;
+}
+
+html.gate.gate-3d :is(main, .topbar) {
+  opacity: 0;
+}
+
+.gate-3d .sound-gate {
+  transition-duration: 0.28s;
+}
+
+.gate-3d .gate-actions .is-key {
+  border-radius: 9px;
+  corner-shape: bevel;
+}
+
+.gate-3d .gate-actions .is-key:focus-visible {
+  outline: 1.5px solid rgba(233, 241, 247, 0.6);
+  outline-offset: 9px;
+}
+
+@media (max-height: 560px) {
+  .has-flight .gate-panel {
+    gap: 11px;
+    padding: 30px 40px 24px;
+  }
+
+  .has-flight .gate-actions {
+    margin: 8px 0 2px;
+  }
+}
+
+@media (max-width: 640px) {
+  .has-flight .gate-panel {
+    padding: 40px 22px 34px;
+  }
+
+  .has-flight .gate-actions {
+    gap: 22px;
+  }
+}
+
+/* the three things he brings: panels, each with a small model of it on its edge */
+.in-space .proof div {
+  padding: 18px 20px 20px;
+  border-top: 0;
+}
+
+.in-space .flight-hint {
+  margin-left: 22px;
+}
+
+/* the worlds' numbers: small keys (flight-objects.js) */
+.in-space .route-n {
+  width: 36px;
+  height: 32px;
+  border-radius: 8px;
+  corner-shape: bevel;
+}
+
+.in-space .route-bar .route-n.is-key {
+  background: none;
+  box-shadow: none;
+}
+
+.in-space .route-bar button {
+  gap: 14px;
+}
+
+.in-space .is-well,
+.in-space .is-well:focus {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+.in-space .is-well[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.in-space .layer:last-child {
+  border-bottom-color: transparent;
+}
+
+/* A phone or a tablet held upright (html.in-space there too: app.js, dress): the same
+   pinned stages as on a desktop, one card at a time at the foot of the screen, and over it
+   the thing it is about, with the guide beside it. */
+@media (max-width: 1024px) {
+  .on-stage .story {
+    height: 480vh;
+    padding: 0;
+  }
+
+  .on-stage .orbit {
+    height: 640vh;
+  }
+
+  .on-stage :is(.story-stage, .orbit-stage) {
+    position: sticky;
+    top: 0;
+    display: block;
+    max-width: none;
+    height: 100vh;
+    height: 100svh;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  /* (dark at the head and at the foot, where the text is) */
+  .on-stage :is(.story-stage, .orbit-stage)::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background:
+      linear-gradient(180deg, transparent, rgba(4, 7, 14, 0.7) 9%, transparent 26%),
+      linear-gradient(0deg, transparent, rgba(4, 7, 14, 0.8) 10%, rgba(4, 7, 14, 0.4) 40%, transparent 60%);
+    pointer-events: none;
+  }
+
+  .on-stage .story-head {
+    position: absolute;
+    top: calc(var(--topbar-h) + 14px);
+    left: var(--gutter);
+    z-index: 2;
+    margin: 0;
+  }
+
+  .on-stage .story-head .kicker {
+    margin-bottom: 6px;
+  }
+
+  .on-stage .story-title {
+    font-size: 30px;
+  }
+
+  .on-stage .story-orbit {
+    position: fixed;
+    inset: 0;
+    display: block;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    pointer-events: none;
+  }
+
+  .on-stage :is(.story-orbit, .tl-item)::before {
+    display: none;
+  }
+
+  .on-stage .tl-item {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: min(100vw - 44px, 560px);
+    opacity: 0;
+  }
+
+  .on-stage .tl-card {
+    padding: 18px 20px 20px;
+  }
+
+  .on-stage .tl-meta {
+    gap: 2px 10px;
+    margin-bottom: 10px;
+    font-size: 11.5px;
+  }
+
+  .on-stage .tl-span {
+    margin-bottom: 14px;
+    padding-bottom: 12px;
+    font-size: 11.5px;
+  }
+
+  .on-stage .tl-title {
+    margin-bottom: 8px;
+    font-size: 23px;
+  }
+
+  .on-stage .tl-desc {
+    margin-bottom: 14px;
+    font-size: 14.5px;
+    line-height: 1.5;
+  }
+
+  .on-stage .tl-item .tags {
+    gap: 6px;
+  }
+
+  .on-stage .tl-item .tags li {
+    padding: 4px 7px 4px 11px;
+    font-size: 11.5px;
+  }
+
+  /* where you are, along the foot of both */
+  .on-stage :is(.story-rail, .orbit-rail) {
+    --p: 0;
+    position: absolute;
+    right: var(--gutter);
+    bottom: max(6px, env(safe-area-inset-bottom, 0px));
+    left: var(--gutter);
+    z-index: 2;
+    display: flex;
+    justify-content: space-between;
+    max-width: 640px;
+    margin: 0 auto;
+    padding: 0;
+    border: 0;
+    border-top: 1px solid var(--line);
+    list-style: none;
+    font-size: 11px;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  .on-stage :is(.story-rail, .orbit-rail)::before {
+    content: "";
+    position: absolute;
+    top: -1px;
+    left: 0;
+    width: 100%;
+    height: 1px;
+    background: var(--amber);
+    transform: scaleX(var(--p));
+    transform-origin: left;
+  }
+
+  .on-stage :is(.rail-year, .orbit-stop) {
+    min-height: 44px;
+    padding: 0 2px;
+    border: 0;
+    background: none;
+    color: var(--mist);
+    font: inherit;
+    transition: color 0.3s ease;
+  }
+
+  .on-stage :is(.rail-year, .orbit-stop).is-active {
+    color: var(--amber);
+  }
+
+  .on-stage .beat {
+    position: absolute;
+    inset: calc(var(--topbar-h) + 14px) max(var(--gutter), calc((100vw - 640px) / 2)) 62px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    pointer-events: none;
+  }
+
+  .on-stage .beat > * {
+    pointer-events: auto;
+  }
+
+  .on-stage .beat:not(.is-on) > * {
+    pointer-events: none;
+  }
+
+  .on-stage .beat .kicker {
+    margin-bottom: 6px;
+  }
+
+  .on-stage .beat-title {
+    margin-bottom: 8px;
+    font-size: 29px;
+  }
+
+  .on-stage .beat-copy {
+    font-size: 14.5px;
+    line-height: 1.5;
+  }
+
+  .on-stage .help {
+    margin-top: 10px;
+    padding-left: 12px;
+    font-size: 13.5px;
+    line-height: 1.42;
+  }
+
+  .on-stage .beat .hero-actions {
+    margin-top: 16px;
+  }
+
+  .on-stage .beat-vision .beat-title {
+    margin-bottom: 4px;
+    font-size: clamp(40px, 11.6vw, 72px);
+  }
+
+  .on-stage .beat-lead {
+    margin-bottom: 10px;
+    font-size: 20px;
+  }
+
+  .on-stage .beat-vision .hero-actions {
+    flex-flow: row;
+    gap: 8px;
+  }
+
+  .on-stage .beat-vision .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+    padding: 0 10px;
+    font-size: 11px;
+    letter-spacing: 0.02em;
+  }
+
+  .on-stage .proof {
+    grid-template-columns: 1fr 1fr 1.2fr;
+    gap: 14px;
+    margin: 34px 4px 0;
+  }
+
+  .on-stage .proof div {
+    padding: 12px 9px 10px 11px;
+  }
+
+  .on-stage .hero-actions {
+    gap: 20px;
+  }
+
+  /* (the guide has its corner to the right of all of it) */
+  .on-stage .contact-copy {
+    max-width: min(46ch, 100% - 96px);
+  }
+
+  .on-stage .social {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 18px;
+  }
+
+  .on-stage .hero-exec {
+    padding: 9px 16px 10px 18px;
+    white-space: nowrap;
+  }
+
+  .on-stage .hero-exec-what {
+    font-size: min(17px, 4.35vw);
+  }
+
+  .on-stage .route-n {
+    width: 31px;
+    height: 31px;
+  }
+
+  .on-stage .proof :is(dt, dd) {
+    font-size: 11.5px;
+    line-height: 1.36;
+  }
+
+  .on-stage .proof b {
+    font-size: 19px;
+  }
+
+  .on-stage :is(.beat-cycle, .beat-platform, .beat-road) {
+    justify-content: space-between;
+  }
+
+  .on-stage .beat-platform > .beat-title {
+    margin-bottom: auto;
+  }
+
+  /* (dealt one over the other: flight-objects.js has them come by) */
+  .on-stage :is(.phases, .road) {
+    display: grid;
+    grid-template-columns: 1fr;
+    align-items: end;
+    gap: 0;
+    margin: 0 6px 14px;
+  }
+
+  .on-stage :is(.phase, .level) {
+    grid-area: 1 / 1;
+    align-self: stretch;
+  }
+
+  .on-stage .phase {
+    gap: 10px;
+    padding: 18px 20px 20px;
+  }
+
+  .on-stage .level {
+    padding: 18px 20px 20px;
+  }
+
+  .on-stage :is(.phase-row, .level-copy, .level-gate) {
+    font-size: 14.5px;
+  }
+
+  .on-stage :is(.phase-title, .level-title) {
+    font-size: 24px;
+  }
+
+  .on-stage .layers {
+    margin: 0 6px 14px;
+    padding: 14px 18px;
+  }
+
+  .on-stage .layer {
+    gap: 0;
+    padding: 7px 0 7px 14px;
+    font-size: 13px;
+    line-height: 1.36;
+  }
+
+  .on-stage .layer::before {
+    top: 8px;
+    bottom: 8px;
+  }
+
+  .on-stage .layer b {
+    font-size: 15.5px;
+  }
+
+  .on-stage .seats {
+    flex-wrap: nowrap;
+    gap: 16px;
+    margin: 14px 6px 0;
+  }
+
+  .on-stage .seat {
+    flex: 1 1 auto;
+    padding: 0 4px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .on-stage .seat-panel {
+    min-height: 0;
+    margin: 22px 6px 0;
+    padding: 20px 22px 22px;
+  }
+
+  .on-stage .seat-ask {
+    margin-bottom: 8px;
+    font-size: 22px;
+  }
+
+  .on-stage .seat-answer {
+    font-size: 14.5px;
+    line-height: 1.5;
+  }
+
+  .on-stage .beat-seat .hero-actions {
+    margin: 26px 0 8px;
+  }
+}
+
+@media (max-width: 1024px) and (max-height: 720px) {
+  .on-stage .beat-title {
+    font-size: 25px;
+  }
+
+  .on-stage .beat-vision .beat-copy,
+  .on-stage .beat-cycle .beat-copy {
+    font-size: 13.5px;
+    line-height: 1.42;
+  }
+
+  .on-stage .beat-vision .beat-title {
+    font-size: 36px;
+  }
+
+  .on-stage .layer {
+    padding-block: 5px;
+    font-size: 12px;
+  }
+
+  .on-stage .layer b {
+    font-size: 14px;
+  }
+
+  .on-stage .help {
+    font-size: 12.5px;
+  }
+}
+
+@media (min-width: 620px) and (max-width: 1024px) {
+  .on-stage .tl-card {
+    padding: 30px 34px 34px;
+  }
+
+  .on-stage .tl-title {
+    font-size: 32px;
+  }
+
+  .on-stage .tl-desc,
+  .on-stage :is(.phase-row, .level-copy, .level-gate, .beat-copy, .seat-answer) {
+    font-size: 17px;
+  }
+
+  .on-stage :is(.tl-meta, .tl-span, .tl-item .tags li) {
+    font-size: 13px;
+  }
+
+  .on-stage .beat-title,
+  .on-stage .story-title {
+    font-size: 42px;
+  }
+
+  .on-stage :is(.story-rail, .orbit-rail) {
+    font-size: 13px;
+  }
+
+  .on-stage .proof :is(dt, dd) {
+    font-size: 14px;
+  }
+
+  .on-stage .layer {
+    font-size: 15px;
+  }
+
+  .on-stage .help {
+    font-size: 15px;
   }
 }
 
@@ -3317,6 +5059,26 @@ html[data-sound="on"] .sound-bars i {
   transform: scale(1.08);
 }
 
+/* (a key of the ship's, where there is one: flight-hud.js, createPlay) */
+.scene-play canvas {
+  position: absolute;
+  inset: -31px;
+  width: 132px;
+  height: 132px;
+  pointer-events: none;
+}
+
+.scene-play.is-thing {
+  border-color: transparent;
+  background: radial-gradient(circle, rgba(5, 8, 16, 0.55) 45%, transparent 71%);
+  box-shadow: 0 0 60px 14px rgba(5, 8, 16, 0.5);
+}
+
+.scene-play.is-thing svg,
+.scene-play.is-thing::before {
+  display: none;
+}
+
 .scene-play.is-lit {
   transform: scale(1.9);
   opacity: 0;
@@ -3407,6 +5169,12 @@ html[data-sound="on"] .sound-bars i {
   text-align: center;
   text-transform: uppercase;
   pointer-events: none;
+}
+
+/* (over the ground of a world, which can be bright) */
+.has-flight .scene-project .scene-hint {
+  color: var(--foam);
+  text-shadow: 0 0 6px rgba(4, 7, 14, 0.9), 0 1px 14px rgba(4, 7, 14, 0.9);
 }
 
 .detail-panel {
@@ -3562,28 +5330,28 @@ html[data-sound="on"] .sound-bars i {
   /* stacked story capsules rise out of the dark and their span draws itself
      (on desktop the orbit is placed by app.js instead) */
   @media (max-width: 1024px) {
-    .reveals .tl-item {
+    .reveals:not(.in-space) .tl-item {
       transition:
         opacity 0.8s var(--ease-out),
         transform 0.9s var(--ease-out);
     }
 
-    .reveals .tl-item:not(.is-in) {
+    .reveals:not(.in-space) .tl-item:not(.is-in) {
       opacity: 0.8;
       transform: translateY(56px) scale(0.95);
     }
 
-    .reveals .tl-item:not(.is-in) .tl-span-bar {
+    .reveals:not(.in-space) .tl-item:not(.is-in) .tl-span-bar {
       transform: scaleX(0);
     }
 
-    .reveals .beat {
+    .reveals:not(.in-space) .beat {
       transition:
         opacity 0.8s var(--ease-out),
         transform 0.9s var(--ease-out);
     }
 
-    .reveals .beat:not(.is-in) {
+    .reveals:not(.in-space) .beat:not(.is-in) {
       opacity: 0.6;
       transform: translateY(40px);
     }
@@ -3594,18 +5362,18 @@ html[data-sound="on"] .sound-bars i {
    others idle. app.js marks it as the deck scrolls; the change is a transition,
    so nothing runs while the deck is still. */
 @media (max-width: 1024px) {
-  .js .project {
+  .js:not(.has-flight) .project {
     transition:
       opacity 0.45s ease,
       transform 0.6s var(--ease-out);
   }
 
-  .js .project:not(.is-active) {
+  .js:not(.has-flight) .project:not(.is-active) {
     opacity: 0.55;
     transform: scale(0.92);
   }
 
-  .js .project:not(.is-active) .project-media img {
+  .js:not(.has-flight) .project:not(.is-active) .project-media img {
     filter: saturate(0.25) brightness(0.72);
   }
 }
@@ -3703,24 +5471,6 @@ html.vt .work-stage {
   transition: none !important;
 }
 
-/* a case the guide flew into: the deck is its own layer, so it is seen shoved aside
-   the way it was hit as it fades (the page itself changes in an instant, and steps
-   aside: there is only the deck as it was) */
-html.vt:not(.vt-close):has(.avatar-stage.is-over) .work-stage {
-  view-transition-name: deck;
-}
-
-::view-transition-old(deck) {
-  animation: deck-shove 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
-}
-
-@keyframes deck-shove {
-  to {
-    opacity: 0;
-    transform: translateX(var(--guide-push, -14vw));
-  }
-}
-
 /* ==========================================================================
    ENTRY (only secondary elements move, the title paints immediately)
    ========================================================================== */
@@ -3794,14 +5544,22 @@ html.gate .sound-gate[hidden],
   display: grid;
   place-items: center;
   padding: max(24px, env(safe-area-inset-top, 0px)) var(--gutter) max(24px, env(safe-area-inset-bottom, 0px));
+  transition:
+    opacity 0.7s var(--ease-out),
+    visibility 0s linear 0.7s;
+}
+
+.sound-gate::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
   background:
     radial-gradient(70vmax circle at 50% 42%, rgba(45, 141, 164, 0.16), transparent 60%),
     rgba(5, 8, 16, 0.94);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
-  transition:
-    opacity 0.7s var(--ease-out),
-    visibility 0s linear 0.7s;
+  transition: opacity 0.9s var(--ease-out);
 }
 
 .sound-gate.is-leaving {
@@ -4120,7 +5878,12 @@ html.gate :is(.hud-pod, .nav-link, .eyebrow, .hero-actions, .legend, .scroll-cue
 
   .hero {
     align-items: end;
-    padding-bottom: 96px;
+    padding-bottom: 116px;
+  }
+
+  /* (on two lines: the key that takes off is at the end of the first) */
+  .beat-title .is-human {
+    display: table;
   }
 
   .hero::before {
@@ -4139,6 +5902,7 @@ html.gate :is(.hud-pod, .nav-link, .eyebrow, .hero-actions, .legend, .scroll-cue
 
   .scroll-cue {
     bottom: 22px;
+    letter-spacing: 0.02em;
   }
 
   .tl-card {
@@ -4310,6 +6074,15 @@ html.gate :is(.hud-pod, .nav-link, .eyebrow, .hero-actions, .legend, .scroll-cue
   background: radial-gradient(52px 29px at calc(var(--dock-l) + 52px) calc(var(--dock-t) + 103px), rgba(255, 179, 92, 0.16), transparent 75%);
 }
 
+/* (out of its corner, flying over the projects: the stage takes the whole screen) */
+.avatar-stage.is-dock.is-full {
+  inset: 0;
+  width: 100%;
+  height: 100vh;
+  height: 100lvh;
+  background: none;
+}
+
 /* (off on the jump to orbit, it leaves the light on the floor behind) */
 .avatar-stage.is-dock.is-warping {
   background: none;
@@ -4346,67 +6119,6 @@ html:has(.terminal-form :focus) .avatar-stage.is-dock,
 html:has(.terminal-form :focus) .avatar-hit.is-dock {
   opacity: 0;
   visibility: hidden;
-}
-
-/* Where the guide stands on the front project card, the card's own border lights
-   up under its feet: brightest right below it, fading along the top edge and, near
-   a corner, round it and down the side. It is drawn on the border itself (a ring
-   masked to the card's 1px edge), so nothing spills past the card into the air.
-   Off the card (hops), the light dims and spreads, as from a source further away. */
-.avatar-seat {
-  --u: 80%; /* where its feet are along the top edge */
-  --w: 120px; /* how far the light reaches along the edge */
-  --lift: 0; /* how high it is off the card, 0..1 */
-  --reach: calc(var(--w) * (1 + var(--lift) * 0.7));
-  position: absolute;
-  inset: -1px;
-  z-index: 10;
-  border-radius: inherit;
-  corner-shape: inherit;
-  pointer-events: none;
-  opacity: 0;
-  filter: drop-shadow(0 0 3px rgba(255, 179, 92, 0.9)) drop-shadow(0 0 10px rgba(255, 179, 92, 0.45));
-  transition: opacity 0.45s var(--ease-out);
-}
-
-.avatar-seat::before,
-.avatar-seat::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  opacity: calc(1 - var(--lift) * 0.8);
-}
-
-/* the lit edge */
-.avatar-seat::before {
-  padding: 1px;
-  background: radial-gradient(
-    var(--reach) calc(var(--reach) * 0.75) at var(--u) 0,
-    #fff6e8,
-    rgba(255, 179, 92, 0.95) 14%,
-    rgba(255, 179, 92, 0.4) 45%,
-    transparent
-  );
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  mask-composite: exclude;
-}
-
-/* and a faint wash of that light on the card just under the edge */
-.avatar-seat::after {
-  inset: 1px;
-  background: radial-gradient(
-    calc(var(--reach) * 0.7) calc(var(--reach) * 0.3) at var(--u) 0,
-    rgba(255, 179, 92, 0.16),
-    transparent
-  );
-  mix-blend-mode: screen;
-}
-
-.avatar-seat.is-on {
-  opacity: 1;
 }
 
 /* Time tunnels: with the guide on a desktop, every story card is a tunnel it
@@ -4548,5 +6260,54 @@ html:has(.terminal-form :focus) .avatar-hit.is-dock {
   100% {
     opacity: 0;
     transform: translateX(calc(var(--dir) * 40%)) scale(0.12);
+  }
+}
+
+/* A video on a phone held on its side: as tall as the screen lets it be, with what shuts it
+   by its side; a project's, with what there is to read next to it. */
+@media (max-width: 1024px) and (max-height: 560px) and (min-aspect-ratio: 1/1) {
+  .scene {
+    padding: calc(24px + env(safe-area-inset-top, 0px)) calc(24px + env(safe-area-inset-right, 0px)) calc(38px + env(safe-area-inset-bottom, 0px)) calc(24px + env(safe-area-inset-left, 0px));
+  }
+
+  .welcome-panel {
+    width: min(100% - 140px, (100vh - 66px) * 16 / 9);
+  }
+
+  .welcome-panel .close-btn,
+  .in-space .welcome-panel .close-btn {
+    top: 2px;
+    right: -64px;
+  }
+
+  .scene-welcome .scene-hint {
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .detail-panel {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  }
+
+  .detail-video {
+    position: sticky;
+    top: 0;
+  }
+
+  .hud-telemetry {
+    display: none;
+  }
+
+  /* (the guide keeps to the right of the screen: clear of it) */
+  .has-flight:not(.on-stage) .orbit-stage {
+    padding-right: 116px;
+    padding-left: 34px;
+  }
+
+  .detail-tag {
+    padding-right: 72px;
+  }
+
+  .in-space .project-card {
+    padding: 16px 20px 18px;
   }
 }

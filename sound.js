@@ -50,7 +50,6 @@
       'jet-ignite': { gain: 0.4, cool: 0.6 },
       'jet-burst': { gain: 0.4, cool: 0.9 },
       'fly-by': { gain: 0.38, cool: 1.5 },
-      footstep: { gain: 0.16, cool: 0.045, vary: 0.08 }, // (its run comes down on two feet close together, closer still at a fast scroll)
       dissolve: { gain: 0.36, cool: 0.8 },
       reform: { gain: 0.36, cool: 0.8 },
       'portal-in': { gain: 0.38, cool: 0.3 },
@@ -74,7 +73,6 @@
       'chirp-no': { file: 'voice-2', gain: 0.38, cool: 0.4, voice: true },
       'chirp-jump': { file: 'voice-4', gain: 0.34, cool: 0.4, voice: true },
       'chirp-dance': { file: 'voice-3', gain: 0.36, cool: 0.4, voice: true },
-      cheer: { file: 'voice-4', gain: 0.36, cool: 0.4, voice: true },
     },
     // The jetpack: a loop under the one-shots, as loud and as bright as the thrust
     // (lo, hi: where its low-pass sits with the jets barely lit and at full burn).

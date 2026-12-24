@@ -84,16 +84,6 @@ const MODEL = {
   face: { mesh: 'Head', surprised: 'Surprised', sad: 'Sad' },
   // Arm chains (upper arm, forearm, hand) used to hold the contact card
   arms: [['UpperArm.L', 'LowerArm.L', 'Palm2.L'], ['UpperArm.R', 'LowerArm.R', 'Palm2.R']],
-  // The cheer on a new video card, posed from the clips' own right arm: the raised
-  // arm of Wave with the index pointing up, then the fist and thumb of ThumbsUp.
-  cheer: {
-    arm: ['Shoulder.R', 'UpperArm.R', 'LowerArm.R'],
-    index: ['Index.R', 'Index2.R'],
-    curl: ['Middle1.R', 'Middle2.R', 'Ring1.R', 'Ring2.R'],
-    thumb: ['Thumb.R', 'Thumb2.R'],
-    point: ['Wave', 0.7], // clip and time of the raised arm
-    up: ['ThumbsUp', 0.9], // clip and time of the thumbs-up
-  },
   // Meshes of the left arm: while holding the card, that hand reaches behind it
   behindCard: ['Hand.L', 'Arm.L'],
   // Meshes of the right arm: sat on an open case, that arm goes down behind the X
@@ -129,7 +119,7 @@ const CLIPS = {
 const SECTIONS = {
   inicio: { base: 'idle', greet: 'wave', float: false, hover: 0.08 }, // (it lands on the hero's floor, then the jets lift it just off it)
   historia: { base: 'idle', greet: 'yes', float: true }, // (on desktop it flies through the cards instead)
-  projetos: { base: 'idle', greet: 'thumbs', float: false },
+  projetos: { base: 'idle', greet: null, float: true, hover: 0 }, // (flying from world to world: see stepPilot)
   'ai-governada': { base: 'idle', greet: 'wave', float: true, hover: 0 }, // (in orbit: see orbitSpot)
   contato: { base: 'idle', greet: 'wave', float: true, hover: 0 }, // (holding the contact card, on its jets)
 };
@@ -291,7 +281,7 @@ export async function start({ reduced = false } = {}) {
   // the new one (in the jump it is a speck in the streaks then).
   const sky = { k: 1 };
   function stepSky(dt) {
-    const want = section === 'ai-governada' && !(jr.on && warpS.q >= 0 && warpS.q < 0.56) ? envs.orbit : envs.deep;
+    const want = (section === 'ai-governada' && !(jr.on && warpS.q >= 0 && warpS.q < 0.56)) || pilot.lit > 0.5 ? envs.orbit : envs.deep; // (out there, the sunrise is what the armour mirrors)
     const here = scene.environment === want;
     sky.k = here ? Math.min(1, sky.k + dt * 3.2) : Math.max(0, sky.k - dt * 7);
     if (!here && (sky.k <= 0 || reduced)) { scene.environment = want; if (reduced) sky.k = 1; }
@@ -387,27 +377,6 @@ export async function start({ reduced = false } = {}) {
     }
   });
 
-  // The cheer's poses, sampled from the clips: for each bone, where it is while
-  // pointing up and while giving the thumbs-up.
-  const cheerBones = [];
-  {
-    const C = MODEL.cheer;
-    const sample = ([clipName, at], bone) => {
-      const clip = THREE.AnimationClip.findByName(gltf.animations, clipName);
-      const tr = clip && clip.tracks.find((t) => t.name === `${bone.name}.quaternion`);
-      if (!tr) return bone.quaternion.clone();
-      const v = tr.createInterpolant(new Float32Array(4)).evaluate(at);
-      return new THREE.Quaternion(v[0], v[1], v[2], v[3]);
-    };
-    const add = (names, point) => names.forEach((n) => {
-      const bone = bonesByName[bare(n)];
-      if (bone) cheerBones.push({ bone, point: point(bone), up: sample(C.up, bone) });
-    });
-    add(C.arm, (b) => sample(C.point, b));
-    add(C.index, (b) => sample(C.point, b)); // open: the index straight up
-    add(C.curl, (b) => sample(C.up, b)); // curled into the fist
-    add(C.thumb, (b) => b.quaternion.clone()); // relaxed
-  }
 
   // The soles: the vertices of the rigid foot meshes riding on the foot bones
   // (the ankle bone itself sits well above the toes).
@@ -425,11 +394,10 @@ export async function start({ reduced = false } = {}) {
     });
   }
   const vSole = new THREE.Vector3();
-  const footLow = [Infinity, Infinity]; // each foot's lowest point, as soleY last found it (see stepHeard)
   function soleY() {
-    footLow[0] = footLow[1] = Infinity;
-    for (const s of soles) for (const p of s.pts) footLow[s.foot] = Math.min(footLow[s.foot], model.worldToLocal(vSole.copy(p).applyMatrix4(s.mesh.matrixWorld)).y);
-    return Math.min(footLow[0], footLow[1]);
+    let low = Infinity;
+    for (const s of soles) for (const p of s.pts) low = Math.min(low, model.worldToLocal(vSole.copy(p).applyMatrix4(s.mesh.matrixWorld)).y);
+    return low;
   }
 
 
@@ -1620,7 +1588,7 @@ export async function start({ reduced = false } = {}) {
 
   // Bones posed on top of the clips: reset to the clean clip pose before every update
   // (bones a clip doesn't animate would otherwise keep last frame's offsets).
-  const restPose = [...new Set([headBone, neckBone, ...arms.flat(), ...fingers.flatMap((c) => c.slice(0, 3)), ...hands.flatMap((h) => (h ? [...h.fingers.flatMap((c) => c.slice(0, 3)), ...h.thumb.slice(0, 2)] : [])), ...cheerBones.map((c) => c.bone), ...rigBones])]
+  const restPose = [...new Set([headBone, neckBone, ...arms.flat(), ...fingers.flatMap((c) => c.slice(0, 3)), ...hands.flatMap((h) => (h ? [...h.fingers.flatMap((c) => c.slice(0, 3)), ...h.thumb.slice(0, 2)] : [])), ...rigBones])]
     .filter(Boolean).map((bone) => ({ bone, q: bone.quaternion.clone(), p: bone.position.clone() }));
 
   // Animation
@@ -1938,7 +1906,7 @@ export async function start({ reduced = false } = {}) {
   // ---------------------------------------------------------------------------
   // Layout: where the guide stands in each section (CSS px, feet point)
   // ---------------------------------------------------------------------------
-  const view = { w: 1, h: 1, dpr: 1, wpp: 1, dock: mqDock.matches, spot: { l: 0, t: 0, w: 1, h: 1 } };
+  const view = { w: 1, h: 1, dpr: 1, wpp: 1, dock: mqDock.matches, full: false, spot: { l: 0, t: 0, w: 1, h: 1 } };
   const nodes = {
     rail: $('#story-rail'),
     terminal: $('#terminal'),
@@ -1951,59 +1919,12 @@ export async function start({ reduced = false } = {}) {
     tlItems: $$('.tl-item'),
   };
 
-  // The card it stands on lights up along its edge under its feet. It lives
-  // inside the card's own 3D transform, so it tilts and recedes with the deck for free.
-  const seatMark = document.createElement('span');
-  seatMark.className = 'avatar-seat';
-  seatMark.setAttribute('aria-hidden', 'true');
-  let seatHost = null;
-
-  // Video cases: it runs on top of the deck, at the centre of the screen, while the
-  // cards slide by underneath. The floor is the top edge of whichever card is under
-  // the centre, read from the transform app.js writes:
-  // translate3d(x, 0, z) rotateY(ry) scale(s), inside the deck's perspective.
-  const DECK_RE = /translate3d\(([-\d.]+)px,\s*0(?:px)?,\s*([-\d.]+)px\)\s*rotateY\(([-\d.]+)deg\)\s*scale\(([\d.]+)\)/;
-  let deckPersp = 1600, barBottom = 68;
-  function deckFloor(live) {
-    if (!nodes.deck || !nodes.projects.length) return null;
-    const d = nodes.deck.getBoundingClientRect();
-    const ox = d.left + d.width / 2, oy = d.top + d.height / 2;
-    let best = null;
-    for (const node of nodes.projects) {
-      const m = DECK_RE.exec(node.style.transform || '');
-      if (!m) continue;
-      const X = +m[1], Z = +m[2], ry = (+m[3] * Math.PI) / 180, s = +m[4];
-      const hw = (node.offsetWidth / 2) * s, hh = (node.offsetHeight / 2) * s;
-      const c = Math.cos(ry), sn = Math.sin(ry);
-      // the card's top corners (u = -hw, +hw), projected
-      const ka = deckPersp / Math.max(1, deckPersp - (Z + hw * sn));
-      const kb = deckPersp / Math.max(1, deckPersp - (Z - hw * sn));
-      const xa = ox + (X - hw * c) * ka, xb = ox + (X + hw * c) * kb;
-      if (ox < Math.min(xa, xb) || ox > Math.max(xa, xb)) continue;
-      const t = (ox - xa) / (xb - xa || 1);
-      const z = Z + hw * sn * (1 - 2 * t);
-      if (best && z <= best.z) continue;
-      best = { node, z, u: t, y: oy - hh * (ka + (kb - ka) * t) };
-    }
-    if (!best) return null;
-    // Where a card's top sits at rest while the deck holds still on screen. It sizes
-    // the guide (as tall as fits under the top bar), and it is as high as it goes:
-    // once the deck scrolls away it stays put and jumps off instead of riding up.
-    const stageTop = nodes.workStage ? nodes.workStage.getBoundingClientRect().top : 0;
-    const restTop = oy - stageTop - nodes.projects[0].offsetHeight / 2;
-    const h = clamp(restTop - barBottom + 6, view.h * 0.12, 200); // (the model box has headroom over the head)
-    // (on a journey, and with reduced motion, it is on the card wherever that goes)
-    return { node: best.node, u: best.u, x: ox, y: (reduced || live ? best.y : Math.max(best.y, restTop)) + 1, h };
-  }
-
-  function frontCard() {
-    let best = null, bestW = 0;
-    for (const c of nodes.projectCards) {
-      const r = c.getBoundingClientRect();
-      if (r.bottom < 0 || r.top > view.h) continue;
-      if (r.width > bestW) { bestW = r.width; best = r; }
-    }
-    return best;
+  // The row of cards (the projects with no flight: app.js, noFlight): it stands on the
+  // second of them, clear of the section's title.
+  let barBottom = 68;
+  function rowCard() {
+    const seen = nodes.projectCards.map((c) => c.getBoundingClientRect()).filter((r) => r.right > 60 && r.left < view.w - 60);
+    return seen[1] && seen[1].left + seen[1].width / 2 < view.w ? seen[1] : seen[0] || null;
   }
 
   // The timeline: every card is a time tunnel, with a portal at each end. It follows the
@@ -2017,7 +1938,10 @@ export async function start({ reduced = false } = {}) {
   // matters, at the ends.
   const CARD_K = 0.82; // (the cards are laid out this much larger than they stand on the ring: app.js, the same)
   let storyPersp = 2000, storyCardH = 0;
-  const tunnelMode = () => !reduced && !view.dock && !!nodes.storyStage && tunnels.length > 1;
+  // (where the page is flown through there are no tunnels, but the road itself: the guide
+  // flies down it from station to station: see stepPilot)
+  const tunnelMode = () => !reduced && !view.dock && !!nodes.storyStage && tunnels.length > 1 && !roadMode();
+  const roadMode = () => !reduced && !view.dock && doc.classList.contains('has-flight');
   const tunnelOn = () => section === 'historia' && tunnelMode();
   const tunnels = nodes.storyStage && nodes.tlItems.length > 1 ? nodes.tlItems.map((li) => {
     const mk = (cls, rings) => {
@@ -2165,9 +2089,6 @@ export async function start({ reduced = false } = {}) {
     return { k, ph, x, cy: y, h, c, fly, front, back, tilt: TILT.hover + (TILT.fly - TILT.hover) * fly, yaw: YAW.hover + (YAW.fly - YAW.hover) * fly, over, hidden, inside: inLeg ? clamp01((x - c.l) / Math.max(1, c.r - c.l)) : -1 };
   }
 
-  // Running state, kept here because the deck anchor reads its heading.
-  const runner = { f: -1, v: 0, dir: 1, run: 0, on: false, still: 0, yaw: -0.1, idx: -1 };
-
   // Out in orbit (the orbit area, app.js: ORBIT) it has a spot in each beat, and moves
   // from one to the next with it: before the dawn; in the middle of the AI-DLC's loop;
   // by the platform, going up with the layer in focus; along the road of maturity, a step up
@@ -2195,11 +2116,35 @@ export async function start({ reduced = false } = {}) {
   //   (rad), and what that is as a tilt and a bank, the way it faces; up: climbing
   const cruise = { k: 0, dir: 1, vx: 0, vy: 0, ax: 0, lean: 0, tilt: 0, bank: 0, up: 0, x: NaN, y: 0, show: 0, sx: 0, sy: 0, arm: 0 };
 
+  // Docked, at the contact: it gets on the top edge of the console as that comes up under
+  // its corner, and goes up with it. Nothing there is ever behind it.
+  const ride = { k: 0, px: 0, out: 0, was: '' };
+  function stepRide(dt) {
+    const on = view.dock && section === 'contato' && !!nodes.terminal;
+    ride.k += ((on ? 1 : 0) - ride.k) * damp(9, dt);
+    if (ride.k < 0.002) ride.k = 0;
+    if (ride.k > 0.998) ride.k = 1;
+    let to = 0;
+    if (ride.k && nodes.terminal) {
+      const T = nodes.terminal.getBoundingClientRect(), foot = window.innerHeight - 12;
+      to = Math.max(0, foot - (T.top - 9));
+      // (up at the bar it is out of sight)
+      ride.out = smooth(clamp01((barBottom + 26 - (T.top - 9 - view.spot.h)) / 34));
+    } else ride.out = 0;
+    ride.px = to * ride.k;
+    const up1 = view.dock && !view.full && ride.px > 0.2 ? `0px ${(-ride.px).toFixed(1)}px` : '';
+    if (up1 !== ride.was) { ride.was = up1; canvas.style.translate = up1; }
+    const o = view.dock && ride.out * ride.k > 0.01 ? (1 - ride.out * ride.k).toFixed(2) : '';
+    if (canvas.style.opacity !== o) canvas.style.opacity = o;
+  }
+
   function anchorFor(id, live) {
     const W = view.w, H = view.h;
-    if (view.dock) { const D = view.spot; return { x: D.l + D.w / 2, y: D.t + D.h * 0.98, h: D.h * 0.9, yaw: -0.25 }; } // (in its spot, the air round it left free)
+    if (view.dock) { const D = view.spot; return { x: D.l + D.w / 2, y: D.t + D.h * 0.98 - (view.full ? ride.px : 0), h: D.h * 0.9, yaw: -0.25 }; } // (in its spot, the air round it left free)
     switch (id) {
       case 'historia': {
+        const F = roadMode() && window.abissalFlight, G = F && F.guide;
+        if (G && G.on) return { x: G.spot.x, y: G.spot.y + G.spot.h * BODY_C, h: G.spot.h, yaw: G.spot.yaw };
         const v = tunnelMode() && tunnelFront();
         if (v) return v;
         const r = nodes.rail ? nodes.rail.getBoundingClientRect() : null;
@@ -2207,12 +2152,16 @@ export async function start({ reduced = false } = {}) {
         return { x: Math.max(r ? r.left + 64 : 0, h * 0.4), y: H * 0.94, h, yaw: 0.55 };
       }
       case 'projetos': {
-        const floor = deckFloor(live);
-        if (floor) return { x: floor.x, y: floor.y, h: floor.h, yaw: runner.yaw, floor };
-        const h = Math.min(H * 0.18, 170);
-        const r = frontCard();
-        if (r) return { x: r.left + r.width / 2, y: r.top, h, yaw: runner.yaw };
-        return { x: W * 0.5, y: H * 0.3, h, yaw: runner.yaw };
+        if (gameOn()) {
+          // where the flight has it, or will have it
+          const F = window.abissalFlight, G = F && F.guide;
+          if (G && G.on) return { x: G.spot.x, y: G.spot.y + G.spot.h * BODY_C, h: G.spot.h, yaw: G.spot.yaw };
+          const h = H * 0.165;
+          return { x: W * 0.5, y: H * 0.55 + h * BODY_C, h, yaw: Math.PI };
+        }
+        const h = Math.min(H * 0.18, 170), r = rowCard();
+        if (r) return { x: r.left + r.width / 2, y: r.top + 1, h, yaw: -0.1 };
+        return { x: W * 0.5, y: H * 0.3, h, yaw: -0.1 };
       }
       case 'ai-governada': {
         const O = orbitNow(), i = Math.floor(O.b), k = smooth(clamp01(O.b - i));
@@ -2228,17 +2177,17 @@ export async function start({ reduced = false } = {}) {
         // tucked against the card's lower-left corner, both hands on its edge
         if (r) {
           const x = r.left - h * 0.2, y = Math.min(r.bottom + h * 0.16, H * 0.96);
-          // (with the last video case still held over that spot, it waits off the case's
-          // right side, where it dropped, until the case rides up out of the way)
-          const c = ledgeMode() ? lastCase().getBoundingClientRect() : null;
-          const w = c && c.right > x - h * 0.4 ? smooth(clamp01((c.bottom - (y - h * 0.95)) / (h * 0.12))) : 0;
           // (clear: nothing over the spot; grip: and the card in its place, to hold)
-          return { x: x + (Math.max(x, c ? c.right + h * 0.45 : x) - x) * w, y, h, yaw: 0.6, clear: w < 0.01, grip: w < 0.01 && deliv.st === 'home' };
+          return { x, y, h, yaw: 0.6, clear: true, grip: deliv.st === 'home' };
         }
         return { x: W * 0.5, y: H * 0.85, h, yaw: 0.4 };
       }
       default: {
-        const h = Math.min(H * 0.46, 420);
+        // (off its pad, where there is one: it stands on that, wherever the view takes it)
+        const h = Math.min(H * 0.46, 420), F = window.abissalFlight, P = live && F && F.pad && F.pad();
+        // (it goes up with the view, the pad left behind below)
+        const w = P && P.z > 6 ? 1 - smooth(clamp01((F.at - 0.02) / 0.05)) : 0;
+        if (w > 0) { const k = 1 + (clamp(P.d / P.z, 0.6, 1.4) - 1) * w; return { x: W * 0.74 + (P.x - W * 0.74) * w, y: H * 0.84 + (P.y - H * 0.84) * w, h: h * k, yaw: -0.4 }; }
         return { x: W * 0.74, y: H * 0.84, h, yaw: -0.4 };
       }
     }
@@ -2246,7 +2195,6 @@ export async function start({ reduced = false } = {}) {
 
   function resize() {
     scrubReset();
-    if (nodes.deck) deckPersp = parseFloat(getComputedStyle(nodes.deck).perspective) || 1600;
     if (nodes.storyStage) storyPersp = parseFloat(getComputedStyle(nodes.storyStage).perspective) || 2000;
     storyCardH = Math.max(0, ...nodes.tlItems.map((n) => n.offsetHeight)) * (mqDock.matches ? 1 : CARD_K);
     const bar = $('.topbar');
@@ -2254,16 +2202,20 @@ export async function start({ reduced = false } = {}) {
     view.dock = mqDock.matches;
     doc.classList.toggle('has-tunnels', tunnelMode());
     if (tunnels.length && tunnels[0].pin.offsetWidth) PORTAL = tunnels[0].pin.offsetWidth / 2 / Math.max(1, tunnels[0].li.offsetWidth);
-    doc.classList.toggle('has-ledge', ledgeMode());
     canvas.classList.toggle('is-dock', view.dock);
     hit.classList.toggle('is-dock', view.dock);
-    const r = canvas.getBoundingClientRect();
+    if (!view.dock) view.full = false;
+    canvas.classList.remove('is-full');
+    canvas.style.translate = ride.was = '';
+    const home = canvas.getBoundingClientRect(); // (the dock's own box)
+    canvas.classList.toggle('is-full', view.full);
+    const r = view.full ? canvas.getBoundingClientRect() : home;
     view.w = Math.max(1, r.width);
     view.h = Math.max(1, r.height);
     if (view.dock) {
       // the spot it stands in, inside the docked canvas (style.css: --dock-*)
       const cs = getComputedStyle(canvas), px = (k, d) => parseFloat(cs.getPropertyValue(k)) || d;
-      view.spot = { l: px('--dock-l', 0), t: px('--dock-t', 0), w: px('--dock-w', view.w), h: px('--dock-h', view.h) };
+      view.spot = { l: px('--dock-l', 0) + home.left - r.left, t: px('--dock-t', 0) + home.top - r.top, w: px('--dock-w', view.w), h: px('--dock-h', view.h) };
     }
     view.dpr = Math.min(window.devicePixelRatio || 1, view.dock ? 2 : quality.dpr);
     renderer.setPixelRatio(view.dpr);
@@ -2275,9 +2227,9 @@ export async function start({ reduced = false } = {}) {
     goal = anchorFor(section);
     clearDust(); // (laid out for the old screen)
     if (view.dock && trans && (trans.kind === 'hop' || trans.kind === 'enter')) trans = null;
-    if (view.dock || (trans && trans.kind === 'case' && !trans.opened)) endShow(true); // (a show drawn for the old layout: the case opens now)
+    if (view.dock) endCase();
     // (sat on an open case, or on its way there: the room over the card is another now)
-    if (trans && trans.kind === 'case' && trans.perch && trans.perch.st !== 'wait') {
+    if (trans && trans.kind === 'case' && trans.perch.st !== 'wait') {
       sceneEl.style.paddingTop = '';
       const g = perchSpot();
       if (g) trans.perch.hp = perchRoom(g);
@@ -2372,7 +2324,7 @@ export async function start({ reduced = false } = {}) {
     // (the key hangs over it wherever it goes, its shadows drawn at the body's own scale)
     const span = at.h * view.wpp;
     key.target.position.copy(root.position).y += span * 0.5;
-    key.position.copy(key.target.position).addScaledVector(KEY, span * 2);
+    key.position.copy(key.target.position).addScaledVector(pilot.lit > 0.001 ? pilot.key : KEY, span * 2);
     key.target.updateMatrixWorld();
     const sc = key.shadow.camera;
     if (Math.abs(sc.right - span * 0.82) > span * 0.02) {
@@ -2405,7 +2357,7 @@ export async function start({ reduced = false } = {}) {
   }
 
   function travelTo(id, fromScatter) {
-    endShow(false);
+    endCase();
     const prev = section;
     section = id;
     goal = anchorFor(id);
@@ -2462,14 +2414,11 @@ export async function start({ reduced = false } = {}) {
     // (bringing the contact card in, it is on the jets wherever it is)
     const airborne = delivBusy() || (trans && trans.kind === 'enter' ? trans.phase === 'fly' : trans && trans.kind === 'hop' ? jr.air > 0.5 : scrub.mid && (jr.air > 0.5 || jr.fly > 0 || (jr.on && jr.pin < 0.5)));
     if (trans && trans.kind === 'send') settleSend(null);
-    // (off the end of the last case it springs from where it is on the card, or drops
-    // from where it hangs past it: not from the deck's middle)
-    const onLedge = !trans && (ledge.drove || ledge.was);
-    const sk = skForce || (tun.active ? 'hover' : airborne || (onLedge && !jr.floor) ? 'fall' : 'stand');
+    const sk = skForce || (tun.active || (prev === 'projetos' && gameOn()) ? 'hover' : airborne ? 'fall' : 'stand');
     const ek = endKind(id);
     // (turned round on a flight laid out the other way, it sets off facing the way it is)
     if (head.m > 0) { at.yaw = wrapPi(at.yaw * (1 - 2 * head.m)); head.m = head.to = 0; }
-    const A = { x: at.x, y: at.y, h: at.h, yaw: at.yaw, tilt: wrapPi(tilt.rotation.x), floor: onLedge && jr.floor ? jr.floor : undefined }; // (the tilt unwound, so it always rights itself the short way)
+    const A = { x: at.x, y: at.y, h: at.h, yaw: at.yaw, tilt: wrapPi(tilt.rotation.x) }; // (the tilt unwound, so it always rights itself the short way)
     const B = anchorFor(id, true);
     const dist = Math.hypot(B.x - A.x, clamp(B.y, 0, view.h) - A.y);
     const tk = sk === 'stand' ? 0.32 : 0;
@@ -2481,7 +2430,7 @@ export async function start({ reduced = false } = {}) {
     // only while low over that spot): the one it was leaving. In mid-air: none, so it
     // keeps the snapshot. Nearly or fully down: the one it was heading to.
     const pq = trans && trans.kind === 'hop' ? trans.t / trans.dur : -1;
-    const from = (trans && trans.kind === 'enter') || onLedge || delivBusy() ? null
+    const from = (trans && trans.kind === 'enter') || delivBusy() ? null
       : pq < 0 ? prev
       : pq < trans.ph.T0 ? trans.from
       : sk === 'fall' ? null
@@ -2759,7 +2708,6 @@ export async function start({ reduced = false } = {}) {
     jr.fly = 0;
     jr.pitch = 0;
     jr.hop = 0;
-    jr.floor = null;
     jr.air = 0;
     // the pose: flying into the dive, arms swept back; braking or hanging on the jets,
     // upright with the arms out to steer; legs bent ready for the touchdown, the soles
@@ -3069,12 +3017,15 @@ export async function start({ reduced = false } = {}) {
     }
   }
   const guide = {
-    caseJump,
-    caseNow,
-    caseStop: () => endStunt(false),
+    caseIn,
+    // (where it is drawn, for the space: flight.js)
+    get at() { return at; },
+    // (in the middle of something it cannot be flown out of: a message going out, a case)
+    tied: () => !!trans && trans.kind !== 'hop' && trans.kind !== 'enter',
+    away: () => gameOn() && !view.dock && section !== 'projetos' || !!trans || scrub.mid, // (not out there yet)
     perchPoke,
     // (the show goes on to the open case: its video is the guide's to start, see perchBlast)
-    perching: () => !!(trans && trans.kind === 'case' && trans.opened),
+    perching: () => !!(trans && trans.kind === 'case'),
     beginSend,
     fire() {
       sfx('transmit');
@@ -3119,20 +3070,18 @@ export async function start({ reduced = false } = {}) {
     if (!trans) return;
     trans.t += dt;
     if (trans.kind === 'enter') { stepEnter(dt); return; }
-    if (trans.kind === 'case') { stepStunt(dt); return; }
+    if (trans.kind === 'case') { stepPerch(trans, dt, sceneOpen()); return; }
     if (trans.kind === 'hop') {
       const p = clamp01(trans.t / trans.dur);
       const B = anchorFor(trans.toId, true);
       // while the page is still scrolling there, aim for the part of it on screen
       if (p < trans.ph.L) B.y = clamp(B.y, B.h * 0.9, view.h * 0.97);
       goal = B;
-      // crouching for the take-off it stays on its card, which may already be moving
+      // crouching for the take-off it stays on its spot, which may already be moving
       if (p < trans.ph.T0 && trans.from && trans.from !== trans.toId) {
         const S = anchorFor(trans.from, true);
         trans.A.x = S.x;
         trans.A.y = clamp(S.y, S.h * 0.9, view.h * 0.97);
-        // (its card, while it really stands on it: not once the card slid off screen)
-        trans.A.floor = S.floor && Math.abs(trans.A.y - S.y) < 0.5 ? S.floor : null;
       }
       if (trans.phase === 'travel' && p >= trans.ph.L) {
         trans.phase = 'in';
@@ -3306,9 +3255,24 @@ export async function start({ reduced = false } = {}) {
     new ResizeObserver(() => { scrub.tops = null; }).observe(document.querySelector('main'));
   }
   let jumping = false;
+  // Flown by hand (flight.js), from any section into any other: the page follows out of sight,
+  // and no journey between sections is its own. It only knows by which of them it is, so that
+  // it is in its place there when it lands.
+  const roaming = () => { const F = gameOn() && window.abissalFlight; return !!(F && F.abroad); };
+  function stepRoam(now) {
+    if (trans && (trans.kind === 'hop' || trans.kind === 'enter')) { trans = null; snapRig(); }
+    if (trans) return;
+    jumping = scrub.leap = scrub.mid = scrub.on = false;
+    const id = ORDER[Math.round(scrubTarget(now))];
+    if (!id || id === section) return;
+    section = id;
+    focusKey = null;
+    goal = anchorFor(section);
+    setBase((SECTIONS[section] || SECTIONS.inicio).base);
+  }
   function scrubReset() { scrub.tops = null; }
   function scrubbing() {
-    return !reduced && !view.dock && !trans && !jumping && ORDER.length > 1;
+    return !reduced && !view.dock && !trans && !jumping && !roaming() && ORDER.length > 1;
   }
   function scrubTarget(now) {
     const vh = window.innerHeight, sy = window.scrollY;
@@ -3322,8 +3286,8 @@ export async function start({ reduced = false } = {}) {
     for (let i = 0; i < ORDER.length - 1; i++) {
       const next = i + 2 < tops.length ? tops[i + 2] : end;
       let z = Math.min(vh * ZONE, (tops[i + 1] - tops[i]) * 0.45, (next - tops[i + 1]) * 0.45);
-      // the section line the menu uses: 45% down the viewport. Off the video cases it
-      // stands on the deck, so it sets off as soon as the deck starts to scroll away.
+      // the section line the menu uses: 45% down the viewport. Off the projects it sets
+      // off as soon as their stage starts to scroll away.
       let b = tops[i + 1] - vh * 0.45;
       if (ORDER[i] === 'projetos') b = Math.min(b, tops[i + 1] - vh + z);
       // Into the timeline it reaches the first portal just as the stage pins (before
@@ -3331,13 +3295,12 @@ export async function start({ reduced = false } = {}) {
       // card as soon as the stage lets go, while that card is still in view.
       if (ORDER[i + 1] === 'historia' && tunnelMode()) b = Math.max(b, tops[i + 1] - z);
       if (ORDER[i] === 'historia' && tunnelMode()) b = tops[i + 1] - vh + z;
-      // Off the video cases: the first half of the zone is the deck's hold on its last
-      // card (the run to its edge, then it falls on the clock), the second the stage
-      // letting go.
-      if (ORDER[i] === 'projetos' && ledgeMode()) { b = tops[i + 1] - vh; z = DECK_DWELL * vh; }
-      // Into the orbit area: the deck's hold, then the whole screenful between the two
-      // stages, which is the jump (app.js: placeWarp).
-      if (warpNext(i)) { z = ((1 + DECK_DWELL) / 2) * vh; b = tops[i + 1] - z; }
+      // (off its pad as soon as the view sets off, and with it on the road well before the
+      // first station)
+      if (ORDER[i + 1] === 'historia' && roadMode()) { z = 0.33 * vh; b = tops[i + 1] - vh * 0.65; }
+      // Into the orbit area: the whole screenful between the two stages, which is the jump
+      // (app.js: placeWarp).
+      if (warpNext(i)) { z = 0.5 * vh; b = tops[i + 1] - z; }
       z = Math.max(24, Math.min(z, maxS - b));
       if (!i) scrub.span = 2 * z;
       if (sy <= b - z) return i;
@@ -3346,6 +3309,7 @@ export async function start({ reduced = false } = {}) {
     return ORDER.length - 1;
   }
   function stepScrub(dt, now) {
+    if (roaming()) { stepRoam(now); return; }
     if (jumping && now - scrub.scrolledAt > 320 && !trans) { jumping = false; scrub.leap = false; }
     // a leap (keyboard, scrollbar) keeps steering toward the section under the scroll
     if (jumping && scrub.leap && trans && trans.phase !== 'in') {
@@ -3383,60 +3347,28 @@ export async function start({ reduced = false } = {}) {
       scrub.u = hi + EXIT_PASS * (tun.g - (tunnels.length - 1)) / TUN.last;
     }
     // Left halfway: settle softly at the nearer section. Otherwise follow the scroll
-    // closely, smoothing out the steps of a mouse wheel. (Leaving the video cases, the
-    // deck it stands on is already scrolling away: it goes on instead of back.)
+    // closely, smoothing out the steps of a mouse wheel. (Leaving the projects, their
+    // stage is already scrolling away: it goes on instead of back.)
     const f = t - Math.floor(t);
     const idle = now - scrub.scrolledAt > 450 && f > 0 && f < 1;
     const onward = ORDER[Math.floor(t)] === 'projetos' && nodes.workStage && nodes.workStage.getBoundingClientRect().top < -40;
-    const onLedge = ORDER[Math.floor(t)] === 'projetos' && ledgeMode();
     const pi = ORDER.indexOf('projetos');
     const warping = warpNext(pi); // (the jump is the scroll's all the way, there and back: see warpFlight)
-    if (onLedge && !warping && f > LEDGE.edge && scrub.u - Math.floor(t) >= LEDGE.edge - 1e-3) {
-      // Run off the end of the last case, it flies down on the clock (a little faster
-      // only if the scroll runs ahead) and stays in the next section, until the scroll
-      // takes it back onto the card.
-      const li = Math.floor(t);
-      const s = (scrub.u - li - LEDGE.edge) / (1 - LEDGE.edge); // through the flight
-      ledgeWay('down', s);
-      const step = (1 - LEDGE.edge) * ledgeRate(s, false) * dt;
-      const follow = t > scrub.u ? (t - scrub.u) * damp(FOLLOW, dt) : 0;
-      scrub.u = Math.min(li + 1, scrub.u + Math.max(step, Math.min(follow, step * 1.8)));
-    } else if (pi >= 0 && pi < ORDER.length - 1 && ledgeMode() && !warping && t < pi + LEDGE.edge && scrub.u > pi + LEDGE.edge + 1e-4 && scrub.u <= pi + 1) {
-      // Taken back onto the card's hold with it down by the next section (or still on its
-      // way there): it flies back up onto the card on the clock, the same way.
-      if (delivBusy()) {
-        // (out bringing the contact card in, nowhere near the spot that flight sets off
-        // from: it goes straight from where it is)
-        jumping = true;
-        scrub.leap = true;
-        scrub.scrolledAt = now;
-        travelTo(ORDER[Math.round(t)]);
-        scrub.on = false;
-        return;
-      }
-      const s = (scrub.u - pi - LEDGE.edge) / (1 - LEDGE.edge);
-      ledgeWay('up', s);
-      const step = (1 - LEDGE.edge) * ledgeRate(s, true) * dt;
-      const follow = (scrub.u - t) * damp(FOLLOW, dt);
-      scrub.u = Math.max(pi + LEDGE.edge, scrub.u - Math.max(step, Math.min(follow, step * 1.8)));
-    } else {
-      // (on the last case's hold it stays where the scroll left it, on the card)
-      // (nor in the jump: stopped halfway it flies on among the streaks, where the page is)
-      const held = onLedge && (warping || f <= LEDGE.edge);
-      let target = idle && !held ? (onward ? Math.ceil(t) : Math.round(t)) : t;
-      // Once it has settled ahead, scrolling on the same way doesn't pull it back into
-      // the air: it waits there for the scroll to catch up. (With the page outside the
-      // zone there is nothing to wait for: it comes to rest on that end. A nudge the
-      // other way as it arrived would otherwise leave it short of it, half crouched.)
-      if (!idle && f > 0 && scrub.dir > 0 && t < scrub.u && scrub.u <= Math.floor(t) + 1) target = scrub.u;
-      if (!idle && f > 0 && scrub.dir < 0 && t > scrub.u && scrub.u >= Math.ceil(t) - 1) target = scrub.u;
-      scrub.u += (target - scrub.u) * damp(idle ? 2.4 : FOLLOW, dt);
-      if (Math.abs(target - scrub.u) < 2e-4) scrub.u = target;
-      // (Into the timeline it has arrived once it is all but at the first portal, with
-      // the page at the pin or past it: the pass takes it on from there. The last of the
-      // brake is a long while, and the card would be turning away under it meanwhile.)
-      if (t >= 1 && scrub.u < 1 && scrub.u > 1 - CROSS.DONE && ORDER[1] === 'historia' && tunnelMode()) scrub.u = 1;
-    }
+    // (in the jump, stopped halfway, it flies on among the streaks, where the page is)
+    const held = warping && Math.floor(t) === pi;
+    let target = idle && !held ? (onward ? Math.ceil(t) : Math.round(t)) : t;
+    // Once it has settled ahead, scrolling on the same way doesn't pull it back into
+    // the air: it waits there for the scroll to catch up. (With the page outside the
+    // zone there is nothing to wait for: it comes to rest on that end. A nudge the
+    // other way as it arrived would otherwise leave it short of it, half crouched.)
+    if (!idle && f > 0 && scrub.dir > 0 && t < scrub.u && scrub.u <= Math.floor(t) + 1) target = scrub.u;
+    if (!idle && f > 0 && scrub.dir < 0 && t > scrub.u && scrub.u >= Math.ceil(t) - 1) target = scrub.u;
+    scrub.u += (target - scrub.u) * damp(idle ? 2.4 : FOLLOW, dt);
+    if (Math.abs(target - scrub.u) < 2e-4) scrub.u = target;
+    // (Into the timeline it has arrived once it is all but at the first portal, with
+    // the page at the pin or past it: the pass takes it on from there. The last of the
+    // brake is a long while, and the card would be turning away under it meanwhile.)
+    if (t >= 1 && scrub.u < 1 && scrub.u > 1 - CROSS.DONE && ORDER[1] === 'historia' && tunnelMode()) scrub.u = 1;
 
     const N = ORDER.length;
     let i = Math.min(Math.floor(scrub.u), N - 2);
@@ -3460,6 +3392,8 @@ export async function start({ reduced = false } = {}) {
     // In between, the body travels in plain sight, as a pure function of the scroll.
     // (Straight from one zone's flight into the next one's, a leap of the page with no
     // rest between them, is a new journey as well: from wherever it is.)
+    // (From the road on into the projects it is one flight: the pilot's all the way.)
+    if (ORDER[i] === 'historia' && ORDER[i + 1] === 'projetos' && roadMode()) { scrub.mid = false; return; }
     if (!scrub.mid || scrub.zone !== i) {
       scrub.mid = true;
       scrub.zone = i;
@@ -3494,9 +3428,11 @@ export async function start({ reduced = false } = {}) {
       tunnelExit(p, idB);
       return;
     }
-    if (idA === 'projetos' && ledgeMode()) { ledgeExit(p, idB, dt); return; }
+    if (warpNext(i)) { warpFlight(p, anchorFor(idA, true), anchorFor(idB, true), dt); return; }
     const sk = idA === 'ai-governada' ? 'hover' : 'stand', ek = endKind(idB); // (in orbit it is on its jets already)
-    journeyAt(anchorFor(idA, true), anchorFor(idB, true), p, sk, ek, scrubPhases(sk, ek));
+    const ph = scrubPhases(sk, ek);
+    if (idB === 'historia' && roadMode()) ph.T0 = 0.055; // (off with the view, not after it)
+    journeyAt(anchorFor(idA, true), anchorFor(idB, true), p, sk, ek, ph);
   }
 
   // Into the timeline (scrubbed by the scroll, like the pass itself): off its spot on the
@@ -3582,7 +3518,6 @@ export async function start({ reduced = false } = {}) {
     jr.on = true;
     vel.x = vel.y = 0;
     jr.pitch = jr.squash = jr.hop = 0;
-    jr.floor = null;
     jr.w = 1;
     if (p < CROSS.T0) { // lifting off: a crouch, the jets lighting
       const u = p / CROSS.T0;
@@ -3721,259 +3656,11 @@ export async function start({ reduced = false } = {}) {
       (p - EXIT_PASS) / (1 - EXIT_PASS), 'fly', ek, scrubPhases('fly', ek));
   }
 
-  // Off the last video case: the deck holds its last card a while (app.js, under
-  // html.has-ledge) and it runs on to the end of the card, the scroll pacing its run.
-  // The moment its feet leave the card it flies, on the clock, whatever the scroll does
-  // then (see stepScrub): out level to the right of the case, carried on by its run,
-  // down round a wide turn (upright through it, turned to the visitor, banked into it)
-  // and back in level, flaring to set down on its feet by the next section. Back up the
-  // page it flies the same way the other way up: a crouch and a spring off the floor,
-  // out to the right climbing, up round the turn and back in level onto the end of the
-  // card, facing along it for the run back. It never hangs in the air, and it never
-  // plays the way down backward.
-  const DECK_DWELL = 0.4; // the hold, in viewport heights (the same in app.js)
-  const RUN_STRIDE = 1.1; // body heights a second the Running clip covers at speed 1 (under the mixer's 0.82)
-  const ledgeMode = () => !reduced && !view.dock && !!nodes.deck && nodes.projects.length > 1;
-  const lastCase = () => { const n = nodes.projects[nodes.projects.length - 1]; return n.querySelector('.project-card') || n; };
-  const LEDGE = { edge: 0.2 }; // the run's share of the zone (the rest is the flight's: s, 0 at the edge, 1 down)
-  // The flights, as shares of their own way (r: s down, 1 - s up) and their times in
-  // seconds: the crouch before the spring (up only), the flight, the landing.
-  const FLY_DN = { T0: 0, L: 0.82, crouch: 0, fly: 1.45, land: 0.5 };
-  const FLY_UP = { T0: 0.1, L: 0.88, crouch: 0.2, fly: 1.45, land: 0.28 };
-  // how fast s goes on the clock (per second), flying the given way
-  function ledgeRate(s, up) {
-    const C = up ? FLY_UP : FLY_DN, r = clamp01(up ? 1 - s : s);
-    return r < C.T0 ? C.T0 / C.crouch : r < C.L ? (C.L - C.T0) / C.fly : (1 - C.L) / C.land;
-  }
-  // carry: the card it dropped in behind; mode: the way it flies ('down' | 'up')
-  const ledge = { drove: false, was: false, face: 1, lastP: -1, still: 0, v: 0, carry: null, mode: 'down', fromAir: false, B: null, bAt: 0 };
-  // (the flight's way changing in mid-air: from where it is, onto the other flight)
-  function ledgeWay(mode, s) {
-    if (ledge.mode === mode) return;
-    if (s > 1e-3 && s < 1 - 1e-3) { snapRig(); jr.lastP = -1; }
-    ledge.mode = mode;
-  }
   // a cubic Hermite: from a (heading off at va) to b (arriving at vb), at u in 0..1
   const hermite = (a, va, b, vb, u) => {
     const u2 = u * u, u3 = u2 * u;
     return (2 * u3 - 3 * u2 + 1) * a + (u3 - 2 * u2 + u) * va + (3 * u2 - 2 * u3) * b + (u3 - u2) * vb;
   };
-  const hermiteD = (a, va, b, vb, u) => {
-    const u2 = u * u;
-    return (6 * u2 - 6 * u) * a + (3 * u2 - 4 * u + 1) * va + (6 * u - 6 * u2) * b + (3 * u2 - 2 * u) * vb;
-  };
-  // The way round, from A to Z at k (0..1): out to the right of both, round the turn
-  // there (going straight down, or up) and back in from the right. Returns the point and
-  // the heading (per unit of k), continuous through the turn.
-  const loopPt = { x: 0, y: 0, vx: 0, vy: 0 };
-  function loopAt(A, Z, k, up, h) {
-    const right = Math.max(A.x, Z.x);
-    const xR = Math.max(right + h * 0.75, Math.min(right + h * 2, view.w - h * 0.55));
-    const yR = (A.y + Z.y) / 2;
-    const d1 = Math.hypot(xR - A.x, yR - A.y), d2 = Math.hypot(Z.x - xR, Z.y - yR);
-    const D = (d1 + d2) * 1.15, a = d1 / Math.max(1, d1 + d2);
-    const sy = Math.sign(Z.y - A.y) || 1;
-    // off A: level and on its way (down, off the edge) or springing up and out (up);
-    // round the turn, straight down or up; into Z level, settling onto it from just above
-    const tA = up ? [0.35 * D, -0.9 * D] : [1.1 * D, -0.06 * D];
-    const tR = [0, sy * D];
-    const tZ = up ? [-0.85 * D, 0.3 * D] : [-0.95 * D, 0.14 * D];
-    let P0, t0, P1, t1, u, w;
-    if (k < a) { P0 = A; t0 = tA; P1 = { x: xR, y: yR }; t1 = tR; u = k / Math.max(1e-4, a); w = a; }
-    else { P0 = { x: xR, y: yR }; t0 = tR; P1 = Z; t1 = tZ; u = (k - a) / Math.max(1e-4, 1 - a); w = 1 - a; }
-    loopPt.x = hermite(P0.x, t0[0] * w, P1.x, t1[0] * w, u);
-    loopPt.y = hermite(P0.y, t0[1] * w, P1.y, t1[1] * w, u);
-    loopPt.vx = hermiteD(P0.x, t0[0] * w, P1.x, t1[0] * w, u) / Math.max(1e-4, w);
-    loopPt.vy = hermiteD(P0.y, t0[1] * w, P1.y, t1[1] * w, u) / Math.max(1e-4, w);
-    return loopPt;
-  }
-  // E: the end of the card (where its feet leave it); B: the next section's spot.
-  function ledgeFlight(s, E, B) {
-    const up = ledge.mode === 'up';
-    const C = up ? FLY_UP : FLY_DN;
-    const r = up ? 1 - s : s; // through this flight, its own way
-    const rWas = jr.lastP < 0 ? -1 : up ? 1 - jr.lastP : jr.lastP;
-    const A = up ? B : E, Z = up ? E : B; // where it sets off, and where it lands
-    const q = clamp01((r - C.T0) / (C.L - C.T0)); // through the flight
-    // its pace along the way: down it is already on its way off the edge, up it springs
-    // off from a standstill; either way it brakes to land (onto the card with a little
-    // way still on)
-    const k = up ? hermite(0, 0.55, 1, 0.15, q) : hermite(0, 1.3, 1, 0, q);
-    const h = A.h + (Z.h - A.h) * smooth(q);
-    const pt = loopAt(A, Z, k, up, h);
-    const sp = Math.hypot(pt.vx, pt.vy) || 1;
-    const cx = pt.vx / sp, cy = pt.vy / sp; // the way it goes (right +, down +)
-    // into the flight off the start, and out of it into the flare
-    const flyIn = smooth(clamp01(q / (up ? 0.2 : 0.1)));
-    const flare = smooth(clamp01((q - 0.7) / 0.3));
-    const lvl = smooth(clamp01(Math.abs(cx) * 1.15)) * flyIn * (1 - flare); // laid out level
-    const e = clamp01((r - C.L) / (1 - C.L)); // the landing, once down
-    const P = jr.pose || (jr.pose = newPose());
-    jr.on = true;
-    vel.x = vel.y = 0;
-    jr.spin = 0;
-    jr.hop = 0;
-    jr.pitch = 0;
-    jr.squash = 0;
-
-    // where, and which way it faces: the way it goes (turned to the visitor going
-    // straight up or down, round the turn), from the way it stood and to the way it will
-    let yaw = YAW.fly * clamp(cx * 1.8, -1, 1);
-    if (r < C.T0) {
-      at.x = A.x; at.y = A.y; at.h = A.h; at.yaw = A.yaw;
-    } else if (r < C.L) {
-      at.x = pt.x; at.y = pt.y; at.h = h;
-      at.yaw = A.yaw + wrapPi(yaw - A.yaw) * smooth(clamp01(q / (up ? 0.22 : 0.12)));
-    } else {
-      at.x = Z.x; at.y = Z.y; at.h = Z.h;
-      at.yaw = yaw + wrapPi(Z.yaw - yaw) * smooth(clamp01(e / (up ? 0.6 : 1)));
-    }
-    snapAt();
-
-    // how: level in flight, upright round the turn and banked into it, leaning back
-    // into the flare; crouched for the spring and for the touchdown
-    if (r < C.T0) {
-      const u = r / Math.max(1e-4, C.T0);
-      mixPose(P, POSE.crouch, POSE.crouch, 0);
-      jr.w = smooth(clamp01(u / 0.7));
-      jr.pin = 1;
-      jr.air = jr.tilt = jr.fly = jr.bank = 0;
-      jr.pitch = 0.16 * Math.sin(Math.PI * u);
-      jr.squash = 0.07 * Math.sin(Math.PI * u);
-      jr.jet = 0.4 * smooth(u);
-      jr.floor = A.floor || null;
-    } else if (r < C.L) {
-      if (up) mixPose(P, POSE.crouch, POSE.hover, smooth(clamp01(q / 0.18)));
-      else mixPose(P, POSE.hang, POSE.hover, smooth(clamp01(q / 0.2)));
-      if (lvl > 0) mixPose(P, P, POSE.fly, lvl * 0.9);
-      const ready = smooth(clamp01((q - 0.72) / 0.28));
-      if (ready > 0) mixPose(P, P, POSE.crouch, ready * 0.75);
-      // (down, straight out of the run's clip into the flight)
-      jr.w = up ? 1 : smooth(clamp01(s / 0.05));
-      jr.pin = Math.max(up ? 1 - smooth(clamp01(q / 0.12)) : 0, smooth(clamp01((q - 0.86) / 0.14)));
-      jr.tilt = TILT.hover * flyIn * (1 - flare) + (TILT.fly - TILT.hover) * lvl - 0.3 * flare * (1 - smooth(clamp01((q - 0.94) / 0.06)));
-      jr.fly = lvl;
-      jr.air = (0.25 + 0.25 * lvl) * flyIn * (1 - smooth(clamp01((q - 0.85) / 0.15)));
-      // round the turn (going up or down, the turn's middle to its left), leaning into it
-      jr.bank = 0.4 * (1 - Math.abs(cx)) * flyIn * (1 - flare);
-      // the jets: a hard burn off the floor (or out of the run), a cruise, more climbing,
-      // and hard again braking for the touchdown
-      const climb = Math.max(0, -cy);
-      jr.jet = 0.55 + 0.3 * lvl + 0.35 * climb + 0.45 * (1 - smooth(clamp01(q / 0.2))) + 0.55 * flare;
-      jr.floor = r >= C.L - 0.02 && Z.floor ? Z.floor : null;
-      // it looks where it is going
-      [glance.x, glance.y] = [at.x + cx * h * 2.2, at.y - h * 0.6 + cy * h * 2.2];
-      glance.until = performance.now() + 150;
-    } else {
-      mixPose(P, POSE.crouch, POSE.crouch, 0);
-      jr.w = 1 - smooth(e);
-      jr.pin = 1;
-      jr.air = jr.tilt = jr.fly = jr.bank = 0;
-      jr.squash = 0.1 * Math.sin(Math.PI * Math.min(1, e * 2.4)) * (1 - e);
-      jr.jet = 0.5 * (1 - smooth(clamp01(e / 0.35)));
-      jr.floor = Z.floor || null;
-    }
-    if (baseName !== 'idle') { baseName = 'idle'; if (!oneShot) fadeTo('idle', 0.12); }
-    // heard: the spring off the floor, the touchdown
-    if (up && rWas >= 0 && rWas < C.T0 && r >= C.T0) sfx('takeoff');
-    if (rWas >= 0 && rWas < C.L && r >= C.L) { touchdown('feet'); sfx('land'); }
-    head.face = 0; // (its facing is laid out here: no turning round on its own)
-    ledge.fromAir = up && r > C.L - 0.02;
-    jr.lastP = s;
-  }
-  function ledgeExit(p, idB, dt) {
-    const F = anchorFor('projetos'); // its footing on the card, held at the deck's resting height
-    const node = nodes.projects[nodes.projects.length - 1];
-    const card = lastCase();
-    const r = card.getBoundingClientRect();
-    const h = F.h;
-    const xEdge = r.right + h * 0.08; // where its feet leave the card
-    const YAW_RUN = 1.15; // facing its way
-    const warp = idB === 'ai-governada';
-    const edge = warp ? WARP.edge : LEDGE.edge;
-    if (warp && p > edge) {
-      // Off the edge and into the jump. (The card is where it left it only until the
-      // stage lets go: from then on it is flying past the camera.)
-      if (!warpS.E || p < WARP.held) warpS.E = { x: xEdge, y: F.y, h, yaw: YAW_RUN };
-      warpFlight((p - edge) / (1 - edge), warpS.E, anchorFor(idB, true), dt);
-      ledge.carry = null;
-      ledge.lastP = -1;
-      return;
-    }
-    if (p > edge) {
-      // Off the edge, flying (see above). Whatever of it overlaps the case is hidden
-      // behind it (drawn by maskTunnel).
-      const s = (p - LEDGE.edge) / (1 - LEDGE.edge);
-      const floor = { node, u: clamp01((xEdge - r.left) / Math.max(1, r.width)), x: xEdge, y: F.y, h };
-      // (the next section's spot jumps aside once the case rides up off it: the flight
-      // eases over to it instead of being thrown across)
-      const B = anchorFor(idB, true), now = performance.now();
-      if (!ledge.B || now - ledge.bAt > 120) ledge.B = { ...B };
-      else {
-        const k = damp(s > 0.9 || s < 0.1 ? 9 : 4, dt);
-        ledge.B.x += (B.x - ledge.B.x) * k;
-        ledge.B.y += (B.y - ledge.B.y) * k;
-        ledge.B.h += (B.h - ledge.B.h) * k;
-        ledge.B.yaw = B.yaw;
-      }
-      ledge.bAt = now;
-      ledgeFlight(s, { x: xEdge, y: F.y, h, yaw: ledge.mode === 'up' ? -YAW_RUN : YAW_RUN * ledge.face, floor }, ledge.B);
-      ledge.carry = card;
-      ledge.lastP = -1;
-      return;
-    }
-    ledge.drove = true;
-    ledge.carry = null;
-    // (back on the card afresh: nothing left over from the last time; landed on it from
-    // the flight up, it faces back along it)
-    if (ledge.lastP < 0) { ledge.still = 0; ledge.v = 0; ledge.face = ledge.fromAir || (warp && warpS.back) ? -1 : 1; }
-    warpS.q = -1;
-    warpS.back = false;
-    ledge.fromAir = false;
-    ledge.mode = 'down';
-    // the run: at an even pace to the end of the card, a pure function of the scroll
-    const v = (xEdge - F.x) / edge;
-    const x = F.x + v * p;
-    // which way it faces: the way it goes along the card (back up the page it turns
-    // round)
-    const dp = ledge.lastP >= 0 ? p - ledge.lastP : 0;
-    const moving = Math.abs(dp) > 1e-5;
-    ledge.still = moving ? 0 : ledge.still + dt;
-    const dir = moving ? Math.sign(dp) : Math.sign(ledge.face) || 1;
-    ledge.face += (dir - ledge.face) * damp(7, dt);
-    at.x = x;
-    at.y = F.y;
-    at.h = h;
-    at.yaw = YAW_RUN * ledge.face;
-    snapAt();
-    vel.x = vel.y = 0;
-    jr.on = true;
-    const P = jr.pose || (jr.pose = newPose());
-    mixPose(P, POSE.hang, POSE.hang, 0);
-    jr.w = 0;
-    jr.pin = 1;
-    jr.air = 0;
-    jr.tilt = 0;
-    jr.fly = 0;
-    jr.pitch = 0;
-    jr.squash = 0;
-    jr.hop = 0;
-    jr.floor = { node, u: clamp01((x - r.left) / Math.max(1, r.width)), x, y: F.y, h };
-    jr.lastP = 0; // (so the bump counts once the drop starts)
-    seatLift = 0;
-    // The legs: the Running clip while it covers ground (standing still on the card when
-    // the scroll stops), paced to its speed.
-    const speed = moving ? Math.abs(dp * v) / Math.max(dt, 1e-3) : 0;
-    ledge.v += (speed - ledge.v) * damp(8, dt);
-    const want = ledge.still > 0.35 ? 'idle' : 'run';
-    if (baseName !== want) { baseName = want; if (!oneShot || want === 'run') fadeTo(want, 0.22); }
-    if (current === actions.run) actions.run.setEffectiveTimeScale(clamp(ledge.v / (h * RUN_STRIDE) + 0.4, 0.8, 2.2));
-    // what it looks at: ahead along the card
-    [glance.x, glance.y] = [x + Math.sign(ledge.face || 1) * h * 3, F.y - h * 0.6];
-    glance.until = performance.now() + 150;
-    ledge.lastP = p;
-  }
-
   // The jump to orbit. Off the end of the last case it springs up, comes round to the
   // middle of the screen turning its back on the visitor, and flies away into the depth
   // flat out while the page goes to streaks round it (engine.js: warp); then it brakes,
@@ -3981,11 +3668,10 @@ export async function start({ reduced = false } = {}) {
   // where it is in it (q, 0..1), so the scroll takes it there and back; from a menu link
   // it is the same flight on the clock (time, the same as app.js: JUMP), from wherever
   // the guide was.
-  //   edge  the run's share of the zone; held: up to where the deck still holds still
   //   in, out  the stretch in the streaks
-  const WARP = { edge: 0.143, held: DECK_DWELL / (1 + DECK_DWELL), in: 0.44, out: 0.7, time: 2.1 };
-  const warpS = { E: null, q: -1, back: false };
-  const warpNext = (i) => ledgeMode() && ORDER[i] === 'projetos' && ORDER[i + 1] === 'ai-governada';
+  const WARP = { in: 0.44, out: 0.7, time: 2.1 };
+  const warpS = { q: -1, back: false };
+  const warpNext = (i) => !reduced && !view.dock && ORDER[i] === 'projetos' && ORDER[i + 1] === 'ai-governada';
   function warpFlight(q, A, B, dt) {
     const was = warpS.q, way = was < 0 ? 0 : Math.sign(q - was);
     if (way) warpS.back = way < 0;
@@ -4020,18 +3706,17 @@ export async function start({ reduced = false } = {}) {
     const P = jr.pose || (jr.pose = newPose());
     jr.on = true;
     vel.x = vel.y = 0;
-    mixPose(P, POSE.crouch, POSE.hover, off);
+    mixPose(P, POSE.drift, POSE.hover, off);
     if (lay > 0) mixPose(P, P, POSE.fly, lay);
     if (v > 0.6) mixPose(P, P, POSE.drift, smooth((v - 0.6) / 0.4));
     jr.w = smooth(clamp01(q / 0.05));
-    jr.pin = 1 - off;
+    jr.pin = 0;
     jr.fly = lay;
     jr.air = 0.25 * off * (1 - v) + 0.5 * inside;
     jr.tilt = (A.tilt || 0) * (1 - off) + TILT.hover * off * (1 - smooth(clamp01((v - 0.6) / 0.4))) + (TILT.fly * 0.84 - TILT.hover) * lay;
     jr.bank = 0.42 * Math.sin(Math.PI * clamp01(q / WARP.in)) * off - 0.3 * Math.sin(Math.PI * v);
     jr.pitch = jr.squash = jr.hop = 0;
     jr.jet = 0.45 + 0.35 * off + 0.5 * inside + 0.35 * Math.sin(Math.PI * v);
-    jr.floor = null;
     head.face = 0; // (its facing is laid out here)
     // it looks into the depth, then at the visitor
     [glance.x, glance.y] = v > 0.5 ? [W / 2, H / 2] : [at.x + W * 0.1 * (1 - u), at.y - at.h];
@@ -4092,7 +3777,7 @@ export async function start({ reduced = false } = {}) {
   // sk (start): 'stand' | 'fall' | 'hover' | 'fly'      ek (end): 'hover' | 'feet' | 'butt'
   // (with the jetpack it never drops onto its backside any more: it flies down and lands on
   // its feet, the jets braking it)
-  const endKind = (id) => (id === 'ai-governada' || (id === 'historia' && tunnelMode()) ? 'hover' : 'feet');
+  const endKind = (id) => (id === 'ai-governada' || (id === 'projetos' && gameOn()) || (id === 'historia' && (tunnelMode() || roadMode())) ? 'hover' : 'feet');
   function scrubPhases(sk, ek) {
     const T0 = sk === 'stand' ? 0.14 : 0;
     const L = ek === 'hover' ? 1 : ek === 'feet' ? 0.8 : 0.58;
@@ -4101,7 +3786,7 @@ export async function start({ reduced = false } = {}) {
   // what a journey asks of the frame: pose (and its weight over the clips), floor
   // pinning, airborne-ness, body lean, flying tilt, squash, a little bounce, the card it
   // sits on (tun: the tunnel drives it, so it may float and look around)
-  const jr = { on: false, tun: false, w: 0, pin: 0, air: 0, pitch: 0, tilt: 0, spin: 0, bank: 0, fly: 0, squash: 0, hop: 0, jet: 0, pose: null, floor: null, lastP: -1 };
+  const jr = { on: false, tun: false, w: 0, pin: 0, air: 0, pitch: 0, tilt: 0, spin: 0, bank: 0, fly: 0, squash: 0, hop: 0, jet: 0, pose: null, lastP: -1 };
   function journeyAt(A, B, p, sk, ek, ph) {
     const { T0, L, S } = ph;
     jr.on = true;
@@ -4175,7 +3860,6 @@ export async function start({ reduced = false } = {}) {
     }
     jr.w = w;
     // (the card under it: the one it takes off from, then the one it lands on)
-    jr.floor = !airEnd && p >= L - 0.02 && B.floor ? B.floor : sk === 'stand' && p < T0 && A.floor ? A.floor : null;
     // the jets: lit in the crouch, a hard burn lifting off, easing to a cruise and burning
     // hard again to brake for the landing; off once it is down (at a portal it hovers on;
     // where it rests on its jets, they idle on: see stepJet)
@@ -4327,7 +4011,6 @@ export async function start({ reduced = false } = {}) {
     jr.air = 0.45 * st.fly; // a little buffeting in flight
     jet.boost = st.ph > TUN.inside && st.ph < TUN.off + 0.15 ? 1 : 0; // (burning hard across the screen)
     jr.pin = jr.pitch = jr.squash = jr.hop = 0;
-    jr.floor = null;
     jr.w = 1;
     mixPose(jr.pose || (jr.pose = newPose()), POSE.hover, POSE.fly, st.fly);
     tun.mask = st.over ? st.c : null;
@@ -4411,7 +4094,6 @@ export async function start({ reduced = false } = {}) {
   // contact card clip for the left arm is untouched). A body behind a card it left keeps
   // being masked by it until it is clear of it, so nothing pops out in front.
   let maskHides = false; // the body's middle is behind the mask (no clicking it there)
-  const rectOf = (el) => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, w: r.width, h: r.height, r: r.right, b: r.bottom }; };
   function maskTunnel() {
     const cy = at.y - at.h * BODY_C, rad = at.h * 0.7;
     const overlaps = (b) => !(at.x + rad < b.l || at.x - rad > b.l + b.w || cy + rad < b.t || cy - rad > b.t + b.h);
@@ -4419,11 +4101,6 @@ export async function start({ reduced = false } = {}) {
     if (!c && tun.carry) {
       const box = cardBox(tun.carry.k);
       if (!overlaps(box) || time > tun.carry.until || view.dock) tun.carry = null;
-      else c = box;
-    }
-    if (!c && ledge.carry) {
-      const box = rectOf(ledge.carry);
-      if (!overlaps(box) || view.dock || reduced || (trans && trans.kind !== 'hop') || section !== 'contato') ledge.carry = null;
       else c = box;
     }
     shared.uClipAll.value = c ? 1 : 0;
@@ -4520,12 +4197,13 @@ export async function start({ reduced = false } = {}) {
     if (!jet.group) return;
     const vis = clamp01(1 - shared.uDissolve.value * 2.5);
     const cfg = SECTIONS[section];
-    const idle = reduced || view.dock || !cfg || cfg.hover == null ? 0 : HOVER.idle;
+    const parked = view.dock && pilot.k <= 0;
+    const idle = reduced || parked || !cfg || cfg.hover == null ? 0 : HOVER.idle;
     jet.idle += (idle - jet.idle) * damp(idle > jet.idle ? 3 : 1.5, dt);
     const fly = jr.on ? (jr.tun ? Math.max(0.35 + 0.65 * jr.fly, jet.boost) : jr.jet) : 0;
     // (hovering: about as much flame as the idle on 1 g, flaring as it pushes harder)
     const hover = hov.on ? clamp(0.42 * hov.Tn + 0.5 * (hov.Tn - 1) + 0.38 * cruise.k + cruise.up, 0.2, 1) : 0;
-    let want = reduced || view.dock ? 0 : Math.max(fly, jet.idle, hover) * vis;
+    let want = reduced || parked ? 0 : Math.max(fly, jet.idle, hover) * vis;
     if (dbg.jet != null) want = dbg.jet; // (QA: pin the thrust)
     jet.thrust += (want - jet.thrust) * damp(want > jet.thrust ? 8 : 4, dt);
     const T = jet.thrust;
@@ -4883,19 +4561,13 @@ export async function start({ reduced = false } = {}) {
       yaw = Math.abs(a) <= 1.05 ? a : Math.sign(a) * 1.05 * (1 - smooth(clamp01((Math.abs(a) - 1.05) / (Math.PI - 1.05))));
       pitch = clamp(-Math.atan2(tgtW.y, Math.hypot(tgtW.x, tgtW.z)), -0.5, 0.6);
     }
-    // running or flying, it watches where it goes; cheering, it looks up at the card it
-    // points to, then out at the visitor for the thumbs-up
-    const runW = Math.max(runner.run, trans && trans.kind === 'enter' ? trans.sp : 0, level);
+    // running in or flying, it watches where it goes
+    const runW = Math.max(trans && trans.kind === 'enter' ? trans.sp : 0, level);
     yaw *= 1 - runW * 0.85;
     pitch *= 1 - runW * 0.6;
     // laid out level, chin up: it looks ahead, the way it flies
     if (jr.on) pitch -= 0.8 * clamp01((tilt.rotation.x - TILT.hover) / (TILT.fly - TILT.hover));
     else pitch -= 0.75 * cruise.tilt; // (its eyes on where it goes, whatever its body leans)
-    const cw = cheerWeight();
-    if (cw > 0) {
-      yaw += (-at.yaw * 0.8 * cheer.mix - yaw) * cw;
-      pitch += (-0.42 * (1 - cheer.mix) - pitch) * cw;
-    }
     const k = reduced ? 1 : damp(3.2, dt);
     look.yaw += (yaw - look.yaw) * k;
     look.pitch += (pitch - look.pitch) * k;
@@ -4976,22 +4648,15 @@ export async function start({ reduced = false } = {}) {
   // the lean that lays it level is the tilt (see setTilt), not part of the pose.
   const POSE = {
     air: { pitch: -0.1, thigh: [0.4, -0.62, 0.62], shin: [0.2, -0.6, -0.75], kick: 1, flat: 0, up: 1, back: 0, scull: 0, seat: 0, push: 0 },
-    // caught in mid-air off the end of the last case: arms up, the legs just dangling
+    // caught in mid-air: arms up, the legs just dangling
     hang: { pitch: -0.1, thigh: [0.4, -0.62, 0.62], shin: [0.2, -0.6, -0.75], kick: 0.2, flat: 0, up: 1, back: 0, scull: 0, seat: 0, push: 0 },
     hover: { pitch: 0.06, thigh: [0.16, -0.86, 0.42], shin: [0.08, -0.92, -0.3], kick: 0.45, flat: 0, up: 0, back: 0, scull: 1, seat: 0, push: 0 },
     fly: { pitch: -0.12, thigh: [0.1, -1, -0.12], shin: [0.07, -1, -0.22], kick: 0.3, flat: 0, up: 0, back: 1, lead: 1, scull: 0, seat: 0, push: 0 },
     seat: { pitch: -0.14, thigh: [0.17, -0.06, 1], shin: [0.13, -0.16, 1], kick: 0, flat: 0, up: 0, back: 0, scull: 0, seat: 1, push: 0 },
     crouch: { pitch: 0.32, thigh: [0.2, -0.5, 0.85], shin: [0.06, -0.92, -0.38], kick: 0, flat: 1, up: 0, back: 0, scull: 0, seat: 0.5, push: 0 },
     push: { pitch: 0.45, thigh: [0.22, -0.32, 0.92], shin: [0.06, -0.96, -0.28], kick: 0, flat: 1, up: 0, back: 0, scull: 0, seat: 0, push: 1 },
-    // Opening a case (see stepStunt): standing tall, a springy crouch with the arms
-    // swinging back, a hop with the knees tucked, the deep wind-up for the big one, the
-    // knees pulled up at the top of it, and the legs stamped down for the landing.
     stand: { pitch: 0, thigh: [0.06, -1, 0.04], shin: [0.03, -1, -0.04], kick: 0, flat: 1, up: 0, back: 0, scull: 0, seat: 0, push: 0 },
-    squat: { pitch: 0.3, thigh: [0.2, -0.5, 0.85], shin: [0.06, -0.92, -0.38], kick: 0, flat: 1, up: 0, back: 0.6, scull: 0, seat: 0, push: 0 },
-    hopAir: { pitch: 0.04, thigh: [0.16, -0.78, 0.55], shin: [0.08, -0.9, -0.45], kick: 0, flat: 1, up: 0.5, back: 0, scull: 0, seat: 0, push: 0 },
     wind: { pitch: 0.45, thigh: [0.22, -0.4, 0.9], shin: [0.06, -0.94, -0.34], kick: 0, flat: 1, up: 0, back: 1, scull: 0, seat: 0, push: 0 },
-    tuck: { pitch: 0.12, thigh: [0.2, -0.3, 0.95], shin: [0.08, -0.95, -0.3], kick: 0, flat: 1, up: 1, back: 0, scull: 0, seat: 0, push: 0 },
-    stomp: { pitch: -0.05, thigh: [0.12, -1, 0.1], shin: [0.06, -1, -0.02], kick: 0, flat: 1, up: 1, back: 0, scull: 0, seat: 0, push: 0 },
     // On an open case (see stepPerch): sat on the top edge of its card, the thighs out
     // over the edge and the shins hanging from the knees, free to swing (dangle: how much
     // of the shins is the swing's: see stepLegs). Its right hand has the X (perchHold).
@@ -5158,6 +4823,8 @@ export async function start({ reduced = false } = {}) {
   const DELIV = { fetch: 0.62, push: 1.6, tuck: 0.7, gap: 0.37, lean: 0.62, yaw: 1.2, show: 0.6 };
   // pushing on the jets: legs trailing and paddling, the body leaning into the card
   const POSE_PUSH = { pitch: 0.18, thigh: [0.12, -0.95, -0.2], shin: [0.07, -0.98, -0.18], kick: 0.55, flat: 0, up: 0, back: 0, lead: 0, scull: 0, seat: 0, push: 1 };
+  // (the projects are a flight here, not a row of cards: see stepPilot)
+  const gameOn = () => !reduced && doc.classList.contains('has-flight');
   const delivBusy = () => deliv.st === 'fetch' || deliv.st === 'push' || deliv.st === 'tuck';
   const delivOn = () => !!nodes.terminal && !reduced && !view.dock;
   const holdH = () => Math.min(view.h * 0.24, 220); // (its size at the card: see anchorFor)
@@ -5239,7 +4906,6 @@ export async function start({ reduced = false } = {}) {
     jr.on = true;
     vel.x = vel.y = 0;
     jr.pin = jr.spin = jr.bank = jr.hop = jr.squash = jr.pitch = 0;
-    jr.floor = null;
     head.face = 0; // (its facing is laid out here: no turning round on its own)
     at.h = h;
     if (deliv.st === 'fetch') {
@@ -5447,64 +5113,109 @@ export async function start({ reduced = false } = {}) {
   }
 
   // ---------------------------------------------------------------------------
-  // Video cases: running along with the deck, and a cheer for every new card
+  // The flight over the projects (flight.js)
   // ---------------------------------------------------------------------------
-  // The deck position (in cards) straight from the scroll, as app.js computes it.
-  const workSec = document.getElementById('projetos');
-  function deckPos() {
-    if (!workSec) return 0;
-    const r = workSec.getBoundingClientRect();
-    // (with the ledge, the last card holds a while before the stage lets go)
-    const hold = ledgeMode() ? DECK_DWELL * window.innerHeight : 0;
-    return clamp01(-r.top / Math.max(1, r.height - window.innerHeight - hold)) * Math.max(0, nodes.projects.length - 1);
+  // There it is wherever its pilot has it: flight.js says where on the screen its middle is
+  // and how big, which way it faces, leans and banks, how hard the jets push. Stopped at a
+  // world it is let go of, to hover there on its own physics like anywhere else out here.
+  // Docked, it leaves its corner to fly (the stage takes the whole screen for it), and
+  // goes back there when the flight is over.
+  const pilot = { on: false, k: 0, lit: 0, busy: false, left: false, look: 0, key: new THREE.Vector3(), rim: new THREE.Vector3(), l: new THREE.Vector3() };
+  function setFull(on) {
+    if (view.full === on) return;
+    view.full = on;
+    resize();
   }
-  function stepRunner(dt) {
-    const here = section === 'projetos' && !view.dock && !reduced && !trans && !scrub.mid && !!nodes.deck;
-    const f = deckPos();
-    const v = runner.f < 0 ? 0 : (f - runner.f) / Math.max(dt, 1e-3);
-    runner.f = f;
-    runner.v += (v - runner.v) * damp(8, dt);
-    const speed = Math.abs(runner.v);
-    if (speed > 0.06) runner.dir = runner.v > 0 ? 1 : -1; // down the page: the cards go left, it runs right
-    // it runs while the cards move, and stops a beat after they do
-    if (!runner.on && speed > 0.22) runner.on = true;
-    runner.still = runner.on && speed < 0.1 ? runner.still + dt : 0;
-    if (runner.still > 0.35 || !here) runner.on = false;
-    runner.run += ((runner.on ? 1 : 0) - runner.run) * damp(6, dt);
-    // which way it faces: where it runs; half toward the viewer to cheer; else at them
-    const cheering = cheer.t >= 0 && cheer.t < CHEER_END - 0.25;
-    // (standing, it turns a touch to its right so the thumbs-up clears the big head)
-    const yawT = runner.on ? runner.dir * (cheering ? 0.75 : 1.15) : cheering ? -0.35 : -0.1;
-    runner.yaw += (yawT - runner.yaw) * damp(runner.on ? 7 : 4, dt);
-    if (here) {
-      const want = runner.on ? 'run' : 'idle';
-      if (baseName !== want) {
-        baseName = want;
-        // a hello or a click reaction gives way to the run
-        if (runner.on || !oneShot) fadeTo(want, runner.on ? 0.22 : 0.3);
-      }
-      // the stride keeps pace with the cards
-      if (current === actions.run) actions.run.setEffectiveTimeScale(clamp(0.75 + speed * 0.55, 0.85, 1.9));
-    } else if (baseName === 'run' && !(trans && trans.kind === 'enter') && !ledge.drove) {
-      setBase((SECTIONS[section] || SECTIONS.inicio).base);
+  function stepPilot(dt) {
+    const F = gameOn() ? window.abissalFlight : null;
+    // (docked, it is off home as soon as the page jumps on to the next area)
+    // (and on a phone with the page's cards out in the space, from its first year to its last beat)
+    const held = view.dock && F && F.tall;
+    const free = roaming(), flown = section === 'projetos' || (section === 'historia' && roadMode()) || held || free;
+    const G = F && F.guide.on && flown && !trans && !scrub.mid && !(view.dock && F.leaving && !held && !free) ? F.guide : null;
+    // the sun of that sky on it: its key light from that side, but never from behind it (it
+    // has a face to be seen by); the light on its edges is from the sun itself
+    const lit = F && F.guide.on && flown ? 1 : 0;
+    pilot.lit += (lit - pilot.lit) * damp(2.4, dt);
+    if (pilot.lit > 0.001 && F) {
+      const L = F.guide.light;
+      pilot.l.set(L.x * 1.1, L.y + 0.35, Math.max(L.z, 0.2) + 0.35).normalize();
+      pilot.key.copy(KEY).lerp(pilot.l, 0.7 * pilot.lit).normalize();
+      pilot.rim.set(L.x * 7, L.y * 5 + 1.5, -5);
     }
-    // a new card in the middle: point up at it, then a thumbs-up
-    const idx = Math.round(f);
-    if (here && runner.idx >= 0 && idx !== runner.idx) startCheer();
-    runner.idx = here ? idx : -1;
+    pilot.busy = !!G && (free || G.rest < 0.9);
+    const was = pilot.on;
+    if (view.dock) {
+      const want = G ? 1 : 0;
+      if (want && !view.full) setFull(true);
+      if (!view.full) { pilot.on = false; pilot.k = 0; return; }
+      pilot.k = clamp01(pilot.k + (want ? dt / 1.1 : -dt / 0.95));
+      if (pilot.k <= 0) { setFull(false); pilot.on = false; pilot.left = true; return; }
+      pilot.on = true;
+    } else {
+      pilot.k = 0;
+      pilot.on = !!G && (free || G.rest < (pilot.on ? 0.97 : 0.92));
+    }
+    if (G && G.rest > 0.5 && G.look) {
+      // (there: a good look at the world, then it is the visitor's again)
+      pilot.look += dt;
+      if (pilot.look < 2.6) {
+        [glance.x, glance.y] = [G.look.x, G.look.y];
+        glance.until = performance.now() + 150;
+      }
+    } else pilot.look = 0;
+    if (!pilot.on) return;
+    if (!was) snapRig();
+    const S = G || pilot.last || F.guide;
+    if (G) pilot.last = Object.assign(pilot.last || {}, { x: G.x, y: G.y, h: G.h, yaw: G.yaw, tilt: G.tilt, roll: G.roll, fly: G.fly, thrust: G.thrust, rest: G.rest });
+    const P = jr.pose || (jr.pose = newPose());
+    let x = S.x, y = S.y + S.h * BODY_C, h = S.h, yaw = S.yaw, tiltA = S.tilt, roll = S.roll, fly = S.fly, thrust = S.thrust, rest = S.rest;
+    if (view.dock && pilot.k < 1) {
+      // out of its corner and up to where it flies, or back down there
+      const D = anchorFor(section === 'projetos' || held ? 'inicio' : section), k = smooth(pilot.k), go = Math.sin(Math.PI * k);
+      x = D.x + (x - D.x) * k - view.w * 0.1 * go;
+      y = D.y + (y - D.y) * k;
+      h = D.h + (h - D.h) * k;
+      yaw = D.yaw + wrapPi(yaw - D.yaw) * k;
+      tiltA = tiltA * k + 0.35 * go;
+      roll = roll * k + 0.3 * go;
+      fly = fly * k + 0.4 * go;
+      thrust = Math.max(thrust * k, 0.5 + 0.6 * go);
+      rest *= k;
+    }
+    at.x = x;
+    at.y = y;
+    at.h = h;
+    at.yaw = yaw;
+    snapAt();
+    vel.x = vel.y = 0;
+    mixPose(P, POSE.hover, POSE.fly, fly);
+    if (rest > 0) mixPose(P, P, POSE.drift, rest);
+    jr.on = true;
+    jr.w = view.dock ? smooth(clamp01(pilot.k * 4)) : 1;
+    jr.pin = jr.hop = jr.pitch = 0;
+    jr.fly = fly;
+    jr.air = 0.22 + 0.2 * fly;
+    // (rolled about the way it flies: a roll about its length lying flat, a lean upright)
+    jr.tilt = tiltA + (view.dock ? 0.03 * Math.sin(time * 0.9) * rest : 0);
+    jr.spin = roll * Math.sin(tiltA) + (G ? G.spin : 0);
+    jr.bank = roll * Math.cos(tiltA) + (view.dock ? 0.05 * Math.sin(time * 0.7) * rest : 0);
+    jr.squash = S.bump > 0.05 ? 0.12 * S.bump * Math.sin(time * 38) : 0;
+    jr.jet = thrust;
+    head.face = 0; // (its facing is the pilot's)
+    if (S.bump > 0.9) setFace('surprised', 1);
+    // it looks where it goes: into the depth, and to the side it turns to
+    if (rest < 0.5) {
+      [glance.x, glance.y] = [at.x + roll * -view.w * 0.25, at.y - at.h * 1.1];
+      glance.until = performance.now() + 150;
+    }
+    if (baseName !== 'idle') { baseName = 'idle'; if (!oneShot) fadeTo('idle', 0.2); }
   }
 
-  // Heard (sound.js): where it is across the page (and whether behind a card), the rush
-  // of a fast level flight going by, and each foot coming down on the cards as it runs.
-  // A step is heard as it is seen, not as the clip has it: the run is held down on the
-  // card (see update), so the body hardly leaves it, and what shows of a stride is a foot
-  // lifted clear of the card and brought down again. So each foot is followed by how high
-  // it stands above the card on the screen (in body heights): once clear of it (up), it is
-  // down when it reaches the card (down), or stops coming down just above it (near, at
-  // less than still a second: the foot it glides on through the leap).
-  const STEP = { up: 0.05, near: 0.035, down: 0.012, still: 0.6 };
-  const heard = { x: NaN, y: 0, v: 0, fast: false, feet: [0, 1].map(() => ({ y: NaN, up: false })) };
-  function stepHeard(dt, left, strides) {
+  // Heard (sound.js): where it is across the page (and whether behind a card), and the rush
+  // of a fast level flight going by.
+  const heard = { x: NaN, y: 0, v: 0, fast: false };
+  function stepHeard(dt, left) {
     const snd = window.abissalAudio;
     const on = !!(snd && snd.on && snd.place);
     if (on) snd.place(((left + at.x) / Math.max(1, window.innerWidth)) * 2 - 1, tun.hidden || maskHides);
@@ -5520,380 +5231,65 @@ export async function start({ reduced = false } = {}) {
       heard.fast = true;
       sfx('fly-by');
     } else if (heard.fast && (!level || heard.v < 1.2)) heard.fast = false;
-    // a step: a foot that was up off the card, down on it again
-    for (let i = 0; i < 2; i++) {
-      const F = heard.feet[i];
-      if (!strides || !Number.isFinite(footLow[i])) {
-        F.y = NaN;
-        F.up = false;
-        continue;
-      }
-      // (the sole in the model, and where the body has been put over the card)
-      const y = (footLow[i] - footRest + pivot.position.y) / modelH;
-      const fall = Number.isNaN(F.y) ? Infinity : (F.y - y) / Math.max(dt, 1e-3);
-      F.y = y;
-      if (!F.up) {
-        if (y > STEP.up) F.up = true;
-      } else if (y < STEP.down || (y < STEP.near && fall < STEP.still)) {
-        F.up = false;
-        sfx('footstep');
-      }
-    }
-  }
-
-  // The cheer: the right arm goes up with the index pointing, holds, comes down to a
-  // thumbs-up and lets go. Another new card while it cheers sends the arm back up,
-  // so a fast scroll through the deck ends on a single thumbs-up.
-  const CHEER_END = 2.1;
-  const cheer = { t: -1, mix: 0, w: 0 };
-  const qPose = new THREE.Quaternion();
-  function startCheer() {
-    if (reduced || !cheerBones.length) return;
-    if (cheer.t < 0) { cheer.t = 0; cheer.mix = 0; sfx('cheer'); } // (heard once, however many cards go by)
-    else cheer.t = Math.min(cheer.t, 0.4);
-    setFace('surprised', 0.8);
-  }
-  function cheerWeight() {
-    return cheer.t < 0 ? 0 : cheer.w;
-  }
-  function applyCheer(dt) {
-    if (cheer.t < 0) return;
-    cheer.t += dt;
-    // Eased, never cut: jumping off (or a new card halfway down) moves the arm
-    // there, it doesn't snap.
-    const away = section !== 'projetos' || !!trans || scrub.mid;
-    const shape = smooth(clamp01(cheer.t / 0.28)) * (1 - smooth(clamp01((cheer.t - 1.75) / 0.3)));
-    const target = away || cheer.t >= CHEER_END ? 0 : shape;
-    cheer.w += (target - cheer.w) * damp(away ? 9 : 16, dt);
-    if (target === 0 && cheer.w < 0.01) { cheer.t = -1; cheer.w = 0; return; }
-    if (!away) cheer.mix += (smooth(clamp01((cheer.t - 0.85) / 0.27)) - cheer.mix) * damp(14, dt);
-    for (const c of cheerBones) {
-      qPose.copy(c.point).slerp(c.up, cheer.mix);
-      c.bone.quaternion.slerp(qPose, cheer.w);
-    }
   }
 
   // ---------------------------------------------------------------------------
-  // Opening a case: a rocket launch, shot like a film. The jetpack sputters into life on
-  // the card (the card bowing under the thrust) and it lifts off, up and toward us,
-  // turning its back to us; then it flies out to the side and on, away from us, round in
-  // front of the card and straight at the poster, on a path drawn afresh each time (which
-  // side, how wide, how high and how near, whether it crosses in front of the card
-  // first). The path is a curve in depth as well as across, and it faces the way it flies
-  // (its back more or less to us throughout), leaning and banking with the turns. It hits
-  // the poster with its whole weight: light bursts out, the card gives, and the case opens
-  // in that same beat (caseJump's promise resolves true: app.js slides the deck away the
-  // way it was shoved and grows the poster into the video), while it is thrown back off
-  // the poster. From there it stays with the case, in plain sight over the open scene
-  // (see stageOver): it flies over to the case's card, takes the X off it in its right
-  // hand and shoots straight up with it, on the jets and then on its own way: it slows,
-  // lets the X go at the top (it drops onto the card's top edge and stands there) and
-  // falls back down to sit on the edge beside it, at the corner
-  // where the X was, its right arm down behind the X and only its fingers showing over
-  // the rim, its legs swinging (stepPerch). The X is still the way to close the case:
-  // closed, it flies back down and lands on the deck. The case's video waits for all of
-  // that: sat, the guide brings up its left hand, a ring of light opens in its palm, and
-  // it fires three quick bolts out of it into the video's play button; the video starts
-  // on the last hit (perchBlast).
+  // Opening a case: it has flown into the case's world (flight.js) and the scene opens in
+  // that same beat (caseIn). From there on it stays with the case, in plain sight over the
+  // open scene (see stageOver): it flies over to the case's card, takes the X off it in its
+  // right hand and shoots straight up with it, on the jets and then on its own way: it
+  // slows, lets the X go at the top (it drops onto the card's top edge and stands there)
+  // and falls back down to sit on the edge beside it, at the corner where the X was, its
+  // right arm down behind the X and only its fingers showing over the rim, its legs
+  // swinging (stepPerch). The X is still the way to close the case. The case's video waits
+  // for all of that: sat, the guide brings up its left hand, a ring of light opens in its
+  // palm, and it fires three quick bolts out of it into the video's play button; the video
+  // starts on the last hit (perchBlast).
   // ---------------------------------------------------------------------------
-  // The show as a timeline, in seconds: the ignition, the flight round to the front of
-  // the card and into it, and hanging there a moment, thrown back.
-  const FLY = { t0: 0.42, cross: 1.55, out: 0.6 }; // lift-off; into the poster (seconds after lift-off); thrown back off it, after that
-  const STUNT = (() => {
-    const segs = [];
-    let t = 0;
-    const add = (kind, d) => { segs.push({ kind, t0: t, d }); t += d; };
-    add('ignite', FLY.t0); add('fly', FLY.cross + FLY.out);
-    return { segs, end: t, dip: 0.012 }; // the card's bow (card heights)
-  })();
-  // A flight through timed keys, [seconds, x, y, size] in screen terms, as three curves
-  // in the world: X and Y, its offset from the poster's middle at the card's distance,
-  // and q, the log of its distance (0 at the card; its size is e^-q). Each is a monotone
-  // cubic (Fritsch-Carlson): smooth, never overshooting a key (so it stays where the keys
-  // keep it, and only ever goes one way in depth between them), from rest at the first.
-  function flightPath(keys, mx, my) {
-    const T = keys.map((k) => k[0]), n = T.length;
-    const ch = [keys.map((k) => (k[1] - mx) / k[3]), keys.map((k) => (k[2] - my) / k[3]), keys.map((k) => -Math.log(k[3]))];
-    const tan = ch.map((V) => {
-      const d = [];
-      for (let i = 0; i < n - 1; i++) d.push((V[i + 1] - V[i]) / (T[i + 1] - T[i]));
-      const M = new Array(n).fill(0);
-      for (let i = 1; i < n - 1; i++) {
-        if (d[i - 1] * d[i] <= 0) continue; // (a turning point: flat there)
-        const cr = (V[i + 1] - V[i - 1]) / (T[i + 1] - T[i - 1]);
-        M[i] = Math.sign(cr) * Math.min(Math.abs(cr), 3 * Math.abs(d[i - 1]), 3 * Math.abs(d[i]));
-      }
-      M[n - 1] = d[n - 2];
-      return M;
-    });
-    return { T, ch, tan, end: T[n - 1] };
-  }
-  function pathAt(P, t, out) {
-    const T = P.T;
-    t = clamp(t, 0, P.end);
-    let i = 0;
-    while (i < T.length - 2 && t > T[i + 1]) i++;
-    const d = T[i + 1] - T[i], w = (t - T[i]) / d, w2 = w * w, w3 = w2 * w;
-    const a = 2 * w3 - 3 * w2 + 1, b = (w3 - 2 * w2 + w) * d, c = 3 * w2 - 2 * w3, e = (w3 - w2) * d;
-    for (let k = 0; k < 3; k++) out[k] = a * P.ch[k][i] + b * P.tan[k][i] + c * P.ch[k][i + 1] + e * P.tan[k][i + 1];
-    return out;
-  }
-  // its velocity in the world, in pixels a second: across, down, and away from us (D: how
-  // far the camera is from the card)
-  const fP = [0, 0, 0], fA = [0, 0, 0], fB = [0, 0, 0], fV = [0, 0, 0];
-  function flightVel(P, t, D, out) {
-    const e = 0.008;
-    pathAt(P, t - e, fA);
-    pathAt(P, t + e, fB);
-    out[0] = (fB[0] - fA[0]) / (2 * e);
-    out[1] = (fB[1] - fA[1]) / (2 * e);
-    out[2] = (D * Math.exp((fA[2] + fB[2]) / 2) * (fB[2] - fA[2])) / (2 * e);
-    return out;
-  }
-  // The card's give, on its own translate (it composes with the deck's transform): a
-  // stiff, bouncy spring under the hops, or driven straight as it falls away.
-  const sink = { card: null, px: 0, v: 0, target: 0, drive: false };
-  let seatLift = 0; // how high off the card it is, in body heights (the shadow shrinks)
+  // The card's give, on its own translate (it composes with the card's own transform): a
+  // stiff, bouncy spring, dented by what lands on it.
+  const sink = { card: null, px: 0, v: 0, target: 0 };
   function holdCard(card) {
     if (sink.card && sink.card !== card) sink.card.style.translate = '';
     if (sink.card !== card) { sink.card = card; sink.px = sink.v = 0; }
   }
   function stepSink(dt) {
     if (!sink.card) return;
-    if (!sink.drive) {
-      const h = Math.min(dt, 1 / 60);
-      for (let n = dt; n > 1e-6; n -= h) {
-        const st = Math.min(h, n);
-        sink.v += ((sink.target - sink.px) * 900 - sink.v * 21) * st;
-        sink.px += sink.v * st;
-      }
+    const h = Math.min(dt, 1 / 60);
+    for (let n = dt; n > 1e-6; n -= h) {
+      const st = Math.min(h, n);
+      sink.v += ((sink.target - sink.px) * 900 - sink.v * 21) * st;
+      sink.px += sink.v * st;
     }
-    const rest = !sink.drive && sink.target === 0 && Math.abs(sink.px) < 0.1 && Math.abs(sink.v) < 2;
+    const rest = sink.target === 0 && Math.abs(sink.px) < 0.1 && Math.abs(sink.v) < 2;
     sink.card.style.translate = rest ? '' : `0 ${sink.px.toFixed(2)}px`;
     if (rest) { sink.card = null; sink.px = sink.v = 0; }
   }
-  function caseJump(node) {
-    // On the last case's hold the scroll has it somewhere along the card, on its run to
-    // the card's end: a journey as the scroll sees it, but it is on this card, on its
-    // feet, and the show sets off from where it stands.
-    const onLedge = scrub.mid && !trans && ledge.drove && jr.on && !!jr.floor && jr.floor.node === node;
-    // (no show where the stage could not stay up over the open case: it opens straight away)
-    if (reduced || view.dock || !rigOK || !canPerch || trans || (scrub.mid && !onLedge) || jumping || section !== 'projetos' || shared.uDissolve.value > 0.01) return null;
-    const F = anchorFor('projetos', true);
-    if (!F.floor || F.floor.node !== node) return null;
-    const card = node.querySelector('.project-card') || node;
-    holdCard(card);
-    sink.drive = false;
-    sink.target = 0;
-    // a hello or a click reaction gives way to the show
-    if (oneShot) { oneShot = false; fadeTo(baseName, 0.2); }
-    snapRig();
-    // (stopped mid-run, its legs come to a stand under the show's own poses)
-    if (onLedge && baseName === 'run') { baseName = 'idle'; fadeTo('idle', 0.2); }
-    // (x0: the pad, where it stands on the card: the deck's middle, or where its run had it)
-    trans = { kind: 'case', t: 0, node, card, media: card.querySelector('.project-media') || card, sy: window.scrollY, x0: onLedge ? at.x : null, hit: false, giveFrom: 0, opened: false, done: null, rnd: Array.from({ length: 8 }, Math.random) };
-    markInput(); // full frame rate for the show
-    return new Promise((res) => { trans.done = res; });
-  }
-  // (a second click: open now, wherever the show has got to)
-  function caseNow() {
-    if (!trans || trans.kind !== 'case' || trans.opened) return;
-    stageOver(true); // (it goes over to the case from wherever it is: see stepStunt)
-    trans.opened = true;
-    const f = trans.done;
-    trans.done = null;
-    if (f) f(true);
-  }
-  function endStunt(open) {
+  // The show is over: the case closed, or it gives way to a journey or to the dock.
+  function endCase() {
     if (!trans || trans.kind !== 'case') return;
-    const S = trans;
     at.yaw = -0.12 + wrapPi(at.yaw + 0.12); // (it flies off facing ±π: unwound, or the springs after it settle a whole turn off)
-    snapRig(); // (cut short in mid-air, it comes down to the card instead of jumping there)
+    snapRig(); // (cut short in mid-air, it is not left to jump from there)
     trans = null;
-    if (S.perch) perchEnd();
-    else if (S.opened) playRelease(); // (off between the hit and setting out for the case: the same)
-    sink.drive = false;
+    perchEnd();
     sink.target = 0;
-    seatLift = 0;
-    if (S.done) { const f = S.done; S.done = null; f(!!open); }
-  }
-  // A show in progress gives way to a journey (or to the dock): the case still opens if
-  // asked to and still in front.
-  function endShow(open) {
-    if (!trans) return;
-    if (trans.kind === 'case') endStunt(open && section === 'projetos' && trans.node.classList.contains('is-active'));
-
   }
   // (a case is open until its scene is gone, not only closing)
   function sceneOpen() {
     return doc.classList.contains('is-detail') || !!document.querySelector('dialog.scene[open]');
   }
-  function stepStunt(dt) {
-    const S = trans;
-    const F = anchorFor('projetos', true);
-    const open = sceneOpen();
-    // The case is opening: thrown back off the poster (or from wherever it is, opened by
-    // a second click on the way), it goes over to the case's card and sits on it.
-    if (S.opened && !S.perch && (!S.burst || S.t >= FLY.t0 + FLY.cross + PERCH.recoil)) beginPerch(S);
-    if (S.perch) { stepPerch(S, dt, open); return; }
-    // Anything else first (a scroll, the deck moving on, another section) ends it early:
-    // the case still opens straight away if it is still the one in front.
-    if (!S.opened && (section !== 'projetos' || !F.floor || F.floor.node !== S.node || Math.abs(window.scrollY - S.sy) > 24)) {
-      endStunt(section === 'projetos' && S.node.classList.contains('is-active'));
-      return;
-    }
-    const t = Math.min(S.t, STUNT.end);
-    let seg = STUNT.segs[STUNT.segs.length - 1];
-    for (const s of STUNT.segs) if (t < s.t0 + s.d) { seg = s; break; }
-    const u = clamp01((t - seg.t0) / seg.d);
-    const cardH = S.card.offsetHeight;
-    const P = jr.pose || (jr.pose = newPose());
-    // (the poster as it was at the start: the card bows under the thrust, and opening,
-    // the page moves under the case)
-    const m = S.m0 || (S.m0 = S.media.getBoundingClientRect());
-    const [mx, my] = clientToCanvas(m.left + m.width / 2, m.top + m.height / 2);
-    const h = S.h0 || (S.h0 = F.h);
-    const x0 = S.x0 != null ? S.x0 : F.x;
-    // The flight, drawn from this show's dice the first time round and kept on the
-    // screen: off the pad, up and toward us, turning its back on the way; out to one side
-    // and on, further from us all the time; round in front of the card (or across it
-    // first); and on into the poster, through it at FLY.cross and away into the picture.
-    // Keys are [seconds from lift-off, x, y, size] (its middle; the size is one over its
-    // distance), joined in depth as well as across (flightPath).
-    if (!S.path) {
-      const R = S.rnd;
-      const room = (d) => (d < 0 ? mx : view.w - mx) / h;
-      const dir = room(1) > 1.6 && room(-1) > 1.6 ? (R[0] < 0.5 ? -1 : 1) : room(1) > room(-1) ? 1 : -1;
-      // (kept below the top bar, all but the lift-off: that rises from the card even
-      // where there is little room above it, over the bar if need be, its head on screen)
-      const fit = (x, y, sz, over = false) => [clamp(x, sz * h * 0.45 + 12, view.w - sz * h * 0.45 - 12), clamp(y, over ? sz * h * (1 - BODY_C) + 6 : barBottom + sz * h * 0.6, view.h - sz * h * 0.55)];
-      const s1 = 1.3 + R[3] * 0.15, s2 = s1 - 0.06 - R[6] * 0.06;
-      const c0 = F.y - h * BODY_C;
-      const A = fit(x0 + dir * h * 0.2, c0 - h * 0.45, s1, true);
-      const B = fit(mx + dir * h * Math.min(1.4 + R[1] * 1.0, room(dir) - 0.7), c0 + h * (R[2] * 0.6 - 0.1), s2);
-      const across = R[4] < 0.4; // (round in front of the card to its other side first)
-      const C = fit(mx + dir * h * (across ? -(0.6 + R[5] * 0.6) : 0.45 + R[5] * 0.5), my + h * (0.15 + R[7] * 0.5), 1.18);
-      const X = FLY.cross;
-      S.dir = dir;
-      S.push = Math.sign(mx - C[0]) || -dir; // (the way it comes into the poster: the deck is shoved on that way)
-      S.path = flightPath([
-        [0, x0, c0, 1],
-        [0.38, A[0], A[1], s1],
-        [0.8, B[0], B[1], s2],
-        [1.18, C[0], C[1], 1.18],
-        [X - 0.13, mx + (C[0] - mx) * 0.3, my + h * 0.08, 1.07],
-        [X, mx, my, 1],
-        [X + 0.14, mx + dir * h * 0.3, my - h * 0.3, 1.14], // (thrown back off the poster, toward us)
-        [X + FLY.out, mx + dir * h * 0.42, my - h * 0.5, 1.1], // (and hanging there on its jets, should the case be slow to open)
-      ], mx, my);
-    }
-    let cx = x0, cy = F.y - h * BODY_C, size = h, yaw = -0.12, tiltA = 0, spin = 0, bank = 0, thrust = 0, hit = false;
-    sink.drive = false;
-    sink.target = 0;
-    jr.squash = 0;
-    if (seg.kind === 'ignite') { // crouched, the jets coughing into life, the card bowing under the thrust
-      const sq = smooth(clamp01(u / 0.5));
-      mixPose(P, POSE.stand, POSE.squat, sq);
-      jr.squash = 0.08 * sq;
-      thrust = (0.25 + 0.6 * u) * (u < 0.7 ? 0.55 + 0.45 * Math.abs(Math.sin(time * 31) * Math.sin(time * 17)) : 1);
-      sink.target = STUNT.dip * 2.4 * cardH * sq;
-      cx = x0 + h * 0.012 * Math.sin(time * 70) * u; // shaking on the pad
-      cy += sink.px;
-      if (Math.random() < u * 0.9) { // smoke rolling off the card
-        root.updateMatrixWorld(true);
-        const c = new THREE.Vector3(0, 0, 0).applyMatrix4(root.matrixWorld);
-        const H = h * view.wpp, a = Math.random() * TAU, sp = H * (0.3 + Math.random() * 0.5);
-        spawn(c.x, c.y + H * 0.03, c.z, Math.cos(a) * sp, H * (0.04 + Math.random() * 0.1), Math.sin(a) * sp * 0.4, 0.6 + Math.random() * 0.6, 0.45);
-      }
-    } else { // in flight
-      if (!S.hit) { S.hit = true; touchdown('feet'); sfx('jet-burst'); } // (the blast kicks up the dust)
-      const f = t - FLY.t0;
-      const p = pathAt(S.path, f, fP);
-      const s = Math.exp(-p[2]);
-      cx = mx + p[0] * s;
-      cy = my + p[1] * s;
-      size = h * s;
-      // It faces the way it flies, but always with its back more or less to us; it leans
-      // into the flight (more in a dive, less climbing) and banks into its turns. Lifting
-      // off it turns from us to that, upright.
-      // (both through a stiff spring, so that a sharp turn on the curve is a swing)
-      const D = view.h / (2 * Math.tan(THREE.MathUtils.degToRad(FOV / 2))); // (how far the camera is, in pixels at the card)
-      const v = flightVel(S.path, f, D, fV);
-      const lift = smooth(clamp01(f / 0.4));
-      const off = Math.atan2(-v[0], Math.max(v[2], Math.abs(v[0])) + 1e-3); // (from straight away from us: 45° at most)
-      const aim = -0.12 + (S.dir * Math.PI + off + 0.12) * lift;
-      const elev = Math.atan2(-v[1], Math.hypot(v[0], v[2]));
-      const brace = 0.3 * smooth(clamp01((f - FLY.cross + 0.25) / 0.25)) * (1 - smooth(clamp01((f - FLY.cross) / 0.2))); // (head down into the hit)
-      const pitch = 0.1 + (clamp(0.8 - elev * 0.55, 0.3, 1.2) + brace - 0.1) * lift;
-      const A = S.aim || (S.aim = { yaw: -0.12 + wrapPi(at.yaw + 0.12), yv: 0, tilt: 0.1, tv: 0 }); // (whatever turns it has made before)
-      for (let n = dt; n > 1e-6; n -= 1 / 120) {
-        const st = Math.min(n, 1 / 120);
-        A.yv += (144 * (aim - A.yaw) - 24 * A.yv) * st;
-        A.yaw += A.yv * st;
-        A.tv += (100 * (pitch - A.tilt) - 20 * A.tv) * st;
-        A.tilt += A.tv * st;
-      }
-      yaw = A.yaw;
-      tiltA = A.tilt;
-      const roll = clamp(-A.yv * 0.2, -0.45, 0.45); // (into the turn: a roll about its length when it flies flat, a lean when upright)
-      spin = roll * Math.sin(tiltA);
-      bank = roll * Math.cos(tiltA);
-      const gone = smooth(clamp01((f - FLY.cross) / 0.25));
-      mixPose(P, POSE.hover, POSE.fly, smooth(clamp01((f - 0.12) / 0.4)) * (1 - 0.5 * gone)); // (arms out, braced, as it hits)
-      thrust = 1 + 0.4 * smooth(clamp01((f - FLY.cross + 0.15) / 0.3)) * (1 - smooth(clamp01((f - FLY.cross - 0.1) / 0.2))); // (full burn into the hit)
-      jr.squash = -0.08 * Math.sin(Math.PI * clamp01(f / 0.18)) + 0.1 * Math.sin(Math.PI * clamp01((f - FLY.cross) / 0.16)); // (flattened by the hit)
-      if (f >= FLY.cross) sink.target = STUNT.dip * 6 * cardH * (1 - smooth(clamp01((f - FLY.cross) / 0.3))); // (the poster takes the blow)
-      hit = f >= FLY.cross;
-    }
-    holdCard(S.card); // (the spring lets go of a card at rest: in the air, say)
-    stepSink(dt);
-    // The hit: light bursts out of the poster, the deck is shoved the way it came, and
-    // the case opens, all in the same beat; the stage stays up, over the scene.
-    if (hit && !S.burst) {
-      S.burst = true;
-      sfx('stunt-impact');
-      const o = toWorld(mx, my, 0, new THREE.Vector3());
-      const H = h * view.wpp, R = Math.min(m.width, m.height) * 0.5 * view.wpp;
-      for (let n = 0; n < 70; n++) {
-        const a = (n / 70) * TAU + Math.random() * 0.2, sp = H * (0.9 + Math.random() * 0.9);
-        spawn(o.x + Math.cos(a) * R * 0.35, o.y + Math.sin(a) * R * 0.35, o.z, Math.cos(a) * sp, Math.sin(a) * sp, (Math.random() - 0.3) * H * 0.4, 0.45 + Math.random() * 0.4, 0.7);
-      }
-      setFace('surprised', 0.8);
-      if (!S.opened) {
-        doc.style.setProperty('--guide-push', `${S.push * 14}vw`);
-        stageOver(true);
-        S.opened = true;
-        const f = S.done;
-        S.done = null;
-        if (f) f(true);
-      }
-    }
-    // (how fast it goes across the screen: the flight over to the case sets off at that)
-    const ox = at.x, oy = at.y, moved = S.t > dt && dt > 1e-4;
-    at.x = cx;
-    at.y = cy + size * BODY_C; // (its feet: what the root is placed by)
-    at.h = size;
-    at.yaw = seg.kind === 'ignite' ? at.yaw + wrapPi(-0.12 - at.yaw) * damp(5, dt) : yaw;
-    snapAt();
-    S.vx = moved ? clamp((at.x - ox) / dt, -900, 900) : 0;
-    S.vy = moved ? clamp((at.y - oy) / dt, -900, 900) : 0;
-    vel.x = vel.y = 0;
-    jr.on = true;
-    jr.w = smooth(clamp01(S.t / 0.12)); // (the pose eases in over the clips)
-    jr.pin = seg.kind === 'ignite' ? 1 : 0;
-    jr.air = seg.kind === 'fly' ? 0.5 : 0;
-    jr.tilt = tiltA;
-    jr.spin = spin;
-    jr.bank = bank;
-    jr.fly = 0;
-    jr.pitch = 0;
-    jr.hop = 0;
-    jr.jet = thrust;
-    jr.floor = seg.kind === 'ignite' ? F.floor : null;
-    seatLift = 0;
-    // it eyes the poster on the pad, and where it flies after that
-    [glance.x, glance.y] = seg.kind === 'ignite' ? [mx, my] : [cx + Math.sin(yaw) * h * 3, cy];
-    glance.until = performance.now() + 150;
+  // It has flown into a world (flight.js) and the case is opening on the way in: from there
+  // on it is with the case, over the open scene. False where the stage could not stay up
+  // over it: the case opens without it.
+  function caseIn(node) {
+    if (reduced || view.dock || !rigOK || !canPerch || trans || scrub.mid || section !== 'projetos') return false;
+    if (oneShot) { oneShot = false; fadeTo(baseName, 0.2); }
+    snapRig();
+    trans = { kind: 'case', t: 0, node };
+    stageOver(true);
+    beginPerch(trans);
+    markInput();
+    return true;
   }
 
   // ---------------------------------------------------------------------------
@@ -5992,15 +5388,13 @@ export async function start({ reduced = false } = {}) {
     return clamp((top - 14) / PERCH.top, PERCH.h[0], PERCH.h[1]);
   }
   function beginPerch(S) {
-    if (!S.hit) { S.hit = true; touchdown('feet'); sfx('jet-burst'); } // (opened while it was still on the pad: off it goes)
-    snapRig(); // (out of the show's flight, not cut from it)
     // (X: the case's X once it has it: where it is, how fast it goes, how far it leans
     // and turns; s, sv: carried, how far round below level it hangs from the hand, and
     // how fast it swings; free: let go of; down: it has hit the edge)
     // (vin: the pace it takes the X at; ta: how long the X's weight holds it; lit: the
     // burn has gone off; aim: where its arm carries the X, below level; hang: where the X
     // would hang; let: how long since it let go; bk, bkv: its tip toward the load)
-    S.perch = { st: 'wait', t: 0, u: 0, A: null, hp: at.h, dur: 1, v0: 0, up: 1, bx: 0, rk: null, fired: false, vx: S.vx || 0, vy: S.vy || 0, px: at.x, pv: 0, ax: 0, reach: 0, got: false, take: 0, set: 0, sq: 0, sqv: 0, sat: 0, vin: 0, ta: PERCH.heft, lit: false, aim: PERCH.sag, hang: 0, let: 0, bk: 0, bkv: 0, X: { x: 0, y: 0, vx: 0, vy: 0, a: 0, va: 0, s: 0, sv: 0, free: false, down: false } };
+    S.perch = { st: 'wait', t: 0, u: 0, A: null, hp: at.h, dur: 1, v0: 0, up: 1, bx: 0, rk: null, fired: false, vx: 0, vy: 0, px: at.x, pv: 0, ax: 0, reach: 0, got: false, take: 0, set: 0, sq: 0, sqv: 0, sat: 0, vin: 0, ta: PERCH.heft, lit: false, aim: PERCH.sag, hang: 0, let: 0, bk: 0, bkv: 0, X: { x: 0, y: 0, vx: 0, vy: 0, a: 0, va: 0, s: 0, sv: 0, free: false, down: false } };
     for (const L of perch.legs) L.a = L.v = 0;
   }
   // (the scene as it was: the X back where it belongs, no room made over the card)
@@ -6017,7 +5411,7 @@ export async function start({ reduced = false } = {}) {
   // journey like any other.
   function leavePerch() {
     const back = section === 'projetos' && !view.dock && !reduced;
-    endStunt(false);
+    endCase();
     if (back) hopTo('projetos', 'projetos', 'hover');
   }
   // A click on it, sat on the case (the stage takes none: the page asks, so that one on
@@ -6181,7 +5575,6 @@ export async function start({ reduced = false } = {}) {
           setFace('surprised', 0.5);
           Q.sqv = 2.4;
           holdCard(infoEl);
-          sink.drive = false;
           sink.target = 0;
           sink.v += 230;
           perch.legs.forEach((L, i) => { L.v += 2 - 1.3 * i; }); // (one more than the other: out of step from the start)
@@ -6233,8 +5626,6 @@ export async function start({ reduced = false } = {}) {
     jr.squash = Q.sq;
     jr.hop = 0;
     jr.jet = thrust;
-    jr.floor = null;
-    seatLift = 0;
     // it has eyes for the X until it is down on the edge; sat, for the visitor (or their pointer)
     if (G && (!Q.got || !Q.X.down)) {
       [glance.x, glance.y] = Q.got && Q.take > 0.05 ? [Q.X.x, Q.X.y] : [G.x, G.y];
@@ -6911,10 +6302,11 @@ export async function start({ reduced = false } = {}) {
     // burst gives the stage
     const R0 = SALVO.r * view.h * view.wpp * (SALVO.near / CAM_Z);
     if (fx) fx.step(dt, SALVO.boom);
-    if (Z.shake > 0 || canvas.style.translate) {
+    if (Z.shake > 0 || (canvas.style.translate && !ride.px)) {
       Z.shake = Math.max(0, Z.shake - dt);
       const k = Z.shake / 0.3, amp = 10 * k * k;
       canvas.style.translate = Z.shake > 0 ? `${(Math.sin(time * 91) * amp).toFixed(1)}px ${(Math.cos(time * 77) * amp).toFixed(1)}px` : '';
+      ride.was = '';
     }
     if (!Z.st) return;
     Z.t += dt;
@@ -7159,24 +6551,6 @@ export async function start({ reduced = false } = {}) {
     if (closeEl.style.rotate !== ro) closeEl.style.rotate = ro;
   }
 
-  function updateSeatMark() {
-    // standing on a video card, or landed on one at the end of a journey
-    const floor = jr.on ? jr.floor : goal && goal.floor;
-    const on = !!floor && (jr.on || (section === 'projetos' && !trans && !scrub.mid)) && shared.uDissolve.value < 0.2;
-    const host = floor ? floor.node.querySelector('.project-card') || floor.node : null;
-    if (host && host !== seatHost) {
-      seatHost = host;
-      seatHost.appendChild(seatMark);
-    }
-    if (on) {
-      // the card's edge lights up under its feet, a little tighter while it runs
-      seatMark.style.setProperty('--u', `${(floor.u * 100).toFixed(2)}%`);
-      seatMark.style.setProperty('--w', `${(at.h * (1.1 - 0.2 * runner.run)).toFixed(0)}px`);
-      seatMark.style.setProperty('--lift', (jr.on ? Math.min(1, seatLift) : 0).toFixed(3));
-    }
-    seatMark.classList.toggle('is-on', on);
-  }
-
   // ---------------------------------------------------------------------------
   // Section awareness
   // ---------------------------------------------------------------------------
@@ -7194,7 +6568,6 @@ export async function start({ reduced = false } = {}) {
       }
       focusTarget = item;
     } else if (section === 'projetos') {
-      // standing on the cards: it looks out at the visitor (cheers are the runner's)
       focusTarget = null;
     } else if (section === 'ai-governada') {
       // with each beat, what it shows there: it looks at the phase, the layer or the
@@ -7223,7 +6596,7 @@ export async function start({ reduced = false } = {}) {
         entries.forEach((entry) => {
           if (!entry.isIntersecting) return;
           const id = entry.target.id;
-          if (SECTIONS[id] && id !== section && !scrubbing() && !jumping) {
+          if (SECTIONS[id] && id !== section && !scrubbing() && !jumping && !roaming()) {
             focusKey = null;
             travelTo(id);
           }
@@ -7263,10 +6636,10 @@ export async function start({ reduced = false } = {}) {
     const a = e.target.closest && e.target.closest('a[href^="#"]');
     const id = a ? a.getAttribute('href').slice(1) : '';
     // (any menu link stops a case show, without opening it: even the one to this section)
-    if (a && trans && trans.kind === 'case') endStunt(false);
+    if (a) endCase();
     // (a link to the section it is in scrolls within reach: the scrub handles that)
-    if (view.dock && id === 'ai-governada' && id !== section && !reduced && !doc.classList.contains('no-webgl')) startDockWarp();
-    if (!SECTIONS[id] || reduced || view.dock || id === section) return;
+    if (view.dock && !view.full && !roaming() && !(window.abissalFlight && window.abissalFlight.tall) && id === 'ai-governada' && id !== section && !reduced && !doc.classList.contains('no-webgl')) startDockWarp();
+    if (!SECTIONS[id] || reduced || view.dock || id === section || roaming()) return;
     jumping = true;
     scrub.leap = false;
     scrub.scrolledAt = performance.now();
@@ -7436,9 +6809,6 @@ export async function start({ reduced = false } = {}) {
     head.lo = 0;
     head.hi = 1;
     head.face = NaN;
-    if (!ledge.drove) ledge.lastP = -1;
-    ledge.was = ledge.drove;
-    ledge.drove = false;
     if (snap.t < 1) { snap.t = Math.min(1, snap.t + dt / 0.28); snap.k = smooth(snap.t); }
 
     // scroll velocity -> lean (the guide is dragged by the current)
@@ -7453,7 +6823,8 @@ export async function start({ reduced = false } = {}) {
 
     pollSection(now);
     stepScrub(dt, now);
-    stepRunner(dt);
+    stepRide(dt);
+    stepPilot(dt);
     stepDeliver(dt); // (bringing the contact card in, it has the frame: no resting spring)
 
     if (!trans && !jr.on && tunnelOn()) stepTunnel(dt, now);
@@ -7463,9 +6834,8 @@ export async function start({ reduced = false } = {}) {
         snapTo(goal);
       } else {
         // A soft spring with a little overshoot: it drifts to its spot and settles,
-        // instead of sliding on rails. On the cards it keeps its feet on the edge.
-        const stiff = goal.floor ? 170 : 11;
-        const dampC = 2 * Math.sqrt(stiff) * (goal.floor ? 1 : 0.72);
+        // instead of sliding on rails.
+        const stiff = 11, dampC = 2 * Math.sqrt(stiff) * 0.72;
         const h = Math.min(dt, 1 / 30);
         // At the contact card it goes no further than the spot where it holds the card.
         // A fast scroll carries the card up while the spring trails it, and on a tall
@@ -7485,11 +6855,6 @@ export async function start({ reduced = false } = {}) {
             if (dy * (goal.y - at.y) <= 0 || at.y > goal.y) { at.y = goal.y; vel.y = 0; }
           }
         }
-        if (goal.floor) {
-          at.y = goal.y;
-          vel.y = 0;
-          snapAt(); // (a show cut short in mid-air comes down to it, not in one frame)
-        }
         const k = damp(2.6, dt);
         at.h += (goal.h - at.h) * k;
         at.yaw += wrapPi(goal.yaw - at.yaw) * (section === 'ai-governada' ? damp(5.5, dt) : k); // (it turns to go before it goes far)
@@ -7507,7 +6872,8 @@ export async function start({ reduced = false } = {}) {
     tun.active = tun.drove;
     // A journey just handed back (lean, drift and the float return, the pin lets go):
     // blend from its last frame instead of jumping.
-    if (wasOn && !jr.on && !reduced && !view.dock) snapRig();
+    if (wasOn && !jr.on && !reduced && (!view.dock || pilot.left)) snapRig();
+    pilot.left = false;
     placeRoot();
     stepHeading(dt);
     stepHover(dt); // (at rest where it hovers: after the journeys have had the frame)
@@ -7515,10 +6881,11 @@ export async function start({ reduced = false } = {}) {
 
     stepSky(dt);
     // in orbit the light behind it is the sun coming up, warmer as the scroll goes on
-    const sunT = section === 'ai-governada' && !(jr.on && warpS.q >= 0 && warpS.q < WARP.out) ? 0.45 + 0.4 * clamp01(orbitNow().b / 4) : 0;
+    const sunT = section === 'ai-governada' && !(jr.on && warpS.q >= 0 && warpS.q < WARP.out) ? 0.45 + 0.4 * clamp01(orbitNow().b / 4) : pilot.lit > 0.5 ? 0.85 : 0;
     sun.k += (sunT - sun.k) * (reduced ? 1 : damp(1.8, dt));
     rimLight.color.lerpColors(sun.teal, sun.gold, sun.k);
-    rimLight.position.x = -4 + 8 * sun.k;
+    rimLight.position.set(-4 + 8 * sun.k, 3, -6);
+    if (pilot.lit > 0.001) rimLight.position.lerp(pilot.rim, pilot.lit); // (in the flight, the light is that sky's sun)
     rimLight.intensity = 3.4 + 1.8 * sun.k;
 
     // float, lean, turn toward what it looks at
@@ -7551,15 +6918,11 @@ export async function start({ reduced = false } = {}) {
       pivot.position.y += (hov.p[1] - BODY_C) * modelH;
       pivot.position.z += hov.p[2] * modelH;
     }
-    // a little hop of excitement as it points up (standing; running it is in the air anyway)
-    if (!floating && cheer.t >= 0 && cheer.t < 0.34) pivot.position.y += modelH * 0.07 * Math.sin((Math.PI * cheer.t) / 0.34) * (1 - runner.run) * Math.min(1, cheer.w * 2);
-    const onFloor = goal && goal.floor;
     pivot.rotation.z = fw * (0.045 * Math.sin(time * 0.61) + 0.025 * Math.sin(time * 1.13 + 0.4))
-      + calm * (floating ? driftX : onFloor ? 0 : driftX * 0.5)
+      + calm * (floating ? driftX : driftX * 0.5)
       + air * (0.07 * Math.sin(time * 2.3) + 0.03 * Math.sin(time * 5.1 + 0.6))
       + tug.x * 0.25 * grip.w; // leans back with the jolt on the card
-    // (on the cards the scroll moves the deck, not the guide: no lean into the current)
-    pivot.rotation.x = calm * (onFloor ? 0 : lean * 0.3 + driftY) + fw * 0.03 * Math.sin(time * 0.53 + 1.7)
+    pivot.rotation.x = calm * (lean * 0.3 + driftY) + fw * 0.03 * Math.sin(time * 0.53 + 1.7)
       + air * (0.05 + 0.04 * Math.sin(time * 1.6)) + (jr.on ? jr.pitch : 0);
     pivot.rotation.y = at.yaw * (1 - 2 * head.m) + look.yaw * 0.35 + fw * 0.06 * Math.sin(time * 0.31);
     if (dbg.yaw != null) pivot.rotation.y = dbg.yaw;
@@ -7579,21 +6942,18 @@ export async function start({ reduced = false } = {}) {
     // The Running clip bounds high: keep most of each stride down on the card.
     const wRun = actions.run && actions.run.isRunning() ? actions.run.getEffectiveWeight() : 0;
     const stride = !jr.on && wRun > 0.01 && soles.length > 0;
-    const ledgeRun = ledge.drove && wRun > 0.01 && soles.length > 0; // (the run to the end of the last card)
     if (stride) {
       pivot.position.y -= (soleY() - footRest) * 0.75 * wRun;
       pivot.updateMatrixWorld(true);
-    } else if (ledgeRun) soleY(); // (only to know where its feet are: see stepHeard)
+    }
     aimHead(dt, now, Math.max(level, 0.85 * cruise.k));
     gripCard(dt);
     perchHold(dt);
-    applyCheer(dt); // (before the salvo: the hand that fires is posed over a cheer, not under it)
     stepSalvo(dt);
     stepChest(dt);
     maskTunnel();
     stepPhones(dt);
     stepShade();
-    updateSeatMark();
 
     // face
     face.surprised = Math.max(0, face.surprised - dt * 1.2);
@@ -7629,14 +6989,14 @@ export async function start({ reduced = false } = {}) {
 
     // the clickable area follows the body (lying along it, flying level; none while it
     // is behind a card)
-    const visible = shared.uDissolve.value < 0.6 && !tun.hidden && !maskHides;
+    const visible = shared.uDissolve.value < 0.6 && !tun.hidden && !maskHides && !pilot.busy && ride.out * ride.k < 0.5; // (nor flying: the hand on the mouse is steering it)
     const w = at.h * (0.5 + 0.45 * level), hh = at.h * (0.95 - 0.55 * level);
     const off = view.dock ? canvas.getBoundingClientRect() : { left: 0, top: 0 };
     hit.style.transform = `translate(${(off.left + at.x - w / 2).toFixed(1)}px, ${(off.top + at.y - at.h * BODY_C - hh / 2).toFixed(1)}px)`;
     hit.style.width = `${w.toFixed(0)}px`;
     hit.style.height = `${hh.toFixed(0)}px`;
     hit.style.visibility = visible ? 'visible' : 'hidden';
-    stepHeard(dt, off.left, ((stride && runner.on) || ledgeRun) && wRun > 0.6);
+    stepHeard(dt, off.left);
   }
 
   // ---------------------------------------------------------------------------
@@ -7667,7 +7027,7 @@ export async function start({ reduced = false } = {}) {
   wake();
 
   // Debug/QA handle (harmless in production)
-  window.__avatar = { dbg, renderer, quality, get cruise() { return cruise; }, react, travelTo, get phones() { return { want: phones.want, k: phones.k, vis: phones.vis, shown: !!(phones.group && phones.group.visible), glow: phones.glow ? phones.glow.emissiveIntensity : 0, fx: phones.fx ? phones.fx.mode : null }; }, get section() { return section; }, get warp() { return { q: +warpS.q.toFixed(3), back: warpS.back }; }, get trans() { return trans; }, get grip() { return { w: grip.w, tug: tug.x }; }, get deliv() { return { st: deliv.st, x: Math.round(deliv.x), t: +deliv.t.toFixed(3) }; }, get scrub() { return { on: scrub.on, u: +scrub.u.toFixed(3), mid: scrub.mid, jumping, d: +shared.uDissolve.value.toFixed(2) }; }, get jr() { return { on: jr.on, p: +jr.lastP.toFixed(3), w: +jr.w.toFixed(2), pin: +jr.pin.toFixed(2), air: +jr.air.toFixed(2), hop: trans && trans.kind === 'hop' ? +(trans.t / trans.dur).toFixed(3) : null, at: [Math.round(at.x), Math.round(at.y), Math.round(at.h), +at.yaw.toFixed(2)] }; }, get head() { return { m: +head.m.toFixed(3), to: head.to, vx: Math.round(head.vx), yaw: +pivot.rotation.y.toFixed(2), tilt: +tilt.rotation.x.toFixed(2) }; }, get tun() { return { on: tun.active, g: +tun.g.toFixed(3), f: +storyF().toFixed(3), mask: !!tun.mask, carry: !!tun.carry, clip: shared.uClipAll.value, hidden: tun.hidden, tilt: +jr.tilt.toFixed(2), fly: +jr.fly.toFixed(2) }; }, get runner() { return { on: runner.on, v: +runner.v.toFixed(2), dir: runner.dir, idx: runner.idx, yaw: +runner.yaw.toFixed(2), cheer: +cheer.t.toFixed(2), base: baseName, at: [Math.round(at.x), Math.round(at.y), Math.round(at.h)] }; }, cheer: () => startCheer(), get suit() { return visor.dbg; }, get hover() { return { on: hov.on, p: hov.p.map((x) => +x.toFixed(4)), v: hov.v.map((x) => +x.toFixed(3)), Tn: +hov.Tn.toFixed(3), tilt: +hov.tilt.toFixed(3), bank: +hov.bank.toFixed(3), lag: +hov.lag.toFixed(3), thrust: +jet.thrust.toFixed(3) }; }, get perch() { const Q = trans && trans.kind === 'case' ? trans.perch : null; return { st: Q ? Q.st : null, u: Q ? +Q.u.toFixed(2) : 0, hp: Q ? Math.round(Q.hp) : 0, seat: +perch.seat.toFixed(2), legs: perch.legs.map((L) => +L.a.toFixed(3)), over: stage.over, top: stage.top }; }, get heard() { return { v: +heard.v.toFixed(2), fast: heard.fast, lit: jet.lit, feet: footLow.map((y) => +((y - footRest) / modelH).toFixed(4)), seen: heard.feet.map((F) => +F.y.toFixed(4)) }; } };
+  window.__avatar = { dbg, renderer, quality, get cruise() { return cruise; }, react, travelTo, get phones() { return { want: phones.want, k: phones.k, vis: phones.vis, shown: !!(phones.group && phones.group.visible), glow: phones.glow ? phones.glow.emissiveIntensity : 0, fx: phones.fx ? phones.fx.mode : null }; }, get section() { return section; }, get warp() { return { q: +warpS.q.toFixed(3), back: warpS.back }; }, get trans() { return trans; }, get grip() { return { w: grip.w, tug: tug.x }; }, get deliv() { return { st: deliv.st, x: Math.round(deliv.x), t: +deliv.t.toFixed(3) }; }, get scrub() { return { on: scrub.on, u: +scrub.u.toFixed(3), mid: scrub.mid, jumping, d: +shared.uDissolve.value.toFixed(2) }; }, get jr() { return { on: jr.on, p: +jr.lastP.toFixed(3), w: +jr.w.toFixed(2), pin: +jr.pin.toFixed(2), air: +jr.air.toFixed(2), hop: trans && trans.kind === 'hop' ? +(trans.t / trans.dur).toFixed(3) : null, at: [Math.round(at.x), Math.round(at.y), Math.round(at.h), +at.yaw.toFixed(2)] }; }, get head() { return { m: +head.m.toFixed(3), to: head.to, vx: Math.round(head.vx), yaw: +pivot.rotation.y.toFixed(2), tilt: +tilt.rotation.x.toFixed(2) }; }, get tun() { return { on: tun.active, g: +tun.g.toFixed(3), f: +storyF().toFixed(3), mask: !!tun.mask, carry: !!tun.carry, clip: shared.uClipAll.value, hidden: tun.hidden, tilt: +jr.tilt.toFixed(2), fly: +jr.fly.toFixed(2) }; }, get suit() { return visor.dbg; }, get hover() { return { on: hov.on, p: hov.p.map((x) => +x.toFixed(4)), v: hov.v.map((x) => +x.toFixed(3)), Tn: +hov.Tn.toFixed(3), tilt: +hov.tilt.toFixed(3), bank: +hov.bank.toFixed(3), lag: +hov.lag.toFixed(3), thrust: +jet.thrust.toFixed(3) }; }, get perch() { const Q = trans && trans.kind === 'case' ? trans.perch : null; return { st: Q ? Q.st : null, u: Q ? +Q.u.toFixed(2) : 0, hp: Q ? Math.round(Q.hp) : 0, seat: +perch.seat.toFixed(2), legs: perch.legs.map((L) => +L.a.toFixed(3)), over: stage.over, top: stage.top }; }, get heard() { return { v: +heard.v.toFixed(2), fast: heard.fast, lit: jet.lit }; } };
   return window.__avatar;
 }
 

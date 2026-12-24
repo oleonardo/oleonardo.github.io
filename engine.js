@@ -16,6 +16,10 @@
  * an amber star for each stage, and a dial of the years lived in it. The CPU only sends a handful of uniforms per frame: time, eased scene
  * weights, the camera and the pointer. Nothing is uploaded per particle.
  *
+ * Where the page flies through its own 3D space (flight.js), that is the sky, and the
+ * planets in it are real ones: this draws only its figures of light (particles, the Way,
+ * the constellation, the jump's streaks), over that picture and in its context (opts.gl).
+ *
  * Colour language: teal light = agents, amber = human decisions.
  */
 (function () {
@@ -1452,7 +1456,8 @@ void main() {
   function create(canvas, opts) {
     opts = opts || {};
     // No GPU (software rendering) means a slow, hot page: those visitors get the static sea instead.
-    const gl = canvas.getContext('webgl', {
+    const over = !!opts.gl; // (drawn over another picture: see render)
+    const gl = opts.gl || canvas.getContext('webgl', {
       failIfMajorPerformanceCaveat: true,
       alpha: false,
       antialias: false,
@@ -1493,7 +1498,7 @@ void main() {
     let introClock = 0;
     let pulse = 0;
     let shake = 0;
-    let sparkT = -1;
+    let sparkT = -1, step = 0;
     const pulseOrigin = [0, 0, 0];
     const sparkOrigin = [0, 0, 0];
     let haloEl = null;
@@ -1511,6 +1516,20 @@ void main() {
     const eye = [0, 0, 13];
     const look = [0, 0, 0];
 
+    if (opts.from) {
+      // (it takes over from another, in mid-scene)
+      const o = opts.from.state;
+      Object.assign(value, o.value);
+      Object.assign(target, o.target);
+      Object.assign(way, o.way);
+      Object.assign(chart, o.chart);
+      Object.assign(stage, o.stage);
+      Object.assign(pointer, o.pointer);
+      time = o.time;
+      loader = 0;
+      load = 1;
+    }
+
     let ready = false, lost = false;
     let P, S, K, D, W, B, Y, T, C, V, X, pBuf, sBuf, kBuf, dBuf, wBuf, figures, helix, nebula, atlas, atlasReady = false, count = 0;
     let uP, uS, uK, uD, uW, uY, uT, uC, uV, uX, aP, aS, aK, aD, aW, aB, aY, aT, aC, aV, aX;
@@ -1519,12 +1538,14 @@ void main() {
     function init() {
       const rnd = mulberry32(20131015);
       P = program(gl, PARTICLE_VS, PARTICLE_FS);
-      S = program(gl, STAR_VS, STAR_FS);
       K = program(gl, SPARK_VS, SPARK_FS);
-      D = program(gl, DAWN_VS, DAWN_FS);
       W = program(gl, WARP_VS, WARP_FS);
-      B = program(gl, DAWN_VS, BAKE_FS);
-      Y = program(gl, DAWN_VS, SKY_FS);
+      if (!over) {
+        S = program(gl, STAR_VS, STAR_FS);
+        D = program(gl, DAWN_VS, DAWN_FS);
+        B = program(gl, DAWN_VS, BAKE_FS);
+        Y = program(gl, DAWN_VS, SKY_FS);
+      }
       T = program(gl, THREAD_VS, THREAD_FS);
       C = program(gl, BEACON_VS, BEACON_FS);
       V = program(gl, WAY_VS, WAY_FS);
@@ -1577,10 +1598,12 @@ void main() {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       atlasReady = false;
 
-      gl.disable(gl.DEPTH_TEST);
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.ONE, gl.ONE);
-      gl.clearColor(5 / 255, 8 / 255, 16 / 255, 1);
+      if (!over) {
+        gl.disable(gl.DEPTH_TEST);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE);
+        gl.clearColor(5 / 255, 8 / 255, 16 / 255, 1);
+      }
       ready = false;
     }
 
@@ -1588,18 +1611,13 @@ void main() {
     // frames never stall the main thread; until then the canvas simply stays dark.
     function finishInit() {
       if (parallel && !gl.getProgramParameter(P.p, parallel.COMPLETION_STATUS_KHR)) return false;
-      if (![P, S, K, D, W, B, Y, T, C, V, X].every((prog) => checkProgram(gl, prog))) {
+      if (![P, K, W, T, C, V, X].concat(over ? [] : [S, D, B, Y]).every((prog) => checkProgram(gl, prog))) {
         lost = true;
         return false;
       }
       uP = uniforms(gl, P.p, ['uProj', 'uView', 'uTime', 'uMorph', 'uMatrix', 'uNeural', 'uGrid', 'uWelcome', 'uLoader', 'uLoad', 'uPulse', 'uPulseOrigin', 'uStory', 'uYears', 'uSee', 'uLook', 'uCursor', 'uPx', 'uTide', 'uHalo', 'uHaloZ', 'uHaloCursor', 'uAtlas', 'uOrbit', 'uBeat', 'uPhase', 'uLayer', 'uRoad', 'uDust', 'uStage']);
-      uS = uniforms(gl, S.p, ['uAspect', 'uTime', 'uClimb', 'uPx', 'uK', 'uPar']);
       uK = uniforms(gl, K.p, ['uProj', 'uView', 'uT', 'uOrigin', 'uScale', 'uPx']);
       aP = ['aField', 'aNode', 'aNodeEnd', 'aData'].map((n) => gl.getAttribLocation(P.p, n));
-      aS = ['aPos', 'aTint'].map((n) => gl.getAttribLocation(S.p, n));
-      uY = uniforms(gl, Y.p, ['uNeb', 'uAspect', 'uTime', 'uK', 'uClimb', 'uChart', 'uH', 'uPar', 'uAt']);
-      aY = gl.getAttribLocation(Y.p, 'aPos');
-      aB = gl.getAttribLocation(B.p, 'aPos');
       uT = uniforms(gl, T.p, ['uAspect', 'uH', 'uPx', 'uDraw', 'uPar', 'uAt', 'uTime', 'uK', 'uCursor']);
       aT = ['aSeg', 'aEnd', 'aCorner'].map((n) => gl.getAttribLocation(T.p, n));
       uC = uniforms(gl, C.p, ['uAspect', 'uH', 'uDraw', 'uPar', 'uAt', 'uTime', 'uK', 'uCursor']);
@@ -1609,11 +1627,18 @@ void main() {
       uX = uniforms(gl, X.p, ['uStory', 'uYears', 'uSee', 'uLook', 'uTime', 'uPx']);
       aX = [gl.getAttribLocation(X.p, 'aStar')];
       aK = gl.getAttribLocation(K.p, 'aSeed');
-      uD = uniforms(gl, D.p, ['uAspect', 'uTime', 'uK', 'uDawn', 'uSink', 'uNight']);
-      aD = gl.getAttribLocation(D.p, 'aPos');
       uW = uniforms(gl, W.p, ['uProj', 'uTime', 'uK', 'uAspect', 'uThin']);
       aW = ['aSeed', 'aCorner'].map((n) => gl.getAttribLocation(W.p, n));
-      paintNebula();
+      if (!over) {
+        uS = uniforms(gl, S.p, ['uAspect', 'uTime', 'uClimb', 'uPx', 'uK', 'uPar']);
+        aS = ['aPos', 'aTint'].map((n) => gl.getAttribLocation(S.p, n));
+        uY = uniforms(gl, Y.p, ['uNeb', 'uAspect', 'uTime', 'uK', 'uClimb', 'uChart', 'uH', 'uPar', 'uAt']);
+        aY = gl.getAttribLocation(Y.p, 'aPos');
+        aB = gl.getAttribLocation(B.p, 'aPos');
+        uD = uniforms(gl, D.p, ['uAspect', 'uTime', 'uK', 'uDawn', 'uSink', 'uNight']);
+        aD = gl.getAttribLocation(D.p, 'aPos');
+        paintNebula();
+      }
       ready = true;
       return true;
     }
@@ -1726,6 +1751,9 @@ void main() {
 
     function applySize() {
       dpr = quality.dpr;
+      aspect = cssW / cssH;
+      perspective(proj, FOV, aspect, 0.1, 100);
+      if (over) return; // (the canvas is another's)
       const w = Math.max(1, Math.round(cssW * dpr));
       const h = Math.max(1, Math.round(cssH * dpr));
       if (canvas.width !== w || canvas.height !== h) {
@@ -1733,8 +1761,6 @@ void main() {
         canvas.height = h;
       }
       gl.viewport(0, 0, w, h);
-      aspect = cssW / cssH;
-      perspective(proj, FOV, aspect, 0.1, 100);
     }
 
     function resize(w, h) {
@@ -1771,10 +1797,22 @@ void main() {
       unproject(((pointer.x + 1) / 2) * cssW, ((1 - pointer.y) / 2) * cssH, HALO_Z, haloCursor);
     }
 
-    function render(dt) {
+    // k: over another picture, how much of the figures shows (the jump's streaks always do)
+    function render(dt, k = 1) {
       if (lost) return;
       if (!ready && !finishInit()) return;
-      dt = Math.min(Math.max(dt, 0), 0.05);
+      if (over) {
+        // (light added to what is there: the one factor dims them all)
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+        gl.disable(gl.DEPTH_TEST);
+        gl.disable(gl.CULL_FACE);
+        gl.disable(gl.SCISSOR_TEST);
+        gl.enable(gl.BLEND);
+        gl.blendColor(0, 0, 0, k);
+        gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE);
+      }
+      dt = step = Math.min(Math.max(dt, 0), 0.05);
       if (!reduced) time += dt;
 
       // intro: charge for 0.55 s, then burst into the field
@@ -1818,7 +1856,7 @@ void main() {
       lookAt(view, basis, eye, look);
       if (value.tide > 0.001) updateHalo();
 
-      gl.clear(gl.COLOR_BUFFER_BIT);
+      if (!over) gl.clear(gl.COLOR_BUFFER_BIT);
 
       // the sky: the galaxy's clouds, then the stars
       par[0] = cam.x * 0.075;
@@ -1826,6 +1864,23 @@ void main() {
       const climb = value.climb, H = cssH * dpr;
       const seen = value.home * (1 - clamp01(value.leave * 1.5)) * chart.k; // (the Conductor: there with the hero)
       if (loader === 0 && value.home > 0.4 && chart.draw < 2) chart.draw += dt / 2.8;
+      if (!over) drawSky(climb, H, seen);
+
+      // the constellations
+      if (k > 0.004) {
+        if (seen > 0.004 && chart.draw > 0) {
+          at[0] = chart.x; at[1] = chart.y - climb * 0.5; at[2] = chart.s;
+          drawFigure(figures.conductor, chart.draw, seen);
+        }
+        const drawn = clamp01(value.morph * 2 - 1) * (1 - value.matrix) * (1 - value.grid) * way.k;
+        if (drawn > 0.004) drawWay(drawn);
+      }
+      if (!over) drawPlanet();
+      if (k > 0.004) drawSea();
+      drawJump();
+    }
+
+    function drawSky(climb, H, seen) {
       gl.useProgram(Y.p);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, nebula);
@@ -1856,14 +1911,9 @@ void main() {
       gl.disableVertexAttribArray(aS[0]);
       gl.disableVertexAttribArray(aS[1]);
 
-      // the constellations
-      if (seen > 0.004 && chart.draw > 0) {
-        at[0] = chart.x; at[1] = chart.y - climb * 0.5; at[2] = chart.s;
-        drawFigure(figures.conductor, chart.draw, seen);
-      }
-      const drawn = clamp01(value.morph * 2 - 1) * (1 - value.matrix) * (1 - value.grid) * way.k;
-      if (drawn > 0.004) drawWay(drawn);
+    }
 
+    function drawPlanet() {
       // the planet, over the stars: by night under the hero, at dawn in the orbit area
       const ground = Math.max(value.orbit, value.home);
       if (ground > 0.001) {
@@ -1879,8 +1929,9 @@ void main() {
         fill(aD);
         gl.blendFunc(gl.ONE, gl.ONE);
       }
+    }
 
-      // the sea
+    function drawSea() {
       gl.useProgram(P.p);
       gl.uniformMatrix4fv(uP.uProj, false, proj);
       gl.uniformMatrix4fv(uP.uView, false, view);
@@ -1924,8 +1975,12 @@ void main() {
       gl.drawArrays(gl.POINTS, 0, Math.min(quality.count, count));
       for (let i = 0; i < 4; i++) if (aP[i] >= 0) gl.disableVertexAttribArray(aP[i]);
 
+    }
+
+    function drawJump() {
       // the jump's streaks
       if (value.warp > 0.004) {
+        if (over) gl.blendFunc(gl.ONE, gl.ONE);
         gl.useProgram(W.p);
         gl.uniformMatrix4fv(uW.uProj, false, proj);
         gl.uniform1f(uW.uTime, time);
@@ -1944,7 +1999,7 @@ void main() {
 
       // sparks of a sent message
       if (sparkT >= 0) {
-        sparkT += dt;
+        sparkT += step;
         if (sparkT > 1.8) {
           sparkT = -1;
         } else {
@@ -1964,12 +2019,12 @@ void main() {
       }
     }
 
-    canvas.addEventListener('webglcontextlost', (e) => {
+    if (!over) canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
       lost = true;
       ready = false;
     });
-    canvas.addEventListener('webglcontextrestored', () => {
+    if (!over) canvas.addEventListener('webglcontextrestored', () => {
       lost = false;
       init();
       applySize();
@@ -1988,6 +2043,8 @@ void main() {
         return Math.abs(cam.x - rig.x) > 1e-3 || Math.abs(cam.z - rig.z) > 1e-3 || Math.abs(lookX - rig.x * 0.5) > 1e-3;
       },
       get quality() { return quality; },
+      get state() { return { value, target, way, chart, stage, pointer, time }; },
+      most: maxCount,
       setQuality(q) {
         quality = { dpr: q.dpr, count: Math.min(q.count, count || q.count) };
         applySize();

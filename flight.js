@@ -1,0 +1,1624 @@
+// The flight. The whole page goes through one space (flight-map.js: where everything is):
+// the scroll flies the camera along it, from the planet the guide sets off from, down the
+// road of the years, through the projects and out by the gate, round the planet of AI
+// Governada and back into its shadow at the end.
+//
+// Over the projects it is a flight in earnest: the guide goes from world to world, one for
+// each case, and into them to open its video. It is drawn over the space by
+// avatar-scene.js, which reads where it is on the screen from here (guide). app.js runs all
+// this with the page: how far along the voyage the scroll is, which world it has got to.
+//
+// Who flies there: the autopilot, to the world the scroll (or a click) is at; or the
+// visitor. That is so all along the page, not only over the projects: from any of its areas
+// the visitor takes off by hand (holds the mouse, WASD or the arrows; on a touch screen, the
+// "Pilotar" key first), leaves the road, and has the whole of the space to fly in
+// (flight-free.js: its places). The page waits, and is there again where the flight lands: at
+// a place come to, or wherever the scroll goes next. Flying into a world, or asking for it
+// once there, is going in.
+import * as THREE from 'three';
+import { createSpace } from './flight-scene.js';
+import { createVoyage, WORLDS, GATE, SUN, START, HOME, GOV } from './flight-map.js';
+import { createChart, createControls, wholeRoad, ringsOf, upThere, behind, SOLID } from './flight-free.js';
+import { createObjects } from './flight-objects.js';
+import { createPanel, createPlay, createRec } from './flight-hud.js';
+
+const V3 = THREE.Vector3;
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const clamp01 = (x) => clamp(x, 0, 1);
+const smooth = (x) => { x = clamp01(x); return x * x * (3 - 2 * x); };
+const ramp = (x, a, b) => smooth((x - a) / (b - a));
+const damp = (k, dt) => 1 - Math.exp(-k * dt);
+const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const mix = (a, b, k) => a + (b - a) * k;
+const TAU = Math.PI * 2;
+
+const BODY = 2; // the guide's height in the space's own units
+const KM = 100; // and what one of them is on the panel
+const FLY = {
+  cruise: 130, boost: 320, // by hand (units/s)
+  turn: 1.35, climb: 1.05, // (rad/s, the stick all the way)
+  dive: 1.75, rise: 1.7, // into a world, and back out (s)
+  near: 4.7, // from this many radii its card is up
+  touch: 1.55, // flown into, from this many
+  far: 3.6, // out in the open, that much faster than near anything
+  stray: 1100, // this far off the road it is brought back
+  wait: 0.55, // out of the timeline, before it sets off (s)
+};
+
+// places: what the page has, by its areas: see flight-free.js, createChart
+export async function start({ stage, canvas, places = [], low = false, reducedData = false }) {
+  const space = createSpace(canvas, { low });
+  const worlds = space.worlds;
+  // (whatever it listens to, and has put in the page, goes with it: see drop)
+  const over1 = new AbortController();
+  space.signal = over1.signal;
+  const hear = (n, what, f, o) => n.addEventListener(what, f, { ...o, signal: over1.signal });
+  const nodes = [...stage.querySelectorAll('.project')];
+  const view = { w: 1, h: 1, tall: false, fov: 50, dpr: 1 };
+  const quality = { step: 0, scale: [1.5, 1.25, 1, 0.8, 0.65], avg: 0.016, calm: 0, hold: 0 };
+  if (low) quality.scale = [1.4, 1.15, 0.95, 0.8, 0.65];
+
+  // ---------- state ----------
+  const ship = { p: START.p.clone(), v: new V3(), yaw: START.yaw, pitch: START.pitch, yawV: 0, pitchV: 0, speed: 0, thrust: 0.4, rest: 0 };
+  // the camera: behind the guide (D), which it holds at (sx, sy) on the screen
+  const cam = { yaw: START.yaw, pitch: START.pitch, D: 13, sx: 0, sy: -0.1, roll: 0, fov: 50, p: new V3(), q: new THREE.Quaternion(), was: new V3(), v: new V3() };
+  // what is looked through in the end: that camera, or the voyage's own, before and after
+  const lens = { p: new V3(), q: new THREE.Quaternion(), fov: 50, pos: null, quat: null };
+  lens.pos = lens.p;
+  lens.quat = lens.q;
+  let mode = 'wait'; // wait | auto | hand | home (landing, from that) | dive | inside | rise
+  let leg = null; // the autopilot's flight: { i, c0..c3, T, t, m0, s1 }
+  let dest = 0; // the world it is at, or on its way to
+  let near = -1; // the one whose card is up
+  let waited = 0;
+  let settled = 0; // how long at a world (its drift eases in)
+  let boostT = 0, shake = 0, flash = 0, heat = 0, rush = 0, dim = 1;
+  let show = null; // going in or out: { i, t, ... }
+  let warp = 0, s = 0, lastIndex = -1, shown = false;
+  let born = 0; // the space itself, coming up over the page's first sky
+  let clock = 0, half = false, awayMax = 0;
+  const visited = new Set();
+  try { (sessionStorage.getItem('abissal_worlds') || '').split(',').filter(Boolean).forEach((k) => visited.add(k)); } catch (e) { /* private mode */ }
+
+  // what avatar-scene.js draws the guide by (px on the screen, its feet at y)
+  const guide = { on: false, x: 0, y: 0, h: 150, yaw: Math.PI, tilt: 0.3, roll: 0, spin: 0, fly: 0, thrust: 0.4, rest: 0, look: null, bump: 0, light: new V3(0, 1, 0), wind: 0, spot: { x: 0, y: 0, h: 150, yaw: Math.PI } };
+
+  const sfx = (id, o) => { if (window.abissalAudio) window.abissalAudio.play(id, o); };
+
+  // ---------- geometry ----------
+  const UP = new V3(0, 1, 0);
+  // (headings are in a frame of their own: G, from the sky's to that. It is the sky's, but for
+  // who flies low over a planet, where up is away from that: see reframe)
+  const G = new THREE.Quaternion(), Gi = new THREE.Quaternion(), upG = UP.clone(), loc = new V3();
+  let tipped = false;
+  const aim = (yaw, pitch, out) => { out.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)); return tipped ? out.applyQuaternion(G) : out; };
+  const local = (d) => (tipped ? loc.copy(d).applyQuaternion(Gi) : d);
+  const yawOf = (d) => { const v = local(d); return Math.atan2(v.x, -v.z); };
+  const pitchOf = (d) => { const v = local(d); return Math.atan2(v.y, Math.hypot(v.x, v.z)); };
+  const eul = new THREE.Euler(0, 0, 0, 'YXZ');
+  const face = (yaw, pitch, roll, q) => { q.setFromEuler(eul.set(pitch, -yaw, roll)); return tipped ? q.premultiply(G) : q; };
+  const F = new V3(), R = new V3(), U = new V3(), a = new V3(), b = new V3(), c = new V3();
+  function basis(yaw, pitch) {
+    aim(yaw, pitch, F);
+    R.crossVectors(F, upG).normalize();
+    U.crossVectors(R, F);
+  }
+  // Up is that way now: the ship and the camera go on looking where they did (what the
+  // camera leans by it is its roll, which rights itself).
+  const upN = new V3(), fN = new V3(), qN = new THREE.Quaternion();
+  function reframe(up) {
+    if (up.dot(upG) > 1 - 1e-10) return;
+    aim(ship.yaw, ship.pitch, fN);
+    face(cam.yaw, cam.pitch, cam.roll, qN);
+    upG.copy(up);
+    tipped = up.y < 1 - 1e-9;
+    if (tipped) G.setFromUnitVectors(UP, up); else G.identity();
+    Gi.copy(G).invert();
+    ship.yaw = yawOf(fN);
+    ship.pitch = pitchOf(fN);
+    if (tipped) qN.premultiply(Gi);
+    eul.setFromQuaternion(qN);
+    cam.yaw = -eul.y;
+    cam.pitch = eul.x;
+    cam.roll = eul.z;
+  }
+  const tanV = (fov = view.fov) => Math.tan((fov * Math.PI) / 360);
+  // a world, looked at from its best side: the camera there, and where the guide hangs in it
+  function slot(i, drift, out) {
+    const W = WORLDS[i], k = view.tall ? 1 : 0;
+    const yaw = W.az + 0.05 * Math.sin(clock * 0.13 + i) * drift, pitch = W.el + 0.025 * Math.sin(clock * 0.1 + i * 2) * drift;
+    basis(yaw, pitch);
+    const th = tanV(), ta = th * (view.w / view.h), d = W.d[k] * W.r;
+    const S = out || {};
+    S.yaw = yaw;
+    S.pitch = pitch;
+    S.D = view.tall ? 11 : 10;
+    [S.sx, S.sy] = view.tall ? [0, -0.11] : [-0.12, -0.16];
+    S.cam = (S.cam || new V3()).copy(W.c).addScaledVector(F, -d).addScaledVector(R, -W.at[k][0] * ta * d).addScaledVector(U, -W.at[k][1] * th * d);
+    S.p = (S.p || new V3()).copy(S.cam).addScaledVector(F, S.D).addScaledVector(R, S.sx * ta * S.D).addScaledVector(U, S.sy * th * S.D);
+    return S;
+  }
+  // the camera, from where the guide is and where on the screen it holds it
+  function frameCam() {
+    basis(cam.yaw, cam.pitch);
+    const th = tanV(cam.fov), ta = th * (view.w / view.h);
+    cam.p.copy(ship.p).addScaledVector(F, -cam.D).addScaledVector(R, -cam.sx * ta * cam.D).addScaledVector(U, -cam.sy * th * cam.D);
+    face(cam.yaw, cam.pitch, cam.roll, cam.q);
+  }
+
+  // ---------- the autopilot ----------
+  const bez = (L, s, out) => {
+    const u = 1 - s;
+    return out.set(0, 0, 0).addScaledVector(L.c0, u * u * u).addScaledVector(L.c1, 3 * u * u * s).addScaledVector(L.c2, 3 * u * s * s).addScaledVector(L.c3, s * s * s);
+  };
+  // A curve from here to there that keeps clear of the worlds on the way.
+  const round = [...worlds.map((W) => ({ c: W.c, keep: W.r * W.reach + 10 })), { c: HOME.c, keep: HOME.r * 1.12 }, { c: GOV.c, keep: GOV.r * 1.12 }];
+  function curve(p0, d0, p1, d1) {
+    const L = p0.distanceTo(p1);
+    const C = { c0: p0.clone(), c1: p0.clone().addScaledVector(d0, L * 0.34), c2: p1.clone().addScaledVector(d1, -L * 0.34), c3: p1.clone(), L };
+    for (let n = 0; n < 10; n++) {
+      let ok = true;
+      for (let k = 2; k < 23; k++) {
+        const s = k / 24;
+        bez(C, s, a);
+        for (const W of round) {
+          const keep = W.keep, d = b.subVectors(a, W.c).length();
+          if (d >= keep) continue;
+          ok = false;
+          b.multiplyScalar(((keep - d) / d) * 0.9);
+          C.c1.addScaledVector(b, 1 - s);
+          C.c2.addScaledVector(b, s);
+        }
+      }
+      if (ok) break;
+    }
+    return C;
+  }
+  function plan(i) {
+    const S = slot(i, 0);
+    aim(S.yaw, S.pitch, c);
+    const way = new V3().subVectors(S.p, ship.p), L = way.length();
+    way.normalize();
+    // setting off: on the way it is already going, or, from rest, off to the side of the
+    // world in front of it
+    const d0 = new V3();
+    if (ship.speed > 25) d0.copy(ship.v).normalize();
+    else {
+      d0.copy(way);
+      for (const W of worlds) {
+        a.subVectors(ship.p, W.c);
+        const d = a.length();
+        if (d < W.r * 6) d0.addScaledVector(a.normalize(), 0.5 * (1 - d / (W.r * 6)));
+      }
+      d0.normalize();
+    }
+    const C = curve(ship.p, d0, S.p, c.clone());
+    C.i = i;
+    C.t = 0;
+    C.T = L < 40 ? 1.1 : clamp(1.7 + L / 440, 1.8, 4.6);
+    // (at the pace it was going)
+    C.m0 = clamp((ship.speed * C.T) / Math.max(1, 3 * C.c0.distanceTo(C.c1)), 0, 2.6);
+    return C;
+  }
+  function goTo(i, quiet) {
+    if (mode === 'dive' || mode === 'inside' || mode === 'rise') return;
+    i = clamp(i, 0, worlds.length - 1);
+    if (mode === 'auto' && dest === i) return;
+    reframe(UP);
+    dest = i;
+    leg = plan(i);
+    mode = 'auto';
+    settled = 0;
+    hold = null;
+    if (!quiet && leg.L > 60) sfx('jet-burst');
+    say();
+  }
+  // there already, with no flight (come at from below, or back from the other end)
+  function place(i) {
+    reframe(UP);
+    dest = i;
+    leg = null;
+    mode = 'auto';
+    const S = slot(i, 0);
+    ship.p.copy(S.p);
+    ship.v.set(0, 0, 0);
+    ship.speed = 0;
+    Object.assign(cam, { yaw: S.yaw, pitch: S.pitch, D: S.D, sx: S.sx, sy: S.sy, fov: view.fov, roll: 0 });
+    ship.yaw = S.yaw;
+    ship.pitch = S.pitch;
+    ship.rest = 1;
+    settled = 1;
+    frameCam();
+    cam.was.copy(cam.p);
+    say();
+  }
+  function reset() {
+    reframe(UP);
+    mode = 'wait';
+    waited = 0;
+    leg = null;
+    dest = 0;
+    ship.p.copy(START.p);
+    ship.v.set(0, 0, 0);
+    Object.assign(ship, { yaw: START.yaw, pitch: START.pitch, speed: 0, rest: 0, yawV: 0, pitchV: 0 });
+    Object.assign(cam, { yaw: START.yaw, pitch: START.pitch, D: 13, sx: 0, sy: -0.1, fov: view.fov, roll: 0 });
+    frameCam();
+    cam.was.copy(cam.p);
+    say();
+  }
+
+  // it looks where it goes: a turn toward (yaw, pitch) at this rate, remembered as a swing
+  function head(yaw, pitch, k, dt) {
+    const y0 = ship.yaw, p0 = ship.pitch;
+    ship.yaw += wrapPi(yaw - ship.yaw) * damp(k, dt);
+    ship.pitch += (pitch - ship.pitch) * damp(k, dt);
+    if (dt > 1e-4) {
+      ship.yawV += (wrapPi(ship.yaw - y0) / dt - ship.yawV) * damp(8, dt);
+      ship.pitchV += ((ship.pitch - p0) / dt - ship.pitchV) * damp(8, dt);
+    }
+  }
+
+  const S0 = {}, S1 = {};
+  function stepAuto(dt) {
+    const still = !leg;
+    settled = still ? settled + dt : 0;
+    const S = slot(dest, still ? smooth(settled / 4) : 0, S0);
+    if (leg) {
+      leg.t = Math.min(leg.T, leg.t + dt);
+      const u = leg.t / leg.T, u2 = u * u, u3 = u2 * u;
+      const s = leg.m0 * (u3 - 2 * u2 + u) + (3 * u2 - 2 * u3);
+      a.copy(ship.p);
+      bez(leg, clamp01(s), ship.p);
+      if (dt > 1e-4) ship.v.subVectors(ship.p, a).divideScalar(dt);
+      ship.speed = ship.v.length();
+      const go = smooth(ship.speed / 45), late = ramp(u, 0.62, 1);
+      const yaw = go > 0.02 ? yawOf(ship.v) : S.yaw, pitch = go > 0.02 ? pitchOf(ship.v) : S.pitch;
+      head(mixAngle(S.yaw, yaw, go * (1 - late)), mix(S.pitch, pitch, go * (1 - late)), 7, dt);
+      // (the camera comes round after it, and is on the world as it gets there)
+      const k = mix(3.4, 5.5, late);
+      cam.yaw += wrapPi(mixAngle(yaw, S.yaw, Math.max(late, 1 - go)) - cam.yaw) * damp(k, dt);
+      cam.pitch += (mix(pitch, S.pitch, Math.max(late, 1 - go)) - cam.pitch) * damp(k, dt);
+      const fast = clamp01(ship.speed / 340);
+      ease(mix(12, 15, fast), late * S.sx, mix(-0.12, S.sy, late), 4, dt);
+      cam.fov += (view.fov + 17 * fast - cam.fov) * damp(4, dt);
+      ship.thrust = 0.55 + 0.85 * fast;
+      if (u >= 1) {
+        leg = null;
+        ship.v.set(0, 0, 0);
+      }
+    } else {
+      const k = damp(5, dt);
+      ship.p.lerp(S.p, Math.max(k, smooth(settled / 1.5)));
+      ship.speed *= 1 - damp(4, dt);
+      head(S.yaw, S.pitch, 3, dt);
+      cam.yaw += wrapPi(S.yaw - cam.yaw) * k;
+      cam.pitch += (S.pitch - cam.pitch) * k;
+      ease(S.D, S.sx, S.sy, 5, dt);
+      cam.fov += (view.fov - cam.fov) * k;
+      ship.thrust += (0.42 - ship.thrust) * damp(3, dt);
+    }
+  }
+  const mixAngle = (x, y, k) => x + wrapPi(y - x) * k;
+  function ease(D, sx, sy, k, dt) {
+    const e = damp(k, dt);
+    cam.D += (D - cam.D) * e;
+    cam.sx += (sx - cam.sx) * e;
+    cam.sy += (sy - cam.sy) * e;
+  }
+
+  // ---------- by hand ----------
+  const key = { left: 0, right: 0, up: 0, down: 0, go: 0, brake: 0, boost: 0 };
+  let hold = null; // the pointer held down: { x, y, id }
+  let road = [START.p, ...WORLDS.map((w) => w.c), GATE.c];
+  // (k, page: how far it is the flight's, and the page gone; here: the place the page is at;
+  // near: the one it has come to; start: the one it set off from, till it has left that)
+  const out = { k: 0, page: 0, t: 0, d: 0, side: 0, idle: 0, moved: false, here: null, near: null, start: null, sync: 0, pulled: false, from: 0, calm: 0 };
+  const abroad = () => mode === 'hand' || mode === 'home';
+  const roams = () => mode === 'hand' || (mode === 'home' && !landing.late);
+  // Off, from wherever the page is: the view as it is, and the guide where it stands in it.
+  function takeOff() {
+    if (mode === 'hand') return true;
+    if (!free()) return false;
+    const with1 = mode !== 'home' && shown && own <= 0; // (over the projects it is flying already)
+    if (!with1) {
+      reframe(UP);
+      const p = guideSeen(new V3());
+      eul.setFromQuaternion(lens.q);
+      Object.assign(cam, { yaw: -eul.y, pitch: eul.x, roll: eul.z, fov: lens.fov });
+      a.subVectors(p, lens.p);
+      basis(cam.yaw, cam.pitch);
+      const th = tanV(cam.fov);
+      cam.D = Math.max(2, a.dot(F));
+      cam.sx = a.dot(R) / (th * (view.w / view.h) * cam.D);
+      cam.sy = a.dot(U) / (th * cam.D);
+      ship.p.copy(p);
+      ship.v.set(0, 0, 0);
+      Object.assign(ship, { yaw: cam.yaw, pitch: cam.pitch, yawV: 0, pitchV: 0, speed: escorts ? Math.min(E.v, FLY.cruise) : 0, rest: guide.on ? guide.rest : 1 });
+    }
+    mode = 'hand';
+    leg = null;
+    landing = null;
+    Object.assign(out, { t: 0, idle: 0, moved: false, pulled: false, sync: 0, side: 0, here: null, from: with1 ? 1 : 0 });
+    chart.settle();
+    out.start = chart.nearest(ship.p);
+    if (!with1) sfx('takeoff', { gain: 0.6 });
+    controls.flying(true);
+    if (api.onFree) api.onFree(true);
+    say();
+    return true;
+  }
+  // And down again: at that place (or, from there on, wherever the scroll is), the page as it
+  // is there. Over the projects it is the autopilot that takes it on, to the world.
+  let landing = null;
+  function land(o, near1) {
+    if (mode !== 'hand') return;
+    hold = null;
+    if (pilot) stickOut(false);
+    if (o) sync(o);
+    if (o ? o.world : near1) {
+      const i = o ? o.i : near1.i;
+      lastIndex = i;
+      goTo(i);
+      landed();
+      return;
+    }
+    reframe(UP);
+    landing = { t: 0, T: 0, C: null, s: o ? o.s : null, name: o ? o.name : '', v0: project(ship.p, new V3(), cam), p0: cam.p.clone(), q0: cam.q.clone(), f0: cam.fov, m: ship.speed, yaw: guide.yaw, rest: ship.rest, late: false };
+    mode = 'home';
+    controls.offer(null);
+    if (o) controls.live.textContent = `Pousando: ${o.name}`;
+    say();
+  }
+  function landed() {
+    out.near = out.here = null;
+    out.calm = 0.3; // (the page is on its way there)
+    if (pilot) stickOut(false);
+    controls.flying(false);
+    controls.offer(null);
+    if (api.onFree) api.onFree(false);
+  }
+  // there from wherever it is, by itself: a place's mark, a link of the menu
+  function visit(o) {
+    if (!o) return;
+    if (o.world && near === o.i && mode === 'hand') { enter(o.i); return; }
+    land(o);
+  }
+  // the stick is in the visitor's hands: all of the screen is it (on a touch screen, which
+  // does not scroll meanwhile)
+  let pilot = false;
+  function stickOut(on) {
+    pilot = on;
+    document.documentElement.classList.toggle('is-pilot', on);
+    if (!on) hold = null;
+  }
+  // the page, taken to where that is on it
+  function sync(o) {
+    if (out.here === o) return;
+    out.here = o;
+    if (api.onPlace) api.onPlace(o);
+    if (o.world) lastIndex = o.i;
+  }
+  const alongQ = new THREE.Quaternion(), seat3 = new V3();
+  function stepHome(dt) {
+    const H = landing;
+    // (the page may not have got there yet, the first moment)
+    const at1 = H.t === 0 && H.s !== null ? H.s : s;
+    voyageAt(at1, look1);
+    if (!H.C) {
+      const d1 = a.set(0, 0, -1).applyQuaternion(V.q).clone(), way = b.subVectors(V.p, cam.p), L = way.length();
+      const d0 = H.m > 25 ? ship.v.clone().normalize().lerp(way.clone().normalize(), 0.35).normalize() : way.clone().normalize();
+      H.C = curve(cam.p, d0, V.p, d1);
+      H.L = L;
+      H.T = clamp(1.5 + L / 430, 1.5, 4.2);
+      H.m0 = clamp((H.m * H.T) / Math.max(1, 3 * H.C.c0.distanceTo(H.C.c1)), 0, 2.4);
+      H.far = ramp(L, 160, 620);
+    }
+    H.t = Math.min(H.T, H.t + dt);
+    const u = H.t / H.T, u2 = u * u, u3 = u2 * u, k = clamp01(H.m0 * (u3 - 2 * u2 + u) + 3 * u2 - 2 * u3), e = smooth(u);
+    bez(H.C, k, cam.p);
+    bez(H.C, Math.min(1, k + 0.02), a);
+    if (k > 0.98) bez(H.C, k - 0.02, b), a.copy(cam.p).multiplyScalar(2).sub(b);
+    a.sub(cam.p).normalize();
+    cam.p.addScaledVector(b.subVectors(V.p, H.C.c3), e);
+    // (looking the way it goes, on a long one; and round to what there is to see there)
+    cam.q.copy(H.q0).slerp(V.q, e);
+    const w = H.far * Math.pow(Math.sin(Math.PI * clamp01(u * 1.12)), 1.2) * 0.9;
+    if (w > 1e-3) { alongQ.setFromRotationMatrix(M0.lookAt(cam.p, b.copy(cam.p).add(a), c.set(0, 1, 0).applyQuaternion(cam.q))); cam.q.slerp(alongQ, w); }
+    cam.fov = mix(H.f0, V.fov, e) + 12 * w;
+    // the guide: from where in the view it was to where it is to be
+    if (home3(at1, seat3)) {
+      const th = tanV(cam.fov), ta = th * (view.w / view.h), z = mix(H.v0.z, seat3.z, e);
+      a.copy(ship.p);
+      ship.p.set(mix(H.v0.x, seat3.x, e) * ta * z, mix(H.v0.y, seat3.y, e) * th * z, -z).applyQuaternion(cam.q).add(cam.p);
+    } else {
+      const th = tanV(cam.fov), ta = th * (view.w / view.h), z = Math.max(4, H.v0.z);
+      a.copy(ship.p);
+      ship.p.set(H.v0.x * ta * z, H.v0.y * th * z, -z).applyQuaternion(cam.q).add(cam.p);
+    }
+    if (dt > 1e-4) ship.v.subVectors(ship.p, a).divideScalar(dt);
+    ship.speed = Math.min(FLY.boost, ship.v.length()) * (1 - ramp(u, 0.7, 1));
+    ship.rest = mix(H.rest * (1 - smooth(u * 4)), 1, ramp(u, 0.62, 1));
+    ship.yawV *= 1 - damp(4, dt);
+    ship.pitchV *= 1 - damp(4, dt);
+    eul.setFromQuaternion(cam.q);
+    ship.yaw = -eul.y;
+    ship.pitch = eul.x;
+    ship.thrust += (mix(1.0, 0.45, e) - ship.thrust) * damp(5, dt);
+    // (the page comes back as it gets there; where the guide has a place of its own, it goes
+    // down to that by itself)
+    if (!H.late && u > 0.58) { H.late = true; landed(); }
+    if (u >= 1) {
+      landing = null;
+      if (at1 > 5.5) { place(worlds.length - 1); lastIndex = worlds.length - 1; } else { reset(); lastIndex = -1; }
+    }
+  }
+  const look1 = { x: 0, y: 0 };
+  // (where in the view the flight has it, at rest there: x, y, how far; none where it is not
+  // the flight's to say)
+  function home3(x, o) {
+    if (x > 0.3 && x < 5) return o.set(E.x, E.y, E.d);
+    if (O_tall && x >= 5.5 && x < 10.16) {
+      const T = objects.post('beat', clamp(Math.round(x - 6), 0, 4));
+      if (T) return o.set((T.x / view.w) * 2 - 1, 1 - ((T.y - T.h * 0.5) / view.h) * 2, (BODY * view.h) / 2 / tanV() / T.h);
+    }
+    return null;
+  }
+  // where it is seen, wherever it is drawn: in the space, by its size on the screen
+  function guideSeen(o) {
+    const th = tanV(lens.fov), ta = th * (view.w / view.h);
+    let x = 0.5 * view.w, y = 0.56 * view.h, h = 0;
+    const A = window.avatarGuide && window.avatarGuide.at;
+    if (guide.on) { x = guide.x; y = guide.y; h = guide.h; } else if (A && A.h > 1 && !O_tall && !O_stacked) { x = A.x; y = A.y - A.h * 0.46; h = A.h; }
+    const z = h > 1 ? clamp((BODY * view.h) / 2 / th / h, 3, 30) : 12;
+    return o.set(((x / view.w) * 2 - 1) * ta * z, (1 - (y / view.h) * 2) * th * z, -z).applyQuaternion(lens.q).add(lens.p);
+  }
+  function stepHand(dt) {
+    out.t += dt;
+    reframe(upThere(ship.p, upN));
+    let mx = key.right - key.left, my = key.up - key.down, go = key.go || key.boost || mx || my ? 1 : 0;
+    if (hold) {
+      const r = Math.min(view.w, view.h) * 0.46;
+      mx += clamp((hold.x - view.w / 2) / r, -1, 1);
+      my -= clamp((hold.y - view.h * 0.5) / r, -1, 1);
+      go = 1;
+    }
+    mx = clamp(mx, -1, 1);
+    my = clamp(my, -1, 1);
+    boostT = Math.max(0, boostT - dt);
+    const fast = key.boost || boostT > 0;
+    if (go) { out.moved = true; out.idle = 0; } else out.idle += dt;
+    // (the farther from everything the faster: the way between the areas is a long one)
+    let clear = out.d;
+    for (const S of SOLID) clear = Math.min(clear, a.subVectors(ship.p, S.c).length() - S.r);
+    const open = mix(1, FLY.far, ramp(clear, 190, 620));
+    const want = key.brake ? 0 : go ? (fast ? FLY.boost : FLY.cruise) * open : 0;
+    ship.speed += (want - ship.speed) * damp(want > ship.speed ? 1.9 : key.brake ? 3 : 1.2, dt);
+
+    // The nose: where the stick says; left alone, it levels on whatever it is heading for.
+    aim(ship.yaw, ship.pitch, F);
+    let to = null, best = 0.8;
+    for (const o of heads) {
+      const k = a.subVectors(o.c, ship.p).normalize().dot(F);
+      if (k > best) { best = k; to = o; }
+    }
+    let yv = mx * FLY.turn, pv = my * FLY.climb;
+    if (to && go) {
+      a.subVectors(to.c, ship.p);
+      if (!my) pv += clamp((pitchOf(a) - ship.pitch) * 1.3, -0.5, 0.5);
+      if (!mx && best > 0.955) yv += clamp(wrapPi(yawOf(a) - ship.yaw) * 1.1, -0.35, 0.35);
+    } else if (!my) pv -= ship.pitch * 0.5;
+    // too far from the road: brought round to it
+    let off = 1e9;
+    for (let i = 0; i < road.length - 1; i++) {
+      b.subVectors(road[i + 1], road[i]);
+      const t = clamp01(a.subVectors(ship.p, road[i]).dot(b) / b.lengthSq());
+      c.copy(road[i]).addScaledVector(b, t);
+      const d = c.distanceTo(ship.p);
+      if (d < off) { off = d; U.copy(c); }
+    }
+    const stray = clamp01((off - FLY.stray) / 160);
+    if (stray > 0) {
+      a.subVectors(U, ship.p);
+      yv = mix(yv, clamp(wrapPi(yawOf(a) - ship.yaw) * 1.6, -1.5, 1.5), stray);
+      pv = mix(pv, clamp((pitchOf(a) - ship.pitch) * 1.6, -1.2, 1.2), stray);
+    }
+    lost = stray > 0.3;
+    ship.yawV += (yv - ship.yawV) * damp(5.5, dt);
+    ship.pitchV += (pv - ship.pitchV) * damp(5.5, dt);
+    ship.yaw = wrapPi(ship.yaw + ship.yawV * dt);
+    ship.pitch += ship.pitchV * dt;
+    if (Math.abs(ship.pitch) > 1.1) ship.pitch += (Math.sign(ship.pitch) * 1.1 - ship.pitch) * damp(6, dt);
+    aim(ship.yaw, ship.pitch, F);
+    ship.v.lerp(a.copy(F).multiplyScalar(ship.speed), damp(4.5, dt));
+    ship.p.addScaledVector(ship.v, dt);
+
+    // the worlds: flown at, it goes in; grazed, it slides round
+    for (const W of worlds) {
+      const d = a.subVectors(ship.p, W.c).length();
+      a.divideScalar(d);
+      if (d < W.r * FLY.touch && ship.speed > 35 && -a.dot(F) > 0.5) { enter(W.i); return; }
+      const keep = W.r * 1.22;
+      if (d < keep) {
+        ship.p.copy(W.c).addScaledVector(a, keep);
+        const into = ship.v.dot(a);
+        if (into < 0) ship.v.addScaledVector(a, -into);
+      }
+    }
+    // the planets, and the moon: round them, never through
+    for (const S of SOLID) {
+      const d = a.subVectors(ship.p, S.c).length(), keep = S.r * S.keep;
+      if (d >= keep) continue;
+      a.divideScalar(d);
+      ship.p.copy(S.c).addScaledVector(a, keep);
+      const into = ship.v.dot(a);
+      if (into < 0) ship.v.addScaledVector(a, -into);
+      if (!my) ship.pitch += (0.06 - ship.pitch) * damp(3, dt);
+    }
+    // the gate: flown through, a push on toward the next area
+    a.subVectors(ship.p, GATE.c);
+    const side = Math.sign(a.dot(GATE.n));
+    if (out.side && side !== out.side && a.length() < GATE.r) { boostT = 1.8; flash = 0.3; shake = 0.5; sfx('portal-out'); }
+    out.side = side;
+    // the place it has got to: flown right at, or left to itself there, it lands
+    // (the one it has just set off from is only flown round, till it has been elsewhere)
+    const o = out.near;
+    if (out.start && o !== out.start) out.start = null;
+    if (o && out.moved && out.idle > (o === out.start ? 6 : o.world ? 3.2 : 1.5)) { land(o); return; }
+    if (o && !o.world) {
+      const d = a.subVectors(o.c, ship.p).length(), keep = o.r * 0.6;
+      if (o !== out.start && out.t > 1.2 && d < o.r * 0.9 + 10 && ship.speed > 35 && a.dot(F) > 0.45 * d) { land(o); return; }
+      if (d < keep) {
+        a.divideScalar(-d);
+        ship.p.copy(o.c).addScaledVector(a, keep);
+        const into = ship.v.dot(a);
+        if (into < 0) ship.v.addScaledVector(a, -into);
+      }
+    }
+    for (const o of space.rocks) {
+      const d2 = a.subVectors(ship.p, o.p).lengthSq(), need = o.r + 1.6;
+      if (d2 > need * need) continue;
+      a.normalize();
+      ship.p.copy(o.p).addScaledVector(a, need + 0.2);
+      ship.v.addScaledVector(a, -1.6 * Math.min(0, ship.v.dot(a)));
+      ship.speed *= 0.35;
+      shake = 1;
+      guide.bump = 1;
+      boostT = 0;
+      sfx('land');
+    }
+
+    const k = clamp01(ship.speed / FLY.boost), e0 = out.from ? 3.5 : mix(1.5, 3.5, ramp(out.t, 0.2, 1.6));
+    cam.yaw += wrapPi(ship.yaw - cam.yaw) * damp(3.3, dt);
+    cam.pitch += (ship.pitch - cam.pitch) * damp(3.3, dt);
+    ease(mix(12, 15.5, k), clamp(ship.yawV * 0.12, -0.2, 0.2), (view.tall ? -0.06 : -0.12) + ship.pitchV * 0.1, e0, dt);
+    cam.fov += (view.fov + 18 * k - cam.fov) * damp(3.5, dt);
+    ship.thrust += ((go ? (fast ? 1.4 : 0.95) : 0.4) - ship.thrust) * damp(6, dt);
+  }
+  let lost = false;
+
+  // ---------- the hoops ----------
+  let hoops = [], rings = [];
+  function layRoad() {
+    hoops = [];
+    rings = ringsOf(voyage);
+    road = wholeRoad(voyage);
+    if (chart) chart.lay();
+    const at = { p: START.p.clone(), v: new V3() };
+    const keep = { p: ship.p.clone(), v: ship.v.clone(), speed: ship.speed };
+    const all = [];
+    for (let i = 0; i <= worlds.length; i++) {
+      let C;
+      ship.p.copy(at.p);
+      ship.speed = 0;
+      if (i < worlds.length) C = plan(i);
+      else C = curve(ship.p, a.subVectors(GATE.c, ship.p).normalize().clone(), GATE.c, GATE.n.clone().negate());
+      for (let k = 0; k <= 40; k++) all.push(bez(C, k / 40, new V3()));
+      const n = i < worlds.length ? 5 : 4;
+      for (let k = 0; k < n; k++) {
+        const s = mix(0.3, 0.74, k / (n - 1)), p = bez(C, s, new V3());
+        hoops.push({ p, dir: bez(C, s + 0.01, new V3()).sub(p).normalize(), r: 9.5 + 1.5 * Math.sin(k * 1.7 + i), side: 0 });
+      }
+      at.p = C.c3.clone();
+      if (i === worlds.length) api.exit = C;
+    }
+    ship.p.copy(keep.p);
+    ship.v.copy(keep.v);
+    ship.speed = keep.speed;
+    space.layHoops(hoops);
+    space.layHoops(voyage.yearHoops(), 'years');
+    space.clearRoad([...all, ...voyage.road(40)], 26);
+    // (nor behind what is written over the projects, seen from where it hangs at each)
+    const said = stage.querySelector('.work-head');
+    if (!said || !said.offsetWidth) return;
+    let x = 0, y = 0;
+    for (let n = said; n && n !== stage; n = n.offsetParent) { x += n.offsetLeft; y += n.offsetTop; }
+    const sx = (v) => (v / view.w) * 2 - 1, sy = (v) => 1 - (v / view.h) * 2;
+    space.clearView(worlds.map((_, i) => {
+      const S = slot(i, 0);
+      return { p: S.cam.clone(), q: face(S.yaw, S.pitch, 0, new THREE.Quaternion()).clone(), th: tanV(), asp: view.w / view.h, boxes: [[sx(x - 20), sx(x + said.offsetWidth * 0.8), sy(y + said.offsetHeight + 16), sy(y - 16)]] };
+    }));
+  }
+  function stepHoops() {
+    hoops.forEach((h, i) => {
+      a.subVectors(ship.p, h.p);
+      const side = a.dot(h.dir);
+      if (h.side * side < 0 && Math.abs(side) < 60 && a.addScaledVector(h.dir, -side).length() < h.r * 1.05) {
+        space.lightHoop(i);
+        if (mode === 'hand') { boostT = 1.1; ship.speed = Math.max(ship.speed, FLY.boost * 0.8); sfx('jet-burst', { gain: 0.5 }); }
+      }
+      h.side = side;
+    });
+    // (and those of the years, which are only in the way of who flies by hand)
+    if (mode !== 'hand') return;
+    for (const h of rings) {
+      a.subVectors(ship.p, h.p);
+      const side = a.dot(h.dir);
+      if (h.side * side < 0 && Math.abs(side) < 60 && a.addScaledVector(h.dir, -side).length() < h.r * 1.05) { boostT = 1.1; ship.speed = Math.max(ship.speed, FLY.boost * 0.8); sfx('jet-burst', { gain: 0.5 }); }
+      h.side = side;
+    }
+  }
+
+  // ---------- into a world, and back out ----------
+  const Q0 = new THREE.Quaternion(), M0 = new THREE.Matrix4();
+  const lookAt = (from, to, q) => q.setFromRotationMatrix(M0.lookAt(from, to, UP));
+  function enter(i) {
+    if (mode === 'dive' || mode === 'inside' || mode === 'rise') return;
+    if (abroad()) { sync(chart.world(i)); landed(); }
+    lastIndex = i;
+    const W = worlds[i];
+    dest = i;
+    leg = null;
+    hold = null;
+    near = i;
+    mode = 'dive';
+    const n = new V3().subVectors(cam.p, W.c).normalize();
+    // (v0: where it is on the screen, and how far from us; end: where the camera stops)
+    show = { i, t: 0, v0: project(ship.p, new V3(), cam), c0: cam.p.clone(), q0: cam.q.clone(), f0: cam.fov, end: W.c.clone().addScaledVector(n, W.r * 1.36), lit: false };
+    sfx('takeoff');
+    say();
+  }
+  function stepDive(dt) {
+    const S = show, W = worlds[S.i];
+    S.t += dt;
+    const u = clamp01(S.t / FLY.dive);
+    const s2 = Math.pow(clamp01((u - 0.1) / 0.9), 2.2);
+    cam.p.lerpVectors(S.c0, S.end, s2);
+    lookAt(cam.p, W.c, Q0);
+    cam.q.copy(S.q0).slerp(Q0, smooth(u / 0.6));
+    cam.fov = S.f0 + 20 * u * u;
+    // It gathers itself, coming a little nearer, and goes: a swoop out to its side and in
+    // to the middle of the world ahead, rolling once about its way. Laid out in the
+    // camera's own terms (from where on the screen it was, how far off), which is falling
+    // in after it, so it is ahead of us, and on the screen, all the way down.
+    project(W.c, b, cam);
+    const k = smooth((u - 0.14) / 0.74), out = Math.sin(Math.PI * k), side = S.v0.x <= b.x ? -1 : 1;
+    const nx = mix(S.v0.x, b.x, k) + side * 0.16 * out, ny = mix(S.v0.y, b.y, k) - 0.2 * out * (1 - k);
+    const ground = cam.p.distanceTo(W.c) - W.r;
+    const z = Math.min(S.v0.z * (1 - 0.16 * Math.sin(Math.PI * clamp01(u / 0.3))) + 17 * Math.pow(ramp(u, 0.2, 0.95), 1.3), ground * 0.95);
+    const th = tanV(cam.fov), ta = th * (view.w / view.h);
+    a.copy(ship.p);
+    ship.p.set(nx * ta * z, ny * th * z, -z).applyQuaternion(cam.q).add(cam.p);
+    if (dt > 1e-4) ship.v.subVectors(ship.p, a).divideScalar(dt);
+    ship.speed = ship.v.length();
+    if (!S.lit && u >= 0.2) { S.lit = true; sfx('jet-burst'); }
+    b.subVectors(W.c, ship.p);
+    head(yawOf(b), pitchOf(b), 7, dt);
+    ship.yawV = side * 1.4 * Math.sin(TAU * clamp01((u - 0.1) / 0.8)); // (banked out, and in)
+    guide.spin = side * TAU * smooth((u - 0.34) / 0.4);
+    ship.thrust = 1 + 0.5 * u;
+    ship.rest *= 1 - damp(9, dt);
+    heat = ramp(u, 0.55, 0.95);
+    shake = Math.max(shake, 0.7 * heat);
+    flash = 0.72 * Math.pow(ramp(u, 0.84, 1), 1.6);
+    if (u >= 1) {
+      mode = 'inside';
+      S.t = 0;
+      flash = 0.72;
+      guide.spin = 0;
+      sfx('stunt-impact');
+      visited.add(WORLDS[S.i].key);
+      try { sessionStorage.setItem('abissal_worlds', [...visited].join(',')); } catch (e) { /* private mode */ }
+      paintRoute();
+      say();
+      if (api.onOpen) api.onOpen(nodes[S.i], portal);
+    }
+  }
+  // Inside: low over the ground, at the edge of its day, the sun just up. The page's
+  // scene with the video stands in front of it.
+  function lowOver(i, t, out) {
+    const W = worlds[i], sun = guide.sun;
+    a.crossVectors(sun, i === 2 ? W.pole : UP).normalize(); // (along the edge of the day)
+    b.crossVectors(a, sun).normalize();
+    const turn = t * 0.012 + 0.5 * i;
+    const n = c.copy(b).multiplyScalar(Math.cos(0.35 + turn)).addScaledVector(a, Math.sin(0.35 + turn)).addScaledVector(sun, 0.10).normalize();
+    const high = i === 1 ? 1.42 : i === 2 ? 1.12 : 1.15;
+    out.p.copy(W.c).addScaledVector(n, W.r * high);
+    // looking over the horizon, toward the sun
+    const fw = new V3().copy(sun).addScaledVector(n, -sun.dot(n)).normalize();
+    const dip = Math.acos(1 / high);
+    const to = new V3().copy(out.p).addScaledVector(fw, Math.cos(dip * 0.86)).addScaledVector(n, -Math.sin(dip * 0.86));
+    out.q.setFromRotationMatrix(M0.lookAt(out.p, to, n));
+  }
+  function stepInside(dt) {
+    show.t += dt;
+    lowOver(show.i, show.t, cam);
+    cam.fov = view.fov + 6;
+    ship.speed = 0;
+    ship.v.set(0, 0, 0);
+    heat *= 1 - damp(4, dt);
+    if (show.t > 0.05) flash *= 1 - damp(7.5, dt);
+    dim += (0.82 - dim) * damp(2, dt);
+  }
+  function leave() {
+    if (mode !== 'inside') return;
+    const i = show.i, W = worlds[i], S = slot(i, 0);
+    const n = new V3().subVectors(S.cam, W.c).normalize();
+    show = { i, t: 0, n, S, hit: W.c.clone().addScaledVector(n, W.r * 1.0), end: W.c.clone().addScaledVector(n, W.r * 1.36), side: new V3().crossVectors(n, UP).normalize() };
+    mode = 'rise';
+    dest = i;
+    flash = 0.6;
+    heat = 0.7;
+    sfx('portal-out');
+    say();
+  }
+  function stepRise(dt) {
+    const S = show, W = worlds[S.i];
+    S.t += dt;
+    const u = clamp01(S.t / FLY.rise), out = 1 - Math.pow(1 - u, 2.6);
+    a.copy(ship.p);
+    const s = 1 - Math.pow(1 - u, 2.1);
+    ship.p.lerpVectors(S.hit, S.S.p, s).addScaledVector(S.side, -W.r * (view.tall ? 0.06 : 0.2) * Math.sin(Math.PI * s)).addScaledVector(UP, W.r * 0.08 * Math.sin(Math.PI * s));
+    if (dt > 1e-4) ship.v.subVectors(ship.p, a).divideScalar(dt);
+    cam.p.lerpVectors(S.end, S.S.cam, out);
+    lookAt(cam.p, W.c, Q0);
+    face(S.S.yaw, S.S.pitch, 0, cam.q);
+    cam.q.slerp(Q0, 1 - smooth(u / 0.9));
+    cam.fov = view.fov + 18 * (1 - out);
+    ship.speed = ship.v.length() * (1 - u);
+    ship.yaw = wrapPi(yawOf(S.n));
+    ship.pitch = 0;
+    ship.yawV = ship.pitchV = 0;
+    ship.thrust = 1.2 - 0.7 * u;
+    ship.rest = smooth((u - 0.45) / 0.5);
+    flash *= 1 - damp(5, dt);
+    heat *= 1 - damp(5, dt);
+    dim += (1 - dim) * damp(5, dt);
+    if (u >= 1) {
+      const rest = ship.rest;
+      place(S.i);
+      ship.rest = rest;
+      settled = 0;
+      show = null;
+      dim = 1;
+      if (api.onLeft) api.onLeft();
+      if (visited.size === worlds.length && !allDone) { allDone = true; if (api.onAll) api.onAll(); }
+      say();
+    }
+  }
+  let allDone = visited.size === worlds.length;
+
+  // ---------- the voyage: the scroll flies the rest of the page ----------
+  const voyage = createVoyage(view);
+  const objects = createObjects({ space, voyage, view, low });
+  const panel = createPanel({ space, bar: document.querySelector('.topbar') });
+  const playKey = createPlay({ space, button: document.querySelector('.scene-play') });
+  const recLamp = createRec({ space, spots: [...document.querySelectorAll('.hud-rec i')] });
+  const chart = createChart(places, { voyage, objects });
+  const heads = [...chart.places, GATE]; // (what the nose levels on, flown by hand)
+  const V = { p: new V3(), q: new THREE.Quaternion(), fov: 50, step: new V3() };
+  const gate = (u, o) => bez(api.exit, u, o);
+  let own = 0; // how much of the view is the voyage's own (over the projects: none, the flight has it)
+  // (V: the voyage's camera at x, with the visitor's head, L, moving it)
+  function voyageAt(x, L, own1 = 1) {
+    if (x > 5 && x < 6) voyage.cross(x - 5, gate, V); else voyage.pose(x, V);
+    // a step aside, so that what is near slides over what is far; and a slow drift, never
+    // quite the same
+    const e = own1 * (x > 5 && x < 6 ? smooth((x - 5.8) / 0.2) : 1), near0 = view.tall ? 0.9 : 3.2, wide = x > 10 ? mix(near0, 34, smooth(x - 10)) : near0;
+    V.step.set((L.x + 0.30 * Math.sin(clock * 0.17)) * wide, (L.y * 0.7 + 0.24 * Math.sin(clock * 0.13 + 1)) * wide, 0).multiplyScalar(e).applyQuaternion(V.q);
+    if (own1 === 1) V.p.add(V.step);
+  }
+  function stepVoyage(O) {
+    lens.p.copy(cam.p);
+    lens.q.copy(cam.q);
+    lens.fov = cam.fov;
+    look1.x = O.look.x;
+    look1.y = O.look.y;
+    if (abroad() || (out.calm > 0 && mode === 'auto')) { own = 0; return; }
+    // (down the road the flight has not begun: it is all the voyage's, up to where it does)
+    own = s < 5 ? smooth((5 - s) / (mode === 'wait' ? 0.05 : 0.55)) : s >= 6 ? 1 : smooth((s - 5) / 0.18);
+    if (own <= 0) return;
+    voyageAt(s, O.look, own);
+    if (own < 1) V.p.add(V.step);
+    lens.p.lerp(V.p, own);
+    lens.q.slerp(V.q, own);
+    lens.fov = mix(lens.fov, V.fov, own);
+  }
+  // Somewhere else all at once (a link, the End key, the scrollbar pulled): no camera could
+  // follow that through all there is between. It goes dark in the rush, and comes out there.
+  const cut = { on: false, k: 0 };
+  let begun = false, fresh = true;
+  function stepCut(dt, O) {
+    if (!begun) { begun = true; s = O.s; return; }
+    // (by hand the page only follows: it is no journey of the view's. A link is)
+    if (abroad() && !O.jump && !cut.on) { cut.k = Math.max(0, cut.k - dt / 0.75); s = O.s; return; }
+    if (!cut.on && (O.jump || Math.abs(O.goal - s) > 1.7)) cut.on = true;
+    if (cut.on && cut.k >= 1 && abroad()) { landing = null; landed(); reset(); lastIndex = -1; }
+    if (cut.on) {
+      cut.k = Math.min(1, cut.k + dt / 0.32);
+      if (cut.k >= 1 && !O.jump && Math.abs(O.goal - O.s) < 0.1) { cut.on = false; s = O.s; fresh = true; }
+    } else {
+      cut.k = Math.max(0, cut.k - dt / 0.75);
+      s = O.s;
+    }
+  }
+
+  // ---------- a moment of it ----------
+  const vel = new V3(), qi = new THREE.Quaternion();
+  const head2 = { x: 0, y: 0 };
+  const jig = (t, k) => Math.sin(t * 31.7 + k) * 0.6 + Math.sin(t * 47.3 + k * 2.1) * 0.4;
+  // O: { s, goal: how far along the voyage the scroll is (eased, and where it is bound; see
+  //    flight-map.js); jump: a link is taking it elsewhere; look: { x, y } the visitor's
+  //    head; aside: a scene is open over the page; chart: the constellation over the hero;
+  //    k: how far the projects are in view; pinned; index: the scroll's world; away: the
+  //    guide is not here yet }
+  function frame(dt, O) {
+    dt = Math.min(dt, 0.05);
+    clock += dt;
+    born = Math.min(1, born + dt / 1.3);
+    canvas.style.opacity = smooth(born).toFixed(3);
+    O_stacked = O.stacked;
+    stepCut(dt, O);
+    warp = clamp01(s - 5);
+    const busy = mode === 'dive' || mode === 'inside' || mode === 'rise', by = abroad();
+    clear = born > 0.6 && !O.aside && !O.shut && !O.jump && !cut.on;
+    const there = clear && !busy && !(O.under && !by);
+    if (there !== controls.on) { controls.on = there; controls.root.classList.toggle('is-on', there); controls.key.tabIndex = there ? 0 : -1; }
+    const on = (O.k > 0.001 && s > 4 && s < 6) || busy;
+    // (the scroll taken up again: down, to wherever that is)
+    if (out.pulled) {
+      out.pulled = false;
+      if (mode === 'hand') land(null, O.pinned && s > 4.6 && s < 5.5 ? { i: O.index } : null);
+    }
+    if (mode === 'hand') {
+      out.sync -= dt;
+      const o = chart.nearest(ship.p, out.here);
+      out.d = o.d;
+      out.near = o.d < o.reach ? o : null;
+      if (out.sync < 0 && !cut.on) { out.sync = 0.3; chart.settle(); sync(o); choose(o); }
+      controls.offer(out.near && !out.near.world && out.near !== out.start ? out.near : null);
+    }
+    out.k += ((by ? 1 : 0) - out.k) * damp(5, dt);
+    out.page += ((roams() ? 1 : 0) - out.page) * damp(mode === 'hand' ? 7 : 4, dt);
+    if (out.k < 2e-3) out.k = 0;
+    if (out.page < 2e-3) out.page = 0;
+    // (down the road of the years it flies ahead of us too, stopping where we stop)
+    escorts = !busy && !by && s > 0.3 && s < 5 && !(on && s > 4 && mode !== 'wait' && own <= 0);
+    // (on a tall screen it is with us over all of AI Governada as well: its corner is only
+    // for the page's two ends)
+    O_tall = !!O.tall;
+    const orbits = O_tall && !busy && !by && s >= 5 && s < 10.16;
+    // (landing where it has a place of its own on the page, it is let go of on the way there)
+    const own1 = mode === 'home' && landing.late && !home3(s, seat3);
+    guide.on = (by ? !own1 : on && O.k > 0.6) || (escorts && !O.stacked) || orbits;
+    if (on !== live1) {
+      live1 = on;
+      stage.classList.toggle('is-live', on);
+      if (on && mode !== 'inside' && !by) {
+        if (O.index > 0 || warp > 0) { lastIndex = O.index; place(O.index); } else { lastIndex = -1; awayMax = clock + 4; reset(); }
+      }
+      if (!on && !by) freeHands();
+    }
+    shown = on || by;
+    if (shown) fly(dt, O);
+    if (busy && mode !== 'rise') { lens.p.copy(cam.p); lens.q.copy(cam.q); lens.fov = cam.fov; own = 0; } else stepVoyage(O);
+    out.calm = Math.max(0, out.calm - dt);
+    if (s < 4.4 && mode === 'auto' && out.calm <= 0) { reset(); lastIndex = -1; }
+    if (s < 5 && !busy) lead(dt);
+    stepRoad(dt);
+    see(dt, O);
+    if (orbits) tend(dt, O);
+  }
+  // Over AI Governada, on a tall screen: through the gate ahead of us, and by what each beat
+  // shows (px of the screen, its feet: flight-objects.js, post).
+  const N0 = { x: 0, y: 0, h: 0, yaw: 0.62, ok: false, v: 0, roll: 0, px: 0, road: 0 };
+  let O_tall = false, live1 = false;
+  function tend(dt, O) {
+    if (s < 5.015 && shown) { Object.assign(N0, { x: guide.x, y: guide.y, h: guide.h, yaw: guide.yaw, ok: true }); return; }
+    const b = clamp(s - 6, 0, 4), i = Math.min(3, Math.floor(b)), e = smooth(b - i), A = objects.post('beat', i), B = objects.post('beat', i + 1);
+    if (!A || !B) return;
+    let x = mix(A.x, B.x, e), h = mix(A.h, B.h, e), y = mix(A.y, B.y, e), fly = 0.55 * Math.sin(Math.PI * e), yaw = i === 2 || i === 1 ? mix(i === 1 ? 0.15 : -0.5, i === 1 ? -0.5 : 0.15, e) : 0.15;
+    if (s < 6) {
+      const w = smooth((s - 5.04) / 0.9), up = Math.sin(Math.PI * w);
+      if (!N0.ok) Object.assign(N0, { x: view.w * 0.5, y: view.h * 0.55, h: view.h * 0.14, yaw: 0.62 });
+      x = mix(N0.x, x, w);
+      y = mix(N0.y, y - h / 2, w) + h / 2 + view.h * 0.04 * up;
+      h = mix(N0.h, h, w) * (1 - 0.42 * up);
+      fly = Math.pow(up, 0.6);
+      yaw = mix(N0.yaw, 0.15, w) + (Math.PI - 0.4) * up;
+    } else if (s > 9.9) {
+      N0.ok = false;
+      y += Math.min(0, O.shift || 0); // (and up with the page, as that goes on)
+    }
+    // (from level to level it leans into it)
+    const v = dt > 1e-4 ? ((x - N0.px) / dt / view.w) + (Math.abs(b - 3) < 0.02 ? ((O.road - N0.road) / dt) * 3 : 0) : 0;
+    N0.v += (clamp(v, -2.5, 2.5) - N0.v) * damp(5, dt);
+    N0.px = x;
+    N0.road = O.road;
+    fly = Math.max(fly, 0.5 * smooth(Math.abs(N0.v) / 1.4));
+    Object.assign(guide, { x, y: y - h * 0.5, h, yaw: yaw + 0.5 * clamp(N0.v, -1, 1) * (1 - fly * 0.4), tilt: 0.14 + 0.62 * fly, roll: clamp(N0.v * 0.3, -0.5, 0.5), fly, rest: 1 - fly, thrust: 0.45 + 0.5 * fly, wind: 0 });
+    Object.assign(guide.spot, { x: guide.x, y: guide.y, h, yaw });
+    guide.look = null;
+    guide.bump = 0;
+  }
+  // What of the road there is to be seen: the ring of the next stop as we go to it, the hoops
+  // of the years between, the worlds from the last of them on. Stopped, none of it stands in
+  // the way of what there is there; flown by hand, all of it is there.
+  const roadK = { rings: [0, 0, 0, 0], years: 0, road: 1, worlds: 1, gov: 0 };
+  function stepRoad(dt) {
+    const e = Math.abs(s - Math.round(s)), go = s > 0.05 && s < 5 ? ramp(e, 0.04, 0.2) : 0;
+    const ease1 = (o, k, to, r = 7) => { o[k] += (to - o[k]) * damp(r, dt); if (Math.abs(to - o[k]) < 2e-3) o[k] = to; };
+    const all = roams();
+    for (let i = 0; i < 4; i++) ease1(roadK.rings, i, all ? 1 : s > i + 0.25 && s < i + 1.05 ? go : 0);
+    ease1(roadK, 'years', all ? 1 : s > 1 && s < 4 ? go : 0);
+    ease1(roadK, 'road', all ? 1 : ramp(s, 4.2, 4.6));
+    ease1(roadK, 'worlds', all || s > 5 ? 1 : ramp(s, 4.12, 4.62), all || out.k > 0 ? 3 : 12);
+    // (too near to be over the road of the projects: it comes up with the gate)
+    if (s > 5.02 && !abroad()) roadK.gov = 1; else ease1(roadK, 'gov', all ? 1 : 0, 3);
+    space.showRoad(roadK);
+  }
+  // Down the road of the years the guide flies ahead of us, and stops by each of its stations
+  // (E: where it is then, as it is drawn); and so on to where the projects begin.
+  const E = { p: new V3(), was: new V3(), x: 0, y: 0, d: 13, v: 0, back: 0, rest: 0, dx: 0, roll: 0, on: false };
+  // (at a station: where on the screen, how far off; [wide, tall])
+  const POST = { x: [0.19, 0.0], y: [-0.50, -0.12], d: [9.4, 13] };
+  const AT0 = { d: 13, x: 0, y: -0.1 };
+  let escorts = false;
+  const HOLD = { D: 13, sx: 0, sy: -0.1 }; // (between them: where the flight over the projects takes it up, see reset)
+  function lead(dt) {
+    const th = tanV(lens.fov), i = clamp(Math.round(s), 1, 4), e = s - i, k = view.tall ? 1 : 0;
+    const r = 1 - (e < 0 ? ramp(-e, 0.05, 0.26) : ramp(e, 0.05, 0.22));
+    // on its way it swings out, over to where the next one comes up
+    const sway = Math.sin(Math.PI * (s - Math.floor(s))) * (Math.floor(s) % 2 ? 1 : -1) * (s > 1 && s < 4 ? 1 : 0);
+    AT0.d = POST.d[k];
+    AT0.x = POST.x[k];
+    AT0.y = POST.y[k];
+    // (on a tall screen: over the corner of its card, as large as there is room for)
+    const T = objects.post('year', i - 1);
+    if (T) {
+      AT0.d = (BODY * view.h) / 2 / th / T.h;
+      AT0.x = (T.x / view.w) * 2 - 1;
+      AT0.y = 1 - ((T.y - T.h * 0.5) / view.h) * 2;
+    }
+    const d = mix(HOLD.D, AT0.d, r), x = mix(HOLD.sx + 0.16 * sway, AT0.x, r), y = mix(HOLD.sy - 0.10 * Math.abs(sway), AT0.y, r);
+    E.x = x;
+    E.y = y;
+    E.d = d;
+    E.p.set(x * th * (view.w / view.h) * d, y * th * d, -d).applyQuaternion(lens.q).add(lens.p);
+    const pace = dt > 1e-4 ? E.was.distanceTo(E.p) / dt : 0, away = a.subVectors(E.p, E.was).applyQuaternion(qi.copy(lens.q).invert()).z;
+    E.was.copy(E.p);
+    // (its pace is the scroll's: calm, flat out, or back the way it came)
+    E.v += (clamp(fresh || pace > 4000 ? 0 : pace, 0, 190) * smooth((5 - s) / 0.12) - E.v) * damp(5, dt);
+    if (pace > 12) E.back += ((away > 0 ? 1 : 0) - E.back) * damp(6, dt); else E.back += (0 - E.back) * damp(3, dt);
+    E.rest = r * (1 - 0.8 * smooth(E.v / 120));
+    if (dt > 1e-4) E.roll += (clamp(((x - E.dx) / dt) * 0.9, -0.55, 0.55) - E.roll) * damp(5, dt);
+    E.dx = x;
+    if (mode !== 'wait') return;
+    ship.p.copy(E.p);
+    eul.setFromQuaternion(lens.q);
+    ship.yaw = -eul.y;
+    ship.pitch = eul.x;
+    ship.speed = E.v;
+    ship.thrust = 0.45 + 0.45 * smooth(E.v / 150);
+  }
+  // The flight over the projects: a moment of it.
+  function fly(dt, O) {
+    if (O.index !== lastIndex && O.pinned && !abroad() && out.calm <= 0) {
+      if (mode === 'wait') { waited = O.away && clock < awayMax ? 0 : waited + dt; if (waited > FLY.wait || O.index > 0) { lastIndex = O.index; goTo(O.index); } } else {
+        if (lastIndex >= 0) goTo(O.index);
+        lastIndex = O.index;
+      }
+    }
+    if (mode === 'wait') {
+      ship.p.copy(START.p).addScaledVector(UP, Math.sin(clock * 0.7) * 0.15);
+      cam.yaw = START.yaw + 0.02 * Math.sin(clock * 0.2);
+      ship.rest += (0 - ship.rest) * damp(4, dt);
+      ship.thrust = 0.45;
+    } else if (mode === 'auto') stepAuto(dt);
+    else if (mode === 'hand') stepHand(dt);
+    if (mode === 'home') { stepHome(dt); flash *= 1 - damp(6, dt); heat *= 1 - damp(6, dt); }
+    if (mode === 'wait' || mode === 'auto' || mode === 'hand') {
+      // (off from over a planet, or leaning into its shadow, it rights itself slowly)
+      cam.roll += (clamp(-ship.yawV * 0.1, -0.16, 0.16) - cam.roll) * damp(mode === 'hand' ? mix(4, 1.3, ramp(Math.abs(cam.roll), 0.16, 0.5)) : 4, dt);
+      frameCam();
+      stepHoops();
+      // stopped at a world, it turns round to us and looks over at it
+      ship.rest += ((mode === 'auto' && (!leg || leg.t / leg.T > 0.9) ? 1 : 0) - ship.rest) * damp(mode === 'auto' && !leg ? 3 : 6, dt);
+      flash *= 1 - damp(6, dt);
+      heat *= 1 - damp(6, dt);
+      dim += (1 - dim) * damp(4, dt);
+    } else if (mode === 'dive') stepDive(dt);
+    else if (mode === 'rise') stepRise(dt);
+    if (mode === 'inside') stepInside(dt);
+
+    // whose card is up
+    let n = -1;
+    if (mode === 'auto') { if (!leg || leg.t / leg.T > 0.72) n = dest; } else if (mode === 'hand') {
+      let bestD = FLY.near;
+      // (one it is flying away from is no longer the one it is at)
+      for (const W of worlds) {
+        const d = ship.p.distanceTo(W.c) / W.r;
+        if (d < bestD && (ship.speed < 30 || a.subVectors(W.c, ship.p).dot(ship.v) > -0.25 * d * W.r * ship.speed)) { bestD = d; n = W.i; }
+      }
+    } else if (mode === 'rise') { if (show.t / FLY.rise > 0.7) n = dest; }
+    if (warp > 0.02) n = -1;
+    if (n !== near || first) setNear(n);
+
+  }
+  // What is seen: through that camera or the voyage's own, and what the guide is drawn by.
+  let idle = 0;
+  function see(dt, O) {
+    // its shake: speed, a knock, the air of a world
+    shake *= 1 - damp(4.5, dt);
+    const sp = shown && mode !== 'home' ? clamp01(ship.speed / 340) * (1 - own) : 0, jog = (0.0011 * sp * sp + 0.011 * shake) * (mode === 'inside' ? 0 : 1);
+    if (jog > 1e-5) lens.q.multiply(qi.setFromEuler(eul.set(jig(clock, 1) * jog, jig(clock, 5) * jog, jig(clock, 9) * jog)));
+
+    vel.subVectors(lens.p, cam.was).divideScalar(Math.max(dt, 1e-3));
+    if (fresh) { fresh = false; vel.set(0, 0, 0); cam.v.set(0, 0, 0); }
+    if (vel.length() > 2500) vel.setLength(mode === 'inside' ? 0 : own > 0.5 || abroad() ? 2500 : 300);
+    cam.was.copy(lens.p);
+    cam.v.lerp(vel, damp(14, dt));
+    const pace = cam.v.length();
+    const fast = mode === 'dive' ? clamp01(show.t / FLY.dive) : Math.pow(sp, 1.6) * 0.9 + 0.8 * (mode === 'home' ? 1 : own) * Math.pow(clamp01(pace / 1900), 1.4);
+    const cross = smooth(warp / 0.4) * (1 - smooth((warp - 0.62) / 0.34));
+    rush += (fast + 0.85 * cross + (cut.on ? 1.2 : 0.5) * cut.k - rush) * damp(8, dt);
+
+    // where the guide is on the screen
+    qi.copy(lens.q);
+    eul.setFromQuaternion(tipped ? qi.premultiply(Gi) : qi);
+    guide.light.copy(guide.sun).applyQuaternion(qi.copy(lens.q).invert());
+    if (shown || escorts) {
+      project(ship.p, a);
+      const f = view.h / 2 / tanV(lens.fov);
+      guide.h = clamp((BODY * f) / Math.max(1, a.z), 3, view.h * 0.6);
+      guide.x = (a.x * 0.5 + 0.5) * view.w;
+      guide.y = (0.5 - a.y * 0.5) * view.h;
+      const rel = wrapPi(ship.yaw + eul.y), relP = ship.pitch - eul.x;
+      const flat = mode === 'dive' ? 1 : mode === 'rise' ? 1 - ship.rest : smooth(ship.speed / 190);
+      const r = ship.rest;
+      guide.yaw = mix(Math.PI - clamp(rel, -1.5, 1.5), mode === 'home' ? 0.72 : 0.62, r);
+      if (mode === 'rise') guide.yaw = mix(0.1, 0.62, r); // (it comes out of there toward us)
+      guide.tilt = mix(0.3 + 0.62 * flat - clamp(relP, -0.7, 0.7) * 0.8, 0.16, r);
+      guide.roll = clamp(-ship.yawV * 0.42, -0.75, 0.75) * (1 - r);
+      guide.fly = flat * (1 - r);
+      guide.rest = r;
+      guide.thrust = ship.thrust;
+      guide.wind = pace;
+      if (escorts) {
+        // (with us on the road, all of it or in part: coming back from the first world)
+        const w = mode === 'wait' ? 1 : own, f1 = smooth(E.v / 150) * (1 - E.rest);
+        project(E.p, a);
+        const at = (from, to) => mix(from, to, w);
+        guide.h = at(guide.h, clamp((BODY * f) / Math.max(1, a.z), 3, view.h * 0.6));
+        guide.x = at(guide.x, (a.x * 0.5 + 0.5) * view.w);
+        guide.y = at(guide.y, (0.5 - a.y * 0.5) * view.h);
+        guide.rest = at(guide.rest, E.rest);
+        guide.fly = at(guide.fly, f1);
+        guide.yaw = at(guide.yaw, mix(mix(Math.PI, 0.1, smooth(E.back)), 0.72, smooth(E.rest)));
+        guide.tilt = at(guide.tilt, mix(0.3 + 0.62 * f1, 0.12, E.rest));
+        guide.roll = at(guide.roll, -E.roll * (1 - E.rest));
+        guide.thrust = 0.42 + 0.5 * smooth(E.v / 150);
+      }
+      // (and where a journey of its own to here should end: with the flight in the air, or
+      // the camera away from it, the place it comes to a stop at)
+      const spot = guide.spot;
+      if (mode === 'inside' || mode === 'rise' || warp > 5e-4 || (own > 5e-4 && mode === 'auto' && !escorts)) {
+        const S = slot(dest, 0, S1);
+        spot.x = (S.sx * 0.5 + 0.5) * view.w;
+        spot.y = (0.5 - S.sy * 0.5) * view.h;
+        spot.h = (BODY * view.h) / 2 / tanV() / S.D;
+        spot.yaw = 0.62;
+      } else { spot.x = guide.x; spot.y = guide.y; spot.h = guide.h; spot.yaw = guide.yaw; }
+      // (stopped, it looks over at the world)
+      if (r > 0.5 && !escorts && (mode === 'auto' || mode === 'rise')) {
+        project(worlds[dest].c, b);
+        guide.look = guide.look || { x: 0, y: 0 };
+        guide.look.x = (b.x * 0.5 + 0.5) * view.w;
+        guide.look.y = (0.5 - b.y * 0.5) * view.h;
+      } else if (escorts && E.rest > 0.6) {
+        // (or at the station it stops by)
+        project(objects.things[clamp(Math.round(s), 1, 4) - 1].c, b);
+        guide.look = guide.look || { x: 0, y: 0 };
+        guide.look.x = (b.x * 0.5 + 0.5) * view.w;
+        guide.look.y = (0.5 - b.y * 0.5) * view.h;
+      } else guide.look = null;
+      guide.bump *= 1 - damp(3, dt);
+    }
+
+    // what it heads for, on the screen: speed is smeared out from there
+    if (own > 0.5 || mode === 'home') b.copy(cam.v).multiplyScalar(300 / Math.max(pace, 1)).add(lens.p);
+    else if (mode === 'dive') b.copy(worlds[show.i].c);
+    else aim(ship.yaw, ship.pitch, b).multiplyScalar(300).add(ship.p);
+    project(b, b);
+    const hk = damp(6, dt), ahead = b.z > 0 && mode !== 'inside' && (own <= 0.5 || pace > 30);
+    head2.x += ((ahead ? clamp(b.x, -0.8, 0.8) : 0) - head2.x) * hk;
+    head2.y += ((ahead ? clamp(b.y, -0.8, 0.8) : 0) - head2.y) * hk;
+
+    say();
+    if (shown) hud(dt, O);
+
+    // Half the frames are plenty behind the open video; and on a phone, wherever the view
+    // only drifts.
+    half = !half;
+    idle += dt;
+    const drifting = low && !shown && pace < 14 && cut.k === 0 && born >= 1;
+    if (half && !objects.stirred && ((mode === 'inside' && flash < 0.02) || drifting)) return;
+    const looking = (s < 5 ? 1 - smooth(s / 0.85) : smooth((s - 5.5) / 0.42)) * (1 - out.k);
+    // (stacked, the page's text runs over all of it: held down there)
+    const under = abroad() ? 1 : O.stacked ? 1 - 0.42 * smooth((s - 5.6) / 0.4) - 0.12 * looking - (s > 10 && s < 11 ? 0.16 * Math.sin(Math.PI * (s - 10)) : 0) : O.tall ? 1 - 0.42 * smooth((s - 10.3) / 0.6) : 1;
+    veil += ((O.aside ? 0.5 : 1) * under - veil) * damp(4, idle);
+    objects.step(idle, { s, b: s > 10 ? 4 : clamp(s - 6, 0, 4), phase: O.phase, layer: O.layer, road: O.road, seat: O.seat, shift: O.shift, aside: O.aside, page: O.page * (1 - out.page), fade: O.page, free: roams(), keys: controls.on ? 1 : 0, help: controls.on && helps ? 1 : 0, offer: controls.on && controls.offered ? 1 : 0, marks: mode === 'hand' || (s > 4.5 && s < 5.4 && stage.matches('.is-live.is-pinned')), near: shown && stage.classList.contains('has-near') && warp < 0.02 && mode !== 'inside' && mode !== 'dive' ? near : -1, lens, guide: guideAt() });
+    panel.step(idle);
+    panel.paint();
+    playKey.step(idle);
+    playKey.paint();
+    recLamp.paint();
+    space.render({
+      cam: lens, vel: cam.v, rush: Math.min(rush, 2.2), heat, flash, dim: dim * veil * Math.pow(1 - 0.94 * smooth(cut.k), 1.5), head: head2, warp: Math.max(cross, cut.k),
+      open: (mode === 'dive' || mode === 'inside') && show.i === 1 ? 1 : near === 1 ? 0.25 : 0,
+      lit: visited.size === worlds.length ? 1 : warp > 0 ? 1 : visited.size * 0.15,
+      calm: looking,
+    }, idle);
+    drawOver(idle, O);
+    space.showDeck({ ...objects.deck, dim: Math.pow(1 - 0.94 * smooth(cut.k), 1.5) });
+    space.seal();
+    idle = 0;
+    watch(dt);
+  }
+  let veil = 1;
+
+  // ---------- light over it: the page's own figures (engine.js), drawn into the same picture ----------
+  let over = null;
+  const c0 = new V3(), q0 = new THREE.Quaternion();
+  function drawOver(dt, O) {
+    if (!over) return;
+    // (the constellation is of this sky: it stays where it is in it as the view turns away)
+    const C = O.chart, th = tanV();
+    c0.set(C.x * th, C.y * th, -1).normalize().applyQuaternion(voyage.first.q).applyQuaternion(q0.copy(lens.q).invert());
+    const z = -c0.z, tl = tanV(lens.fov);
+    if (z > 0.15) over.setChart(c0.x / z / tl, c0.y / z / tl, C.s * (th / tl), C.k); else over.setChart(9, 9, C.s, 0);
+    over.target.climb = over.value.climb = 0;
+    if (cut.k > 0) over.target.warp = Math.max(over.target.warp, smooth(cut.k));
+    // (its figures are for the hero and the end: between them there are the things themselves)
+    const k = (s < 5 ? 1 - smooth((s - 0.2) / 0.5) : smooth((s - 10.2) / 0.6)) * (1 - smooth(out.k * 1.4)) * (1 - smooth(cut.k * 1.6)) * smooth(born * 2 - 1);
+    space.renderer.resetState();
+    over.render(dt, k);
+    space.renderer.resetState();
+  }
+  // where the guide is, wherever it is drawn: from its place on the screen and its size there
+  const gp = new V3();
+  function guideAt() {
+    if (shown || escorts) return ship.p;
+    if (O_tall) {
+      if (!guide.on) return gp.copy(lens.p);
+      const t = tanV(lens.fov), z = (BODY * view.h) / 2 / t / Math.max(guide.h, 1);
+      return gp.set(((guide.x / view.w) * 2 - 1) * t * (view.w / view.h) * z, (1 - (guide.y / view.h) * 2) * t * z, -z).applyQuaternion(lens.q).add(lens.p);
+    }
+    const G = window.avatarGuide && window.avatarGuide.at;
+    if (!G || !(G.h > 1) || O_stacked) return gp.copy(lens.p);
+    const th = tanV(lens.fov), d = (BODY * view.h) / 2 / th / G.h;
+    return gp.set(((G.x / view.w) * 2 - 1) * th * (view.w / view.h) * d, (1 - ((G.y - G.h * 0.4) / view.h) * 2) * th * d, -d).applyQuaternion(lens.q).add(lens.p);
+  }
+  let O_stacked = false;
+  // to the screen: x, y -1..1; z how far along the view (behind it: negative)
+  function project(p, out, E = lens) {
+    a.subVectors(p, E.p).applyQuaternion(qi.copy(E.q).invert());
+    const z = -a.z, th = tanV(E.fov), d = Math.max(Math.abs(z), 1e-3);
+    return out.set(a.x / d / (th * (view.w / view.h)), a.y / d / th, z);
+  }
+
+  // Slow for a while: fewer pixels. (Never back up in the same visit: that would flicker.)
+  function watch(dt) {
+    quality.hold += dt;
+    quality.avg += (dt - quality.avg) * 0.05;
+    if (quality.hold < 2.5 || document.hidden) return;
+    if (quality.avg > 0.0225 && quality.step < quality.scale.length - 1) {
+      quality.step++;
+      quality.hold = 0;
+      quality.avg = 0.016;
+      resize(view.w, view.h);
+    }
+  }
+  const fitOver = () => { if (over) { over.setQuality({ dpr: view.dpr, count: Math.round(over.most * [1, 1, 0.8, 0.65, 0.5][quality.step]) }); over.resize(view.w, view.h); } };
+  function resize(w, h) {
+    const was = view.tall, fresh = view.w === 1;
+    view.w = w;
+    view.h = h;
+    view.tall = w / h < 0.92;
+    view.fov = view.tall ? 58 : 50;
+    let dpr = Math.min(window.devicePixelRatio || 1, quality.scale[quality.step]);
+    dpr = Math.min(dpr, Math.sqrt((low ? 1.3e6 : 3.6e6) / (w * h))); // (a very large screen: not all of it)
+    view.dpr = dpr;
+    space.resize(w, h, dpr);
+    fitOver();
+    if (fresh || was !== view.tall) {
+      voyage.lay();
+      space.places.moon.group.position.copy(space.places.moon.c);
+      layRoad();
+      if (!fresh && mode === 'auto') { leg = null; place(dest); }
+    }
+    objects.lay();
+  }
+
+  // ---------------------------------------------------------------------------
+  // The panel
+  // ---------------------------------------------------------------------------
+  const make = (tag, cls, html = '', attrs = {}) => {
+    const n = document.createElement(tag);
+    n.className = cls;
+    n.innerHTML = html;
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    return n;
+  };
+  const titles = nodes.map((n) => n.querySelector('.project-title').textContent.trim());
+  const shorts = nodes.map((n, i) => n.dataset.short || titles[i]);
+  const layer = make('div', 'flight-hud');
+  // the worlds, marked where they are (the same as the route's buttons, for the eye)
+  const marks = make('div', 'marks', '', { 'aria-hidden': 'true' });
+  // (i: the world it is, -1 the gate; -2 a place of another area, which only who flies by hand
+  // is shown)
+  const AREAS = ['inicio', 'historia', 'projetos', 'ai-governada', 'contato'], AREA = { historia: 'Linha do tempo', projetos: 'Projetos', 'ai-governada': 'AI Governada' };
+  const marked = [...WORLDS.map((w, i) => ({ c: w.c, r: w.r, i, n: String(i + 1).padStart(2, '0'), name: shorts[i], place: chart.world(i) })), { c: GATE.c, r: GATE.r * 1.1, i: -1, n: '', name: 'AI Governada', place: null }, ...chart.places.filter((o) => !o.world).map((o) => ({ c: o.c, r: o.r, i: -2, n: '', name: o.name, place: o }))].map((o) => {
+    o.el = make('button', `mark${o.i === -1 ? ' is-gate' : ''}`, `<i class="mark-box"></i><span class="mark-tag mono"><b>${o.n ? `<em>${o.n}</em> ` : ''}${o.name}</b><small></small></span><svg class="mark-arrow" viewBox="0 0 16 16"><path d="M4 2l8 6-8 6z"/></svg>`, { type: 'button', tabindex: '-1' });
+    o.word = o.el.querySelector('b');
+    o.off = o.i === -2;
+    o.far = o.el.querySelector('small');
+    o.tag = o.el.querySelector('.mark-tag');
+    hear(o.el, 'click', () => { if (held) return; if (mode === 'hand') visit(o.place || chart.at(6)); else if (o.i === -1) { if (api.onGate) api.onGate(); } else if (o.i >= 0) ask(o.i); });
+    marks.append(o.el);
+    return o;
+  });
+  const call = (o, name, n = '') => { if (o.said === name + n) return; o.said = name + n; o.word.innerHTML = `${n ? `<em>${n}</em> ` : ''}${name}`; };
+  // By hand: which of all the places are marked. Of the area it is in, each; of those before
+  // and after it, one for all of it, till they are near. (Any other is a link of the menu
+  // away.) Of those out of sight, the two nearest and those two areas.
+  function choose(here) {
+    const by = mode === 'hand', best = {};
+    if (!by) { for (const o of marked) { o.off = o.i === -2; call(o, o.name, o.n); } return; }
+    for (const o of marked) if (o.place && (!best[o.place.id] || o.place.d < best[o.place.id].place.d)) best[o.place.id] = o;
+    const at1 = AREAS.indexOf(here.id);
+    for (const o of marked) {
+      o.points = false;
+      if (!o.place) { o.off = Math.min(best.projetos.place.d, best['ai-governada'].place.d) > 1300; call(o, 'Portal'); continue; }
+      const B = best[o.place.id], far = !!AREA[o.place.id] && B.place.d > 640, by1 = Math.abs(AREAS.indexOf(o.place.id) - at1);
+      o.off = by1 > 1 || (far && B !== o);
+      call(o, far ? AREA[o.place.id] : o.name, far ? '' : o.n);
+      if (!o.off && B === o && by1 === 1) o.points = true;
+    }
+    marked.filter((o) => o.place && !o.off && !o.points && o.place !== out.near).sort((p, q) => p.place.d - q.place.d).slice(0, view.tall ? 1 : 2).forEach((o) => { o.points = true; });
+  }
+  const sight = make('div', 'sight', '<i></i><i></i>', { 'aria-hidden': 'true' });
+  const portal = make('div', 'flight-portal', '<img alt="" />', { 'aria-hidden': 'true' });
+  const portalImg = portal.firstElementChild;
+  // the route: every world, in order; the way in for a keyboard or a screen reader too
+  const route = make('nav', 'route-bar mono', `<ol>${shorts.map((n, i) => `<li><button type="button" data-i="${i}"><span class="route-n">${String(i + 1).padStart(2, '0')}</span><span class="route-name">${n}</span></button></li>`).join('')}</ol>`, { 'aria-label': 'Rota pelos projetos' });
+  const stops = [...route.querySelectorAll('button')];
+  stops.forEach((n, i) => { n.setAttribute('aria-label', `Voar até ${titles[i]}`); hear(n, 'click', () => ask(i)); });
+  const controls = createControls({
+    hear,
+    onKey() {
+      if (mode === 'hand') { land(out.near || chart.nearest(ship.p, out.here)); return; }
+      stickOut(true);
+      if (!takeOff()) stickOut(false);
+    },
+    onNear() { if (controls.offered) land(controls.offered); },
+  });
+  const { help, live } = controls;
+  layer.append(marks, sight, portal);
+  objects.mark({ marked, sight, root: layer });
+  stage.prepend(layer);
+  const bar = make('div', 'flight-bar');
+  bar.append(route);
+  stage.append(bar);
+  const deckEl = stage.querySelector('.deck'), keepOff = [stage.querySelector('.work-head'), deckEl, route, help, controls.key, controls.near];
+  nodes.forEach((n) => {
+    const cta = n.querySelector('.cta');
+    n.ctaWas = cta.textContent;
+    cta.textContent = 'Entrar no mundo';
+    cta.after(make('span', 'flight-hint', 'ou <kbd>E</kbd>', { 'aria-hidden': 'true' }));
+  });
+  const coarse = matchMedia('(hover: none), (pointer: coarse)');
+  // a world asked for: there already, in; or on its way
+  function ask(i) {
+    if (mode === 'dive' || mode === 'inside' || mode === 'rise') return;
+    if (near === i && api.pinned && ship.p.distanceTo(worlds[i].c) < worlds[i].r * 9) { enter(i); return; }
+    if (mode === 'hand') { land(chart.world(i)); return; }
+    lastIndex = i;
+    if (api.onAsk) api.onAsk(i);
+    if (mode === 'auto' && dest === i && !leg) return;
+    goTo(i);
+  }
+
+  let first = true;
+  function setNear(i) {
+    first = false;
+    near = i;
+    nodes.forEach((n, j) => n.classList.toggle('is-active', j === i));
+    stage.classList.toggle('has-near', i >= 0);
+    if (i >= 0) {
+      portalImg.src = nodes[i].querySelector('.project-media img').src.replace(/-960(?=\.webp)/, '-640');
+      if (mode === 'auto' || mode === 'hand') live.textContent = `Chegando a ${titles[i]}`;
+      if (api.onNear) api.onNear(i);
+    }
+    paintRoute();
+  }
+  function paintRoute() {
+    stops.forEach((n, i) => {
+      const here = mode !== 'hand' ? dest === i : near === i;
+      n.classList.toggle('is-here', here);
+      n.classList.toggle('is-seen', visited.has(WORLDS[i].key));
+      if (here) n.setAttribute('aria-current', 'step'); else n.removeAttribute('aria-current');
+    });
+    stage.classList.toggle('is-all', visited.size === worlds.length);
+  }
+  // the line of help, by who flies
+  let helps = false, starts = false;
+  function say() {
+    const touch = coarse.matches, over2 = api.pinned && s > 4.5 && s < 5.04;
+    const t = mode === 'hand'
+      ? lost ? 'Longe demais: voltando para a rota' : touch ? 'Arraste para voar · chegue perto para pousar' : '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> ou segure o mouse · <kbd>Shift</kbd> turbo · role a página para pousar'
+      : mode === 'home' ? (landing.name ? `Pousando: ${landing.name}` : 'Voltando para a página')
+        : touch ? 'Toque num mundo para voar até ele' : 'Segure o mouse ou use <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> para pilotar';
+    // (over an area with text of its own it is only the key; how it is done is said at the
+    // start, over the projects and to who is flying)
+    const h = mode === 'hand' || mode === 'home' || over2 || (!touch && !O_stacked && s < 0.3);
+    if (h !== helps) { helps = h; controls.root.classList.toggle('has-help', h); }
+    const first1 = s < 0.6 && !abroad();
+    if (first1 !== starts) { starts = first1; controls.root.classList.toggle('at-start', first1); }
+    if (!controls.say(t)) return;
+    objects.hints([...help.querySelectorAll('kbd')]);
+    paintRoute();
+  }
+  const sayMode = () => {
+    stage.classList.toggle('is-pinned', api.pinned);
+    stage.classList.toggle('is-hand', mode === 'hand');
+    stage.classList.toggle('is-away', warp > 0.04 || mode === 'dive' || mode === 'inside' || (mode === 'rise' && show.t < FLY.rise * 0.6));
+  };
+
+  // Names never over one another, nor over what is written on the panel: the nearest first,
+  // and what has no room only shows its frame.
+  const tagRects = [], headBox = [0, 0, 0, 0], deckBox = [0, 0, 0, 0];
+  function clearTags() {
+    tagRects.length = 0;
+    const hq = keepOff[0].getBoundingClientRect();
+    headBox[0] = hq.left - 24; headBox[1] = hq.top - 24; headBox[2] = hq.right + 24; headBox[3] = hq.bottom + 30;
+    const dq = deckEl.getBoundingClientRect();
+    deckBox[0] = dq.left - 34; deckBox[1] = dq.top - 34; deckBox[2] = dq.right + 34; deckBox[3] = dq.bottom + 34;
+    for (const n of keepOff) {
+      if (n === deckEl && near < 0) continue;
+      const q = n.getBoundingClientRect();
+      if (q.width) tagRects.push([q.left - 10, q.top - 6, q.right + 10, q.bottom + 6]);
+    }
+    if (guide.on) tagRects.push([guide.x - guide.h * 0.3, guide.y - guide.h * 0.55, guide.x + guide.h * 0.3, guide.y + guide.h * 0.5]);
+    const order = marked.filter((o) => !o.hide && !o.off).sort((p, q) => (q.is ? 1 : 0) - (p.is ? 1 : 0) || (q.i === dest) - (p.i === dest) || p.d - q.d);
+    const darts = [], discs = marked.filter((o) => o.i >= 0 && !o.hide && !o.off && !o.out && o.R > 70);
+    const over = (b) => tagRects.some((q) => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]);
+    for (const o of order) {
+      // (two pointers to one side: the nearer of them)
+      const crowd = o.out && darts.some((q) => Math.hypot((q[0] - o.mx) * 0.7, (q[1] - o.my) * 0.6) < 62);
+      if (crowd !== o.crowd) { o.crowd = crowd; o.el.classList.toggle('is-crowd', crowd); }
+      if (crowd) continue;
+      if (o.out) darts.push([o.mx, o.my]);
+      const w = o.tag.offsetWidth, h = o.tag.offsetHeight;
+      // (at the edge of the screen its name keeps inside it)
+      // (nor over a nearer world: then from the other end of its frame)
+      const l0 = o.out ? o.mx - w / 2 : o.mx - o.s / 2, t = o.out ? o.my + 26 : o.my - o.s / 2 - 8 - h;
+      const fit = (x) => { const l = clamp(x, 10, Math.max(10, view.w - w - 10)); return [l - 6, t - 2, l + w + 6, t + h + 2]; };
+      const hits = (b) => over(b) || !o.out && discs.some((q) => q !== o && q.d < o.d && Math.hypot(clamp(q.x, b[0], b[2]) - q.x, clamp(q.y, b[1], b[3]) - q.y) < q.R + 8);
+      let box = fit(l0), mute = hits(box);
+      if (mute && !o.out) { const other = fit(o.mx + o.s / 2 - w); if (!hits(other)) { box = other; mute = false; } }
+      const dx = Math.round(box[0] + 6 - l0);
+      if (dx !== o.dx) { o.dx = dx; o.el.style.setProperty('--dx', `${dx}px`); }
+      if (mute !== o.mute) { o.mute = mute; o.el.classList.toggle('is-mute', mute); }
+      if (!mute) tagRects.push(box);
+    }
+  }
+
+  const km = (d) => { const n = Math.round((d * KM) / 1000); return n < 1 ? 'órbita' : `${n} mil km`; };
+  let hudT = 0;
+  function hud(dt) {
+    hudT += dt;
+    const text = hudT > 0.12;
+    if (text) hudT = 0;
+    say();
+    sayMode();
+    const by = mode === 'hand', host = by && !api.pinned ? controls.root : stage;
+    if (layer.parentNode !== host) host.prepend(layer);
+    const pad = view.tall ? 34 : 70, short = !view.tall && view.h < 560, top = view.tall ? 150 : short ? 88 : 110, foot = view.tall ? (by && near < 0 ? view.h - 190 : view.h * 0.56) : view.h - (short ? 84 : by && controls.offered ? 215 : 130);
+    const f = view.h / 2 / tanV(lens.fov), flying = mode === 'auto' || mode === 'hand' || mode === 'wait';
+    for (const o of marked) {
+      if (o.i === -2) { o.r = o.place.r; if (o.off) continue; }
+      project(o.c, a);
+      o.d = c.subVectors(o.c, ship.p).length();
+      o.z = a.z;
+      o.x = (a.x * 0.5 + 0.5) * view.w;
+      o.y = (0.5 - a.y * 0.5) * view.h;
+      o.R = (o.r * f) / Math.max(1, a.z);
+    }
+    for (const o of marked) {
+      if (o.off) { if (!o.hide) { o.hide = true; o.el.classList.add('is-hidden'); } continue; }
+      let x = o.x, y = o.y, ang = 0, under = false;
+      const out = o.z < 0 || x < pad || x > view.w - pad || y < top - 20 || y > view.h - 60;
+      if (out) {
+        // off the screen: at its edge, pointing the way
+        const dx = x - view.w / 2;
+        let dy = y - view.h / 2;
+        if (o.z < 0 && Math.abs(dy) < 40) dy = 200;
+        ang = Math.atan2(dy, dx);
+        const k = Math.min((view.w / 2 - pad) / Math.max(1e-3, Math.abs(Math.cos(ang))), ((dy < 0 ? view.h / 2 - top : foot - view.h / 2)) / Math.max(1e-3, Math.abs(Math.sin(ang))));
+        x = view.w / 2 + Math.cos(ang) * k;
+        y = view.h / 2 + Math.sin(ang) * k;
+        // (never on what is written of the stage: under it)
+        if (x > headBox[0] && x < headBox[2] && y > headBox[1] && y < headBox[3]) y = headBox[3];
+        // (nor on the card of the world it is at)
+        under = near >= 0 && x > deckBox[0] && x < deckBox[2] && y > deckBox[1] && y < deckBox[3];
+      }
+      o.mx = x;
+      o.my = y;
+      const s = clamp(o.R * 2.1, 26, Math.min(view.w, view.h) * 0.9), is = o.i >= 0 ? o.i === near : by && !!o.place && o.place === out.near;
+      // (a planet between: it is only marked, as something that far off is)
+      if (text) o.veiled = by && !out && behind(lens.p, o.c);
+      // Marked: what there is to see from here; flying by hand, what is out of sight too.
+      // Not what another world stands in front of, nor what is only a way off the road.
+      let hide = !flying || under || (by ? out && !o.points : warp > 0.02 || (out && !is && !(leg && o.i === dest)) || (out && view.tall && o.i !== dest && o.i !== near));
+      if (!hide && !out) for (const w of marked) if (w !== o && w.i >= 0 && w.z > 0 && w.z < o.z && Math.hypot(w.x - o.x, w.y - o.y) < w.R * 0.96) { hide = true; break; }
+      if (hide !== o.hide) { o.hide = hide; o.el.classList.toggle('is-hidden', hide); }
+      if (out !== o.out) { o.out = out; o.el.classList.toggle('is-out', out); }
+      if (is !== o.is) { o.is = is; o.el.classList.toggle('is-near', is); }
+      if (hide) continue;
+      o.s = out || o.veiled ? 26 : s;
+      o.el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+      o.el.style.setProperty('--s', `${o.s.toFixed(1)}px`);
+      o.ang = ang;
+      if (out) o.el.style.setProperty('--a', `${ang.toFixed(3)}rad`);
+      if (text) { const t = km(Math.max(0, o.d - o.r)); if (t !== o.t) { o.t = t; o.far.textContent = t; } }
+    }
+    if (text) clearTags();
+    // the sights: where the nose points
+    const aimOn = mode === 'hand' ? 1 : 0;
+    if (aimOn !== sight.k) { sight.k = aimOn; sight.classList.toggle('is-on', !!aimOn); }
+    if (aimOn) {
+      aim(ship.yaw, ship.pitch, F);
+      [...sight.children].forEach((n, i) => {
+        project(b.copy(ship.p).addScaledVector(F, i ? 90 : 34), a);
+        const q = [(a.x * 0.5 + 0.5) * view.w, (0.5 - a.y * 0.5) * view.h];
+        (sight.at = sight.at || [])[i] = q;
+        n.style.transform = `translate3d(${q[0].toFixed(1)}px, ${q[1].toFixed(1)}px, 0)`;
+      });
+    }
+    // the way in, opening on the ground ahead
+    const po = mode === 'dive' ? ramp(show.t / FLY.dive, 0.62, 1) : 0;
+    if (po !== portal.k) {
+      portal.k = po;
+      portal.classList.toggle('is-on', po > 0);
+      if (po > 0) {
+        project(worlds[show.i].c, a);
+        portal.style.transform = `translate3d(${((a.x * 0.5 + 0.5) * view.w).toFixed(1)}px, ${((0.5 - a.y * 0.5) * view.h).toFixed(1)}px, 0) translate(-50%, -50%) scale(${(0.04 + 0.96 * po * po).toFixed(3)})`;
+        portal.style.opacity = Math.min(1, po * 2).toFixed(2);
+      }
+    }
+  }
+
+  // ---------- hands ----------
+  // (from any area of the page: but not with a scene open over it, a question to answer, or
+  // the view on its way elsewhere)
+  let clear = false;
+  const tied = () => !!(window.avatarGuide && window.avatarGuide.tied && window.avatarGuide.tied());
+  const free = () => clear && !tied() && (mode === 'auto' || mode === 'hand' || mode === 'wait' || mode === 'home');
+  function freeHands() {
+    for (const k of Object.keys(key)) key[k] = 0;
+    hold = null;
+    document.documentElement.classList.remove('is-held');
+  }
+  const KEYS = { KeyW: 'go', KeyA: 'left', KeyD: 'right', KeyS: 'brake', ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', ShiftLeft: 'boost', ShiftRight: 'boost' };
+  const typing = (t) => t && t.closest && t.closest('input, textarea, select, [contenteditable]');
+  hear(window, 'keydown', (e) => {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || !free()) return;
+    if (e.code === 'KeyE' && near >= 0 && api.pinned) { e.preventDefault(); enter(near); return; }
+    if (e.code === 'KeyE' && mode === 'hand' && controls.offered) { e.preventDefault(); land(controls.offered); return; }
+    if (e.code === 'Escape' && mode === 'hand') { land(out.near || chart.nearest(ship.p, out.here)); return; }
+    const k = KEYS[e.code];
+    if (!k) return;
+    // (the arrows move the page until the visitor is flying: over the projects, only those up
+    // and down it; Shift alone is no reason to)
+    if (mode !== 'hand' && (k === 'boost' || /^Arrow(Up|Down)/.test(e.code) || (/^Arrow/.test(e.code) && !api.pinned))) return;
+    e.preventDefault();
+    if (takeOff()) key[k] = 1;
+  });
+  hear(window, 'keyup', (e) => { const k = KEYS[e.code]; if (k) key[k] = 0; });
+  hear(window, 'blur', freeHands);
+  let press = null, held = false; // (held: the press under way was a hold, no click)
+  // (what has a use of its own, and, till it is in the air, whatever there is to read)
+  const USES = 'a, button:not(.mark, .avatar-hit), .project-card, dialog, .sound-gate', READS = `${USES}, .avatar-hit, input, textarea, select, label, form, .tl-card, .terminal, .seat-panel, .phase, .layer, .level, .proof, p, h1, h2, h3, h4, .topbar, .footer`;
+  hear(document, 'pointerdown', (e) => {
+    if (e.button !== 0 || !free() || (e.pointerType !== 'mouse' && !pilot)) return;
+    // (on a world's marker too: held, it is the stick; clicked, it is that world)
+    if (!e.target.closest || e.target.closest(mode === 'hand' ? USES : READS)) return;
+    held = false;
+    press = { x: e.clientX, y: e.clientY, id: e.pointerId, t: performance.now() };
+    // (a click is not a hold: it takes a moment, or a move)
+    press.timer = setTimeout(grab, pilot ? 0 : 130);
+  });
+  function grab() {
+    if (!press || !free()) return;
+    clearTimeout(press.timer);
+    hold = press;
+    held = true;
+    press = null;
+    if (!takeOff()) { hold = null; return; }
+    document.documentElement.classList.add('is-held');
+  }
+  // (a hold on the page marks no text)
+  hear(document, 'selectstart', (e) => { if (press || hold) e.preventDefault(); });
+  hear(window, 'pointermove', (e) => {
+    if (hold && e.pointerId === hold.id) { hold.x = e.clientX; hold.y = e.clientY; } else if (press && e.pointerId === press.id) {
+      const far = Math.hypot(e.clientX - press.x, e.clientY - press.y) > 6;
+      press.x = e.clientX;
+      press.y = e.clientY;
+      if (far) grab();
+    }
+  }, { passive: true });
+  const drop = (e) => {
+    if (press && e.pointerId === press.id) { clearTimeout(press.timer); press = null; }
+    if (hold && e.pointerId === hold.id) { hold = null; document.documentElement.classList.remove('is-held'); }
+  };
+  hear(window, 'pointerup', drop);
+  hear(window, 'pointercancel', drop);
+
+  // ---------- out ----------
+  const api = {
+    guide, frame, resize, goTo, enter, leave, ask, panel,
+    onOpen: null, onLeft: null, onGate: null, onAsk: null, onNear: null, onAll: null,
+    // flown by hand: off, and down again (on: whether it is); the page to be at a place's own
+    // part of it; and from the page: its scroll taken up again (whether that is meant: what is
+    // left of one from before it set off is not), a link of it
+    onFree: null, onPlace: null, get abroad() { return abroad(); }, get roams() { return roams(); },
+    pull() { if (mode === 'hand' && out.t > 0.6) out.pulled = true; return mode !== 'hand' || out.pulled; },
+    visit(x) { if (mode === 'hand') visit(x === 5 ? chart.places.filter((o) => o.world).sort((p, q) => p.d - q.d)[0] : chart.at(x)); },
+    pinned: false, exit: null, ready: space.ready,
+    get mode() { return mode; }, get near() { return near; }, get dest() { return dest; }, get at() { return s; },
+    // gone for good (its canvas lost, say): the page is as it was before it
+    drop() {
+      over1.abort();
+      freeHands();
+      panel.drop();
+      playKey.drop();
+      recLamp.drop();
+      if (abroad() && api.onFree) api.onFree(false);
+      document.documentElement.classList.remove('is-pilot', 'is-held');
+      controls.drop();
+      for (const n of [layer, bar]) n.remove();
+      for (const n of nodes) { n.classList.remove('is-active'); n.querySelector('.cta').textContent = n.ctaWas; const h = n.querySelector('.flight-hint'); if (h) h.remove(); }
+      stage.classList.remove('is-live', 'is-ready', 'is-pinned', 'is-hand', 'is-away', 'has-near');
+      space.dispose();
+    },
+    gl: space.renderer.getContext(),
+    set over(o) { over = o; fitOver(); }, get over() { return over; },
+    get leaving() { return warp > 0.02; }, get tall() { return O_tall; },
+    get covers() { return born >= 1; },
+    get seen() { return visited.size; },
+    // the page's cards, to stand in the space (flight-objects.js); laid out again; let go of
+    furnish(dom) { objects.furnish(dom); objects.lay(); }, relay: objects.lay, letGo: objects.free, send: objects.send,
+    // the pad on the screen: { x, y } and how large it is to what it was at rest
+    pad() { const T = objects.things.find((q) => q.name === 'pad'); if (!T.o) return null; project(T.top, a); return { x: (a.x * 0.5 + 0.5) * view.w, y: (0.5 - a.y * 0.5) * view.h, z: a.z, d: T.d }; },
+    dbg: { aimAt(p) { a.subVectors(p, ship.p); ship.yaw = cam.yaw = yawOf(a); ship.pitch = cam.pitch = pitchOf(a); }, E, out, chart, marked, controls, takeOff, land, voyageAt, get landing() { return landing; }, objects, ship, cam, lens, cut, voyage, space, key, quality, view, slot, get leg() { return leg; }, get clock() { return clock; } },
+  };
+  guide.sun = SUN;
+  resize(window.innerWidth, window.innerHeight);
+  let up = false;
+  hear(canvas, 'webglcontextlost', () => { if (!up) api.drop(); });
+  await space.ready;
+  up = true;
+  space.resize(view.w, view.h, view.dpr);
+  canvas.classList.add('is-on');
+  return api;
+}

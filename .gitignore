@@ -43,3 +43,7 @@ out/
 .env.test.local
 .env.production.local
 .env.sample
+
+# Python (the tools that build the 3D objects)
+__pycache__/
+*.pyc

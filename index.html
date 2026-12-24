@@ -60,6 +60,7 @@
   </head>
   <body>
     <canvas id="abyss" class="abyss" aria-hidden="true"></canvas>
+    <canvas id="space" class="space" aria-hidden="true"></canvas>
 
     <!-- Sound gate: the first thing on a visit, so the guide comes in already with sound (or without) -->
     <div id="sound-gate" class="sound-gate" role="dialog" aria-modal="true" aria-labelledby="gate-title" aria-describedby="gate-copy" hidden>
@@ -236,15 +237,16 @@
         </div>
       </section>
 
-      <!-- 3 · PROJECTS (coverflow over the code rain) -->
+      <!-- 3 · PROJECTS (a flight from world to world: flight.js; without it, a row of cards) -->
       <section id="projetos" class="work" aria-labelledby="projetos-title">
         <div class="work-stage">
           <header class="work-head">
             <p class="kicker mono">Projetos</p>
             <h2 id="projetos-title" class="work-title">Casos em vídeo</h2>
+            <p class="work-lead">Cada mundo guarda um projeto. Voe até ele e entre para ver o vídeo.</p>
           </header>
           <ul class="deck" id="deck">
-            <li class="project" data-project="ai-dlc">
+            <li class="project" data-project="ai-dlc" data-short="AI-DLC">
               <article class="project-card capsule">
                 <figure class="project-media">
                   <img src="assets/posters/ai-dlc-640.webp" srcset="assets/posters/ai-dlc-640.webp 640w, assets/posters/ai-dlc-960.webp 960w" sizes="(min-width: 1025px) 380px, 82vw" width="640" height="360" alt="" loading="lazy" decoding="async" />
@@ -265,7 +267,7 @@
                 </div>
               </article>
             </li>
-            <li class="project" data-project="banco-abc">
+            <li class="project" data-project="banco-abc" data-short="Banco ABC">
               <article class="project-card capsule">
                 <figure class="project-media">
                   <img src="assets/posters/abc-640.webp" srcset="assets/posters/abc-640.webp 640w, assets/posters/abc-960.webp 960w" sizes="(min-width: 1025px) 380px, 82vw" width="640" height="360" alt="" loading="lazy" decoding="async" />
@@ -285,7 +287,7 @@
                 </div>
               </article>
             </li>
-            <li class="project" data-project="ciee">
+            <li class="project" data-project="ciee" data-short="CIEE">
               <article class="project-card capsule">
                 <figure class="project-media">
                   <img src="assets/posters/ciee-640.webp" srcset="assets/posters/ciee-640.webp 640w, assets/posters/ciee-960.webp 960w" sizes="(min-width: 1025px) 380px, 82vw" width="640" height="360" alt="" loading="lazy" decoding="async" />
@@ -305,7 +307,7 @@
                 </div>
               </article>
             </li>
-            <li class="project" data-project="app-ouze">
+            <li class="project" data-project="app-ouze" data-short="App Ouze">
               <article class="project-card capsule">
                 <figure class="project-media">
                   <img src="assets/posters/ouze-640.webp" srcset="assets/posters/ouze-640.webp 640w, assets/posters/ouze-960.webp 960w" sizes="(min-width: 1025px) 380px, 82vw" width="640" height="360" alt="" loading="lazy" decoding="async" />
@@ -331,7 +333,7 @@
             <span class="deck-track"><span class="deck-fill" id="deck-fill"></span></span>
             <span class="deck-total">04</span>
             <span class="deck-name" id="deck-name">Adoção AI-DLC</span>
-            <span class="deck-hint">Role para explorar</span>
+            <span class="deck-hint">Deslize para explorar</span>
           </div>
         </div>
       </section>
@@ -416,25 +418,25 @@
             </header>
             <ol class="road" id="road">
               <li class="level capsule">
-                <p class="level-rank mono">Nível 1</p>
+                <p class="level-rank mono">Nível 1<i class="level-cells" aria-hidden="true"></i></p>
                 <h4 class="level-title">Experimentação</h4>
                 <p class="level-copy">Um time piloto trabalha em <span class="whole">AI-DLC</span>, com riscos mapeados e linha de base medida.</p>
                 <p class="level-gate"><b class="mono">Decisão humana</b>Onde começar.</p>
               </li>
               <li class="level capsule">
-                <p class="level-rank mono">Nível 2</p>
+                <p class="level-rank mono">Nível 2<i class="level-cells" aria-hidden="true"></i></p>
                 <h4 class="level-title">Fundação</h4>
                 <p class="level-copy">Orquestração, identidade dos agentes e trilha de auditoria no ar.</p>
                 <p class="level-gate"><b class="mono">Decisão humana</b>Os critérios para escalar.</p>
               </li>
               <li class="level capsule">
-                <p class="level-rank mono">Nível 3</p>
+                <p class="level-rank mono">Nível 3<i class="level-cells" aria-hidden="true"></i></p>
                 <h4 class="level-title">Escala</h4>
                 <p class="level-copy">Novos times entram com padrões prontos e custo por agente visível.</p>
                 <p class="level-gate"><b class="mono">Decisão humana</b>Quais áreas entram.</p>
               </li>
               <li class="level capsule">
-                <p class="level-rank mono">Nível 4</p>
+                <p class="level-rank mono">Nível 4<i class="level-cells" aria-hidden="true"></i></p>
                 <h4 class="level-title">Autonomia</h4>
                 <p class="level-copy">O time no comando e um painel com valor, risco e custo.</p>
                 <p class="level-gate"><b class="mono">Decisão humana</b>Até onde vai a autonomia.</p>
