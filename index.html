@@ -23,7 +23,7 @@
     />
     <meta
       name="keywords"
-      content="Leonardo de Oliveira, Léo, AI-DLC, Human Oversight, AI Development Life Cycle, Spec-Driven Development, Inteligência Artificial, Engenharia de Software, Arquitetura de Software, Portfólio 3D, WebGL"
+      content="Leonardo de Oliveira, Léo, AI-DLC, Human Oversight, AI Development Life Cycle, Plataforma Agêntica, AI Governada, Spec-Driven Development, Inteligência Artificial, Engenharia de Software, Arquitetura de Software, Portfólio 3D, WebGL"
     />
     <meta name="author" content="Leonardo de Oliveira" />
     <meta name="theme-color" content="#050810" />
@@ -82,8 +82,9 @@
 
     <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
 
-    <header class="topbar">
-      <a href="#inicio" class="brand" aria-label="Leonardo de Oliveira, voltar ao início">
+    <!-- the ship's panel: who flies it, the route with its five sectors, and what the flight reads -->
+    <header class="topbar" data-sector="inicio">
+      <a href="#inicio" class="brand hud-pod hud-left" aria-label="Leonardo de Oliveira, voltar ao início">
         <svg class="brand-mark" viewBox="0 0 84 40" fill="none" aria-hidden="true">
           <path d="M 15 12 L 6 20 L 15 28" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
           <path class="brand-l" d="M 28 12 V 28 H 42" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
@@ -91,19 +92,39 @@
           <circle class="brand-dot" cx="44" cy="20" r="2.5" />
           <path d="M 64 28 L 71 12 M 68 12 L 77 20 L 68 28" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
+        <span class="hud-pilot mono" aria-hidden="true"><small>Piloto</small>Leonardo</span>
       </a>
-      <nav class="nav" aria-label="Seções">
-        <a href="#inicio" class="nav-link" data-nav="inicio" aria-current="true">Início</a>
-        <a href="#historia" class="nav-link" data-nav="historia">Linha do tempo</a>
-        <a href="#projetos" class="nav-link" data-nav="projetos">Projetos</a>
-        <a href="#contato" class="nav-link" data-nav="contato">Contato</a>
+      <nav class="nav hud-pod hud-route" id="hud-route" aria-label="Seções">
+        <span class="route" aria-hidden="true">
+          <i class="route-gone"></i><i class="route-jump"></i>
+          <span class="route-ship">
+            <i class="ship-flame"></i>
+            <svg viewBox="0 0 26 22" fill="none">
+              <rect x="1.5" y="1.5" width="23" height="19" rx="7.5" fill="#0e7486" stroke="#63e6d2" stroke-width="1.2" />
+              <path d="M10 2 h6 l-1 3.6 h-4 z" fill="#0a5563" />
+              <rect x="6" y="7" width="17" height="9.4" rx="4" fill="#04070d" stroke="#ffb35c" stroke-width="1.3" />
+              <rect x="10.6" y="9.4" width="2.4" height="4.6" rx="1.2" fill="#b9fff3" />
+              <rect x="17" y="9.4" width="2.4" height="4.6" rx="1.2" fill="#b9fff3" />
+            </svg>
+          </span>
+        </span>
+        <a href="#inicio" class="nav-link" data-nav="inicio" aria-current="true"><i class="nav-node"></i><span class="nav-name">Início</span></a>
+        <a href="#historia" class="nav-link" data-nav="historia"><i class="nav-node"></i><span class="nav-name"><span class="nav-more">Linha do </span>tempo</span></a>
+        <a href="#projetos" class="nav-link" data-nav="projetos"><i class="nav-node"></i><span class="nav-name">Projetos</span></a>
+        <a href="#ai-governada" class="nav-link" data-nav="ai-governada"><i class="nav-node"></i><span class="nav-name"><span class="nav-more">AI </span>Governada</span></a>
+        <a href="#contato" class="nav-link" data-nav="contato"><i class="nav-node"></i><span class="nav-name">Contato</span></a>
       </nav>
-      <p class="status mono"><span class="status-dot" aria-hidden="true"></span>SYS_ONLINE: AI_AGENT_v2.6<span class="depth" aria-hidden="true"><span class="depth-num"></span> m</span></p>
-      <button id="sound-toggle" class="sound-toggle mono" type="button" aria-pressed="false" aria-label="Som ambiente" hidden>
-        <span class="sound-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-        <span class="sound-label" aria-hidden="true">SOM: <b class="sound-state">OFF</b></span>
-      </button>
-      <span class="depth-line" id="depth-line" aria-hidden="true"><i class="depth-fill"></i><i class="depth-tick t1"></i><i class="depth-tick t2"></i><i class="depth-tick t3"></i></span>
+      <div class="hud-pod hud-right">
+        <p class="status mono" aria-hidden="true">
+          <span class="hud-state" id="hud-state">Pairando</span>
+          <span class="hud-km"><b id="hud-km">0</b> km</span>
+          <span class="hud-vel"><i id="hud-vel"></i></span>
+        </p>
+        <button id="sound-toggle" class="sound-toggle mono" type="button" aria-pressed="false" aria-label="Som ambiente" hidden>
+          <span class="sound-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <span class="sound-label" aria-hidden="true">SOM: <b class="sound-state">OFF</b></span>
+        </button>
+      </div>
     </header>
 
     <main id="conteudo">
@@ -123,6 +144,10 @@
             </button>
             <a href="#historia" class="btn btn-ghost">Ver minha trajetória</a>
           </div>
+          <a href="#ai-governada" class="hero-exec">
+            <span class="hero-exec-who mono">Como posso ajudar</span>
+            <span class="hero-exec-what">AI Governada, com pessoas na decisão<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4" /></svg></span>
+          </a>
           <p class="legend mono" aria-hidden="true">
             <span><i class="legend-dot is-teal"></i>agentes</span>
             <span><i class="legend-dot is-amber"></i>decisões humanas</span>
@@ -307,7 +332,133 @@
         </div>
       </section>
 
-      <!-- 4 · CONTACT (terminal over the neural net) -->
+      <!-- 4 · AI GOVERNADA (in orbit: the guide jumps here, app.js drives the beats) -->
+      <section id="ai-governada" class="orbit" aria-labelledby="governada-title" tabindex="-1">
+        <div class="orbit-stage">
+          <ol class="orbit-rail mono" id="orbit-rail" aria-label="Ir para uma parte desta área">
+            <li><button class="orbit-stop is-active" type="button" aria-current="step">Visão</button></li>
+            <li><button class="orbit-stop" type="button">AI-DLC</button></li>
+            <li><button class="orbit-stop" type="button">Plataforma</button></li>
+            <li><button class="orbit-stop" type="button">Maturidade</button></li>
+            <li><button class="orbit-stop" type="button">Sua cadeira</button></li>
+          </ol>
+
+          <article class="beat beat-vision is-on">
+            <p class="kicker mono">Como posso ajudar</p>
+            <h2 id="governada-title" class="beat-title">AI Governada</h2>
+            <p class="beat-lead"><em class="is-agents">Agentes no trabalho,</em> <em class="is-human">pessoas na decisão.</em></p>
+            <p class="beat-copy">
+              É assim que penso IA na engenharia: agentes aceleram a entrega, pessoas respondem pelas escolhas e tudo fica
+              registrado. Aqui mostro como ajudo um time a chegar lá, com <strong class="whole">AI-DLC</strong> e uma
+              <strong>plataforma agêntica</strong>.
+            </p>
+            <div class="hero-actions">
+              <a href="#contato" class="btn btn-amber" data-exec>Trocar uma ideia</a>
+              <button class="btn btn-ghost" type="button" data-beat-to="3">Níveis de maturidade</button>
+            </div>
+            <dl class="proof">
+              <div><dt>Método de trabalho</dt><dd><b>3 fases</b> até o resultado, com decisão humana em cada uma</dd></div>
+              <div><dt>Plataforma Agêntica</dt><dd><b>5 camadas</b> com governança e trilha de auditoria</dd></div>
+              <div class="is-shift"><dt>AI-DLC na prática</dt><dd><b>Outro jeito</b> de construir software: o time define a intenção, os agentes constroem</dd></div>
+            </dl>
+          </article>
+
+          <article class="beat beat-cycle">
+            <header class="beat-head">
+              <p class="kicker mono">AI-DLC</p>
+              <h3 class="beat-title">A IA propõe, <em class="is-human">o time aprova.</em></h3>
+              <p class="beat-copy">
+                O AI-DLC organiza a entrega de software em três fases. Em cada uma, agentes produzem e uma pessoa com nome
+                responde pela decisão.
+              </p>
+              <p class="help"><b class="mono">Como ajudo</b>Monto com o time o fluxo de especificação, os agentes de cada fase e os pontos de aprovação.</p>
+            </header>
+            <ol class="phases" id="phases">
+              <li class="phase capsule">
+                <h4 class="phase-title">Concepção</h4>
+                <p class="phase-row is-agents"><b class="mono">Agentes</b>Levantam requisitos, riscos e critérios de aceite a partir do pedido do negócio.</p>
+                <p class="phase-row is-human"><b class="mono">Decisão humana</b>Escopo e prioridade.</p>
+              </li>
+              <li class="phase capsule">
+                <h4 class="phase-title">Construção</h4>
+                <p class="phase-row is-agents"><b class="mono">Agentes</b>Propõem arquitetura, código e testes a partir da especificação aprovada.</p>
+                <p class="phase-row is-human"><b class="mono">Decisão humana</b>Arquitetura e código que seguem adiante.</p>
+              </li>
+              <li class="phase capsule">
+                <h4 class="phase-title">Operação</h4>
+                <p class="phase-row is-agents"><b class="mono">Agentes</b>Preparam infraestrutura, publicação e monitoramento.</p>
+                <p class="phase-row is-human"><b class="mono">Decisão humana</b>Entrada em produção.</p>
+              </li>
+            </ol>
+          </article>
+
+          <article class="beat beat-platform">
+            <p class="kicker mono">Plataforma agêntica</p>
+            <h3 class="beat-title">Uma plataforma <em class="is-human">que a auditoria consegue ler.</em></h3>
+            <ol class="layers" id="layers">
+              <li class="layer"><b>Experiência</b><span>Canais, portais e ferramentas que o time já usa.</span></li>
+              <li class="layer"><b>Agentes especializados</b><span>Requisitos, código, testes, operação e atendimento.</span></li>
+              <li class="layer"><b>Orquestração</b><span>Fluxos, memória e escolha de modelo, sem depender de um único fornecedor.</span></li>
+              <li class="layer is-human"><b>Governança</b><span>Identidade e limite por agente, aprovação humana, trilha de auditoria e custo por uso.</span></li>
+              <li class="layer"><b>Fundação</b><span>Dados, APIs e sistemas legados, com acesso controlado.</span></li>
+            </ol>
+          </article>
+
+          <article class="beat beat-road">
+            <header class="beat-head">
+              <p class="kicker mono">Maturidade</p>
+              <h3 class="beat-title">Do piloto à autonomia <em class="is-human">em quatro níveis.</em></h3>
+              <p class="help"><b class="mono">Como ajudo</b>Identifico o nível do time, entro junto no piloto e preparo as pessoas para o próximo.</p>
+            </header>
+            <ol class="road" id="road">
+              <li class="level capsule">
+                <p class="level-rank mono">Nível 1</p>
+                <h4 class="level-title">Experimentação</h4>
+                <p class="level-copy">Um time piloto trabalha em <span class="whole">AI-DLC</span>, com riscos mapeados e linha de base medida.</p>
+                <p class="level-gate"><b class="mono">Decisão humana</b>Onde começar.</p>
+              </li>
+              <li class="level capsule">
+                <p class="level-rank mono">Nível 2</p>
+                <h4 class="level-title">Fundação</h4>
+                <p class="level-copy">Orquestração, identidade dos agentes e trilha de auditoria no ar.</p>
+                <p class="level-gate"><b class="mono">Decisão humana</b>Os critérios para escalar.</p>
+              </li>
+              <li class="level capsule">
+                <p class="level-rank mono">Nível 3</p>
+                <h4 class="level-title">Escala</h4>
+                <p class="level-copy">Novos times entram com padrões prontos e custo por agente visível.</p>
+                <p class="level-gate"><b class="mono">Decisão humana</b>Quais áreas entram.</p>
+              </li>
+              <li class="level capsule">
+                <p class="level-rank mono">Nível 4</p>
+                <h4 class="level-title">Autonomia</h4>
+                <p class="level-copy">O time no comando e um painel com valor, risco e custo.</p>
+                <p class="level-gate"><b class="mono">Decisão humana</b>Até onde vai a autonomia.</p>
+              </li>
+            </ol>
+          </article>
+
+          <article class="beat beat-seat">
+            <p class="kicker mono">Sua cadeira</p>
+            <h3 class="beat-title">Cada cadeira <em class="is-human">faz uma pergunta.</em></h3>
+            <div class="seats mono" role="tablist" aria-label="Escolha a sua cadeira">
+              <button class="seat" type="button" role="tab" id="seat-ceo" aria-controls="seat-panel" aria-selected="true" data-seat="ceo">CEO</button>
+              <button class="seat" type="button" role="tab" id="seat-cio" aria-controls="seat-panel" aria-selected="false" tabindex="-1" data-seat="cio">CIO / CTO</button>
+              <button class="seat" type="button" role="tab" id="seat-cro" aria-controls="seat-panel" aria-selected="false" tabindex="-1" data-seat="cro">Riscos</button>
+              <button class="seat" type="button" role="tab" id="seat-cfo" aria-controls="seat-panel" aria-selected="false" tabindex="-1" data-seat="cfo">CFO</button>
+            </div>
+            <div class="seat-panel" id="seat-panel" role="tabpanel" aria-labelledby="seat-ceo" tabindex="0">
+              <p class="seat-ask" id="seat-ask">“Quando isso vira resultado?”</p>
+              <p class="seat-answer" id="seat-answer">O piloto nasce com um ponto de partida medido. Ajudo a escolher por onde começar e a ler o número com honestidade antes de qualquer decisão de escalar.</p>
+            </div>
+            <div class="hero-actions">
+              <a href="#contato" class="btn btn-amber" data-exec>Continuar a conversa</a>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- 5 · CONTACT (terminal over the neural net) -->
       <section id="contato" class="contact" aria-labelledby="contato-title">
         <div class="contact-grid">
           <div class="contact-info">
@@ -331,7 +482,7 @@
               <span class="terminal-link"><i></i>online</span>
             </div>
             <div class="terminal-body mono">
-              <p class="log-line is-teal">SYSTEM: CONEXÃO INICIADA A PARTIR DE 127.0.0.1</p>
+              <p class="log-line is-key">SYSTEM: CONEXÃO INICIADA A PARTIR DE 127.0.0.1</p>
               <p class="log-line">SYSTEM: INSIRA OS PARÂMETROS PARA ENVIAR TRANSMISSÃO.</p>
               <form id="terminal-form" class="terminal-form" novalidate>
                 <div class="field">

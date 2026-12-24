@@ -53,11 +53,13 @@ const MODEL = {
     // The suit (see "The armor"): painted metal under a clear coat. Its shell is the
     // site's teal, deep; its faceplate and trim the site's amber, as a pale gold.
     // (rim: how much of the body's teal edge-glow a look takes: metal shows its own light)
-    Suit: { color: 0x0e6f80, metal: 0.92, rough: 0.3, rim: 0.2 },
-    Gold: { color: 0xd9a55c, metal: 0.95, rough: 0.26, rim: 0.12 },
-    Steel: { color: 0x8296ab, metal: 0.95, rough: 0.32, rim: 0.15 }, // soles
-    Under: { color: 0x05080d, metal: 0.15, rough: 0.8, rim: 0 }, // the under-suit: the dark between the plates, the joints
+    // (wear: the bare metal its edges show where the paint has gone, and how much of it)
+    Suit: { color: 0x0e7486, metal: 0.92, rough: 0.3, rim: 0.16, wear: [0xc4d6e2, 0.62] },
+    Gold: { color: 0xdca75a, metal: 0.97, rough: 0.24, rim: 0.08, wear: [0xffe9c2, 0.5] },
+    Steel: { color: 0x8296ab, metal: 0.95, rough: 0.32, rim: 0.12, wear: [0xdfe8f0, 0.4] }, // soles
+    Under: { color: 0x070b12, metal: 0.1, rough: 0.78, rim: 0, env: 0.35 }, // the under-suit: the dark between the plates, the joints
     Eye: { color: 0x050810, emissive: 0x63e6d2, glow: 1.15 }, // the eyes in it (brightness set by the face)
+    Line: { color: 0x050810, emissive: 0x63e6d2, glow: 1.5, rim: 0 }, // the hairlines of light let into it: ankles, cuffs, temples
   },
   // Headphones: a cup on each side of the helmet, cut to it and built of the suit's own
   // plates (see the helmet's cup). Measured in the head's own box so another head needs
@@ -128,6 +130,7 @@ const SECTIONS = {
   inicio: { base: 'idle', greet: 'wave', float: false, hover: 0.08 }, // (it lands on the hero's floor, then the jets lift it just off it)
   historia: { base: 'idle', greet: 'yes', float: true }, // (on desktop it flies through the cards instead)
   projetos: { base: 'idle', greet: 'thumbs', float: false },
+  'ai-governada': { base: 'idle', greet: 'wave', float: true, hover: 0 }, // (in orbit: see orbitSpot)
   contato: { base: 'idle', greet: 'wave', float: true, hover: 0 }, // (holding the contact card, on its jets)
 };
 
@@ -139,6 +142,7 @@ const N_POOL = 260; // mist pool: click puffs, wake trail, evaporation
 const N_MOTE = 36;
 const N_ALL = N_TRANSIT + N_POOL + N_MOTE;
 
+const N_OCC = 13; // the balls its shade is worked out from
 const CAM_Z = 20;
 const RIM_STRENGTH = '0.5'; // teal fresnel rim (GLSL literal)
 const FOV = 30;
@@ -174,7 +178,7 @@ export async function start({ reduced = false } = {}) {
     renderer = new THREE.WebGLRenderer({
       canvas,
       alpha: true,
-      antialias: (window.devicePixelRatio || 1) < 2,
+      antialias: true, // (its plates are all fine edges: without it they crawl, on any screen)
       powerPreference: 'high-performance',
       failIfMajorPerformanceCaveat: true,
     });
@@ -186,45 +190,112 @@ export async function start({ reduced = false } = {}) {
   renderer.setClearColor(0x000000, 0);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // Drawn at the screen's own sharpness for as long as the machine keeps up: a run of
+  // slow frames and it goes down a step, for good (see frame).
+  const quality = { dpr: (navigator.deviceMemory || 8) > 4 ? 2 : 1.5, slow: 0, n: 0 };
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(FOV, 1, 1, 60);
   camera.position.set(0, 0, CAM_Z);
 
-  // Deep-sea light: dim blue fill, warm key from the reader, strong teal rim from behind.
-  scene.add(new THREE.HemisphereLight(0x2d8da4, 0x050810, 1.1));
-  const key = new THREE.DirectionalLight(0xdbe8f4, 1.8);
-  key.position.set(3, 4, 8);
-  scene.add(key);
-  const rimLight = new THREE.DirectionalLight(0x63e6d2, 3.2);
+  // Space light: a dim blue fill, a pale key from over the reader's shoulder, which
+  // throws the suit's own shadows on it (the helmet's on the chest, an arm's on the
+  // side), and a strong teal rim from behind.
+  scene.add(new THREE.HemisphereLight(0x2d8da4, 0x050810, 0.9));
+  const key = new THREE.DirectionalLight(0xe6eef8, 2.6);
+  const KEY = new THREE.Vector3(3.4, 5.6, 7.2).normalize();
+  key.castShadow = true;
+  key.shadow.mapSize.set(1024, 1024);
+  key.shadow.radius = 5;
+  key.shadow.bias = -0.0006;
+  scene.add(key, key.target);
+  const rimLight = new THREE.DirectionalLight(0x63e6d2, 3.4);
   rimLight.position.set(-4, 3, -6);
   scene.add(rimLight);
 
-  // What its armor reflects: there is no room round it to mirror, so one is made, the
-  // site's own lights hung in the dark (a broad pale key above and in front, the teal
-  // rim behind, an amber glow low at one side, a sea-blue lift from under it), and
+  // What its armor reflects: there is nothing round it to mirror, so two places are
+  // made, as a photographer would light them, each a sky drawn round the origin and
   // filtered once into an environment for every metal in the scene.
+  //   deep   the dark with the site's own lights hung in it: a broad pale window above
+  //          and in front, tall strips to run down the metal, teal behind, an amber glow
+  //          low at one side, a blue lift from under
+  //   orbit  over the planet: the dark below, the line of its horizon alight, the
+  //          sun coming up on it behind and to the right, and the same window in front
+  const envs = {};
   {
     const pm = new THREE.PMREMGenerator(renderer);
-    const room = new THREE.Scene();
-    room.add(new THREE.Mesh(new THREE.SphereGeometry(40, 24, 12), new THREE.MeshBasicMaterial({ color: 0x04070d, side: THREE.BackSide })));
-    const panel = (w, h, color, k, x, y, z) => {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k), side: THREE.DoubleSide }));
-      m.position.set(x, y, z);
-      m.lookAt(0, 0, 0);
-      room.add(m);
+    const sky = (body) => {
+      const room = new THREE.Scene();
+      const m = new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        depthWrite: false,
+        vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: `
+          varying vec3 vDir;
+          // a light with soft edges, square to where it hangs: half its width and height, and how soft
+          float lamp(vec3 d, vec3 at, vec2 half_, float soft) {
+            vec3 c = normalize(at);
+            float z = dot(d, c);
+            if (z <= 0.0) return 0.0;
+            vec3 u = normalize(cross(vec3(0.0, 1.0, 0.0), c));
+            vec2 q = abs(vec2(dot(d, u), dot(d, cross(c, u))) / z);
+            vec2 k = 1.0 - smoothstep(half_ - soft, half_ + soft, q);
+            return k.x * k.y;
+          }
+          void main() {
+            vec3 d = normalize(vDir);
+            vec3 c = vec3(0.0);
+            ${body}
+            gl_FragColor = vec4(c, 1.0);
+          }`,
+      });
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(40, 48, 32), m);
+      room.add(ball);
+      const t = pm.fromScene(room, 0.012).texture;
+      ball.geometry.dispose();
+      m.dispose();
+      return t;
     };
-    panel(26, 12, 0xdbe8f4, 2.4, 6, 17, 14);
-    panel(12, 26, 0x63e6d2, 3, -19, 4, -10);
-    panel(8, 8, 0xffb35c, 2.2, 17, -7, 7);
-    panel(30, 8, 0x2d8da4, 1.1, 0, -15, 2);
-    // (and what polished metal needs to look polished: long bright strips to run down it)
-    panel(4, 30, 0xffffff, 3.2, -14, 6, 16);
-    panel(4, 30, 0xffffff, 2.2, 15, 4, 14);
-    panel(40, 3, 0xcfe6ff, 1.6, 0, 24, 0);
-    scene.environment = pm.fromScene(room, 0.03).texture;
+    // (the window: brighter at its top, as a big soft box is)
+    const WINDOW = `
+            float w1 = lamp(d, vec3(0.42, 1.0, 0.85), vec2(0.62, 0.34), 0.10);
+            c += vec3(0.80, 0.88, 0.97) * w1 * (1.7 + 1.5 * d.y);`;
+    envs.deep = sky(`
+            c += mix(vec3(0.012, 0.030, 0.050), vec3(0.020, 0.036, 0.060), d.y * 0.5 + 0.5);
+            ${WINDOW}
+            c += vec3(1.0) * lamp(d, vec3(-0.92, 0.32, 0.74), vec2(0.10, 0.95), 0.07) * 2.7;
+            c += vec3(0.92, 0.96, 1.0) * lamp(d, vec3(1.0, 0.18, 0.62), vec2(0.07, 0.8), 0.06) * 2.0;
+            c += vec3(0.125, 0.79, 0.65) * lamp(d, vec3(-1.0, 0.2, -0.55), vec2(0.42, 0.95), 0.25) * 3.0;
+            c += vec3(0.02, 0.27, 0.37) * lamp(d, vec3(0.05, -1.0, 0.18), vec2(1.3, 0.5), 0.4) * 1.5;
+            c += vec3(1.0, 0.45, 0.11) * lamp(d, vec3(1.0, -0.42, 0.40), vec2(0.30, 0.20), 0.16) * 1.5;`);
+    envs.orbit = sky(`
+            vec2 az = normalize(d.xz + vec2(1e-5));
+            float sun = max(0.0, dot(az, normalize(vec2(0.86, -0.5))));
+            float e = d.y + 0.17;                       // height over the horizon
+            float lit = 0.16 + 0.84 * pow(sun, 2.2);
+            c += vec3(0.010, 0.018, 0.034);
+            c += vec3(1.0, 0.46, 0.15) * lit * exp(-max(e, 0.0) * 11.0) * step(0.0, e) * 1.5;  // the air, burning
+            c += vec3(1.0, 0.64, 0.30) * lit * exp(-pow(e * 46.0, 2.0)) * 3.4;                 // the line of it
+            c += vec3(0.35, 0.16, 0.07) * lit * exp(min(e, 0.0) * 5.0) * step(e, 0.0) * 0.6;   // on the clouds under it
+            c += vec3(1.0, 0.68, 0.34) * smoothstep(0.985, 0.996, dot(d, normalize(vec3(0.86, -0.13, -0.5)))) * 9.0;
+            ${WINDOW}
+            c += vec3(0.92, 0.97, 1.0) * lamp(d, vec3(-0.92, 0.32, 0.74), vec2(0.07, 0.9), 0.06) * 2.0;
+            c += vec3(1.0, 0.74, 0.46) * lamp(d, vec3(1.0, 0.16, 0.24), vec2(0.06, 0.7), 0.06) * 1.5;
+            c += vec3(0.125, 0.79, 0.65) * lamp(d, vec3(-1.0, 0.1, -0.4), vec2(0.4, 0.8), 0.25) * 2.0;`);
     pm.dispose();
-    room.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
+    scene.environment = envs.deep;
+  }
+  // Out of one place and into the other: the mirrors go dark for a moment and come up on
+  // the new one (in the jump it is a speck in the streaks then).
+  const sky = { k: 1 };
+  function stepSky(dt) {
+    const want = section === 'ai-governada' && !(jr.on && warpS.q >= 0 && warpS.q < 0.56) ? envs.orbit : envs.deep;
+    const here = scene.environment === want;
+    sky.k = here ? Math.min(1, sky.k + dt * 3.2) : Math.max(0, sky.k - dt * 7);
+    if (!here && (sky.k <= 0 || reduced)) { scene.environment = want; if (reduced) sky.k = 1; }
+    scene.environmentIntensity = smooth(sky.k);
   }
 
   // ---------------------------------------------------------------------------
@@ -258,6 +329,7 @@ export async function start({ reduced = false } = {}) {
     uClipAll: { value: 0 }, // 1 = the whole body passes behind a card (a time tunnel, the case it fell into, the last case)...
     uAllRect: { value: new THREE.Vector4() }, // ...this one (its own rect: the contact card's arm clip stays as it is)
     uDisc: { value: new THREE.Vector3() }, // the X of an open case, a disc (middle and radius, drawing-buffer pixels; no radius: none): the right arm passes behind it...
+    uOcc: { value: Array.from({ length: N_OCC }, () => new THREE.Vector4(0, -1e3, 0, 1e-3)) }, // the body as a handful of balls, in its own frame: what shades the rest of it (see stepShade)
     uGrip: { value: new THREE.Vector3() }, // ...and behind this spot on its rim (and this far round it), where the hand is: all of that arm but its fingers
   };
   const meshes = [];
@@ -464,26 +536,55 @@ export async function start({ reduced = false } = {}) {
       slim(tb.applyMatrix4(inv));
       const tw = tb.max.x - tb.min.x, th = tb.max.y - tb.min.y;
       const look = (name) => abyssalize(new THREE.MeshStandardMaterial({ name }), shared);
-      const shell = look('Main'), metal = look('Grey'), glow = look('Jet');
+      const coat = (name) => abyssalize(new THREE.MeshPhysicalMaterial({ name, clearcoat: 1, clearcoatRoughness: 0.07 }), shared);
+      const shell = coat('Suit'), metal = coat('Steel'), glow = look('Jet');
       const flame = (color, opacity) => {
         const m = abyssalize(new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }), shared);
         m.customProgramCacheKey = () => 'abyssal-flame';
         return m;
       };
-      const flameOut = flame(0xffb35c, 0.5), flameIn = flame(0xfff0d8, 0.85);
+      // The burn: a body of light with no edge to it, not a cone: densest where it is
+      // looked through longest, white-hot out of the nozzle with the shocks standing in it,
+      // cooling to amber, and torn to teal wisps at its end. (uHot: 1 the core of it)
+      const burn = (hot) => {
+        const m = flame(0xffffff, 1), base = m.onBeforeCompile;
+        m.onBeforeCompile = (sh, r) => {
+          base(sh, r);
+          sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vPl; varying vec3 vPn; varying vec3 vPv;')
+            .replace('#include <project_vertex>', '#include <project_vertex>\nvPl = uv; vPn = normalize(normalMatrix * normal); vPv = normalize(-mvPosition.xyz);');
+          sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vPl; varying vec3 vPn; varying vec3 vPv;')
+            .replace('#include <opaque_fragment>', `
+              float y = 1.0 - vPl.y; // 0 at the mouth, 1 at its end
+              float thick = pow(abs(dot(normalize(vPn), normalize(vPv))), ${hot ? '2.6' : '2.9'});
+              float a = vPl.x * 6.2831853;
+              float lick = aNoise(vec3(cos(a) * 1.6, sin(a) * 1.6, y * 5.0 - uTime * 11.0) + 9.0);
+              float body = pow(1.0 - smoothstep(0.08 + 0.42 * lick, 0.98, y), 1.5) * (0.72 + 0.5 * lick);
+              float shock = ${hot ? '0.55 + 0.75 * pow(0.5 + 0.5 * cos(y * 25.0), 3.0) * (1.0 - y)' : '1.0'};
+              vec3 c = mix(vec3(1.0, 0.88, 0.70), vec3(1.0, 0.47, 0.13), smoothstep(0.0, ${hot ? '0.7' : '0.22'}, y));
+              c = mix(c, vec3(0.30, 0.78, 0.72), smoothstep(0.62, 1.0, y) * ${hot ? '0.0' : '0.6'});
+              outgoingLight = c * ${hot ? '1.9' : '1.15'};
+              diffuseColor.a *= clamp(thick * body * shock * ${hot ? '1.0' : '0.62'}, 0.0, 1.0) * smoothstep(0.0, 0.05, y);
+              #include <opaque_fragment>`);
+        };
+        m.customProgramCacheKey = () => 'abyssal-burn-' + (hot ? 1 : 0);
+        return m;
+      };
+      const flameOut = burn(false), flameIn = burn(true);
       const g = new THREE.Group();
       const r = tw * 0.19, len = th * 0.62;
-      const plate = new THREE.Mesh(new THREE.BoxGeometry(tw * 0.62, len * 1.05, r * 0.5), metal);
+      const mw = tw * 0.29, mh = len * 0.46, mr = r * 0.6, ms = new THREE.Shape();
+      ms.moveTo(-mw + mr, -mh).lineTo(mw - mr, -mh).quadraticCurveTo(mw, -mh, mw, -mh + mr).lineTo(mw * 0.82, mh - mr).quadraticCurveTo(mw * 0.8, mh, mw * 0.8 - mr, mh).lineTo(-mw * 0.8 + mr, mh).quadraticCurveTo(-mw * 0.8, mh, -mw * 0.82, mh - mr).lineTo(-mw, -mh + mr).quadraticCurveTo(-mw, -mh, -mw + mr, -mh);
+      const plate = new THREE.Mesh(new THREE.ExtrudeGeometry(ms, { depth: r * 0.4, bevelEnabled: true, bevelThickness: r * 0.12, bevelSize: r * 0.12, bevelSegments: 3, curveSegments: 8 }).translate(0, 0, -r * 0.2), shell);
       g.add(plate);
       for (const sx of [-1, 1]) {
-        const tank = new THREE.Mesh(new THREE.CapsuleGeometry(r, len - 2 * r, 6, 16), shell);
+        const tank = new THREE.Mesh(new THREE.CapsuleGeometry(r, len - 2 * r, 14, 32), shell);
         tank.position.set(sx * tw * 0.2, 0, -r * 0.95);
         g.add(tank);
         // a band round each tank, in the joints' steel
-        const band = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.06, r * 1.06, len * 0.1, 16), metal);
+        const band = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.05, r * 1.05, len * 0.08, 32), metal);
         band.position.copy(tank.position).setY(len * 0.18);
         g.add(band);
-        const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.62, r * 0.86, r * 0.75, 16, 1, true), metal);
+        const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.62, r * 0.86, r * 0.75, 32, 1, true), metal);
         nozzle.position.set(tank.position.x, -len / 2 - r * 0.25, tank.position.z);
         nozzle.material.side = THREE.DoubleSide;
         g.add(nozzle);
@@ -497,8 +598,10 @@ export async function start({ reduced = false } = {}) {
         nozzle.add(mouth);
         jet.nozzles.push(mouth);
         // the flame: a white-hot core in an amber plume, stretched by the thrust
-        for (const [rad, ln, mat] of [[r * 0.58, r * 3.2, flameOut], [r * 0.32, r * 2.0, flameIn]]) {
-          const cone = new THREE.Mesh(new THREE.ConeGeometry(rad, ln, 14, 1, true).rotateX(Math.PI).translate(0, -ln / 2, 0), mat);
+        // (turned: out of the mouth, a belly, and away to nothing)
+        for (const [rad, ln, mat] of [[r * 1.3, r * 8.6, flameOut], [r * 0.6, r * 4.6, flameIn]]) {
+          const out = new THREE.SplineCurve([[0.0001, -1], [0.26, -0.8], [0.62, -0.5], [0.95, -0.22], [1, -0.1], [0.62, 0]].map(([x, y]) => new THREE.Vector2(x * rad, y * ln))).getPoints(20);
+          const cone = new THREE.Mesh(new THREE.LatheGeometry(out.map((q) => new THREE.Vector2(Math.max(1e-6, q.x), q.y)), 24), mat);
           cone.renderOrder = 1;
           mouth.add(cone);
           jet.flames.push(cone);
@@ -511,6 +614,10 @@ export async function start({ reduced = false } = {}) {
       g.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
       jet.group = g;
       jet.glow = glow;
+      // (and the light of it, on the backs of its legs and boots)
+      jet.light = new THREE.PointLight(0xffdcb8, 0, 1, 1.8); // (pale: amber on teal goes green)
+      jet.light.position.set(0, -len * 0.5 - r * 2.6, -r * 1.2);
+      g.add(jet.light);
       // The core in its chest: what all of it runs on, and what the port in its palm
       // draws from. Not a drawing of one: a thing with depth, down in a well of the
       // breastplate (the suit sinks the well and sets this on its floor, see "The
@@ -542,6 +649,7 @@ export async function start({ reduced = false } = {}) {
       // it on the seat of the well)
       const lensM = abyssalize(new THREE.MeshPhysicalMaterial({ name: 'Lens', color: 0x000000, roughness: 0.04, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.7, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }), shared);
       lensM.userData.uRimK.value = 0.3;
+      lensM.userData.uEnvK.value = 1.2;
       const sag = R * 0.12, wide = R * 0.92, rho = (wide * wide + sag * sag) / (2 * sag);
       const lens = put(new THREE.Mesh(new THREE.SphereGeometry(rho, 36, 6, 0, TAU, 0, Math.asin(wide / rho)).rotateX(Math.PI / 2).translate(0, 0, sag - rho), lensM), R * 0.2);
       lens.renderOrder = 1;
@@ -571,7 +679,7 @@ export async function start({ reduced = false } = {}) {
   // hands are the model's own, out of the suit's cuffs. The suit is painted metal under a clear coat (teal,
   // with a pale gold faceplate and steel joints): no pattern on it, only the room's
   // lights running over its curves. Same dissolve and card masks as the body.
-  const visor = { eyes: [], mat: null, glow: null, shell: null, y0: 0, blink: 2 + Math.random() * 3 };
+  const visor = { hands: [[], []], eyes: [], mat: null, glow: null, shell: null, y0: 0, blink: 2 + Math.random() * 3 };
   {
     // (the head as every clip holds it at rest, not as the file leaves it, turned, in
     // the middle of a glance: the helmet is built square to the body, and must be so
@@ -582,7 +690,7 @@ export async function start({ reduced = false } = {}) {
     const S = MODEL.suit;
     const inv = new THREE.Matrix4().copy(model.matrixWorld).invert();
     const V = (o) => model.worldToLocal(o.getWorldPosition(new THREE.Vector3()));
-    const look = (name) => Object.assign(abyssalize(new THREE.MeshPhysicalMaterial({ name, clearcoat: name === 'Under' ? 0 : 1, clearcoatRoughness: 0.14 }), shared), { side: THREE.DoubleSide }); // (the under-suit is matte: no coat on it)
+    const look = (name) => Object.assign(abyssalize(new THREE.MeshPhysicalMaterial({ name, clearcoat: name === 'Under' ? 0 : 1, clearcoatRoughness: 0.07 }), shared), { side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }); // (the under-suit is matte: no coat on it)
     // (an original part's box, in model space: by its name, or its group's)
     const boxOf = (name) => {
       const b = new THREE.Box3();
@@ -601,13 +709,29 @@ export async function start({ reduced = false } = {}) {
     };
     // (an outline as a function: the radius at a height, both 0..1, through a smooth curve)
     const radius = (outline) => {
-      const pts = new THREE.SplineCurve(outline.map(([r, y]) => new THREE.Vector2(r, y))).getPoints(120);
+      const pts = new THREE.SplineCurve(outline.map(([r, y]) => new THREE.Vector2(r, y))).getPoints(720);
       return (y) => {
-        let i = 1;
-        while (i < pts.length - 1 && pts[i].y < y) i++;
+        let lo = 1, i = pts.length - 1;
+        while (lo < i) { const m = (lo + i) >> 1; if (pts[m].y < y) lo = m + 1; else i = m; }
         const a = pts[i - 1], b = pts[i], k = clamp01((y - a.y) / Math.max(1e-6, b.y - a.y));
         return a.x + (b.x - a.x) * k;
       };
+    };
+    // (where a surface meets itself, or closes to a point, it is one surface: its normals
+    // there are made one, or the seam shows as a break in what it mirrors)
+    const knit = (g, W, H, wrap) => {
+      const P = g.attributes.position, N = g.attributes.normal, a = new THREE.Vector3(), b = new THREE.Vector3(), n = new THREE.Vector3();
+      const same = (i, j) => a.fromBufferAttribute(P, i).distanceToSquared(b.fromBufferAttribute(P, j)) < 1e-10 * modelH * modelH;
+      const join = (ids) => {
+        n.set(0, 0, 0);
+        for (const i of ids) n.add(a.fromBufferAttribute(N, i));
+        if (n.lengthSq() < 1e-12) return;
+        n.normalize();
+        for (const i of ids) N.setXYZ(i, n.x, n.y, n.z);
+      };
+      if (wrap) for (let j = 0; j < H; j++) if (same(j * W, j * W + W - 1)) join([j * W, j * W + W - 1]);
+      for (const j of [0, H - 1]) if (same(j * W, j * W + (W >> 1)) && same(j * W, j * W + (W >> 2))) join(Array.from({ length: W }, (_, i) => j * W + i));
+      return g;
     };
     // A patch of shell, cut to any outline: u across and v up it, each 0..1, put where
     // `at(u, v, out)` says, and shaded smooth.
@@ -623,9 +747,9 @@ export async function start({ reduced = false } = {}) {
       g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       g.setIndex(idx);
       g.computeVertexNormals();
-      return g;
+      return knit(g, nu + 1, nv + 1, true);
     };
-    const suit = look('Suit'), gold = look('Gold'), steel = look('Steel'), under = look('Under');
+    const suit = look('Suit'), gold = look('Gold'), steel = look('Steel'), under = look('Under'), line = look('Line');
     const T = modelH, UP = new THREE.Vector3(0, 1, 0), O = new THREE.Vector3(); // (T: lengths below are in body heights)
     // (what is turned, or built corner by corner, keeps its edges: two faces that meet
     // at more than this are an edge, not a curve. Done at a thousand times the size, as
@@ -683,12 +807,15 @@ export async function start({ reduced = false } = {}) {
         return c;
       };
       const us = cuts(nu, Math.min(0.3, edge / lenU), rims.l, rims.r), vs = cuts(nv, Math.min(0.3, edge / lenV), rims.b, rims.t);
-      const W = us.length, H = vs.length, pos = new Float32Array(W * H * 3), idx = [], n = new THREE.Vector3(), p = new THREE.Vector3();
+      const W = us.length, H = vs.length, pos = new Float32Array(W * H * 3), worn = new Float32Array(W * H), idx = [], n = new THREE.Vector3(), p = new THREE.Vector3();
       const lvl = (d) => (d > 2 ? 2 : d > 0 ? 1 : 0); // (so far in from a rim: 0 the wall's foot, 1 the chamfer's, 2 the face)
       const twin = (c, i) => i > 0 && i < c.length - 2 && c[i] === c[i + 1]; // (two cuts in one place: nothing is drawn between them)
       for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
         const u = us[i], v = vs[j], k = j * W + i;
         const m = solid && solid(u, v) ? 2 : Math.min(rims.l ? lvl(i) : 2, rims.r ? lvl(W - 1 - i) : 2, rims.b ? lvl(j) : 2, rims.t ? lvl(H - 1 - j) : 2), sw = swell ? swell(u, v) : 1;
+        // (its chamfer is where the paint wears through first: see abyssalize)
+        const rim = solid && solid(u, v) ? 9 : Math.min(rims.l ? i : 9, rims.r ? W - 1 - i : 9, rims.b ? j : 9, rims.t ? H - 1 - j : 9);
+        worn[k] = rim === 2 || rim === 3 ? 1 : 0;
         outOf(at, u, v, inside, n);
         at(u, v, p).addScaledVector(n, base + (m === 0 ? -0.3 * t : t * sw * (m === 1 && sw > 0 ? 0.4 : 1))).toArray(pos, k * 3);
         if (i < W - 1 && j < H - 1 && !twin(us, i) && !twin(vs, j)) {
@@ -698,8 +825,10 @@ export async function start({ reduced = false } = {}) {
       }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('aWear', new THREE.BufferAttribute(worn, 1));
       geo.setIndex(idx);
       geo.computeVertexNormals();
+      knit(geo, W, H, false);
       const mesh = new THREE.Mesh(geo, mat);
       if (!gap) return mesh;
       const mu = wrap ? 0 : (2 * gap) / lenU, mv = (2 * gap) / lenV, g = new THREE.Group();
@@ -716,7 +845,8 @@ export async function start({ reduced = false } = {}) {
       root.traverse((o) => {
         if (!o.isMesh || o.userData.own) return;
         const geo = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
-        for (const k of Object.keys(geo.attributes)) if (k !== 'position' && k !== 'normal') geo.deleteAttribute(k);
+        for (const k of Object.keys(geo.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'aWear') geo.deleteAttribute(k);
+        if (!geo.attributes.aWear) geo.setAttribute('aWear', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count), 1));
         geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(back, o.matrixWorld));
         if (!by.has(o.material)) by.set(o.material, []);
         by.get(o.material).push(geo);
@@ -775,6 +905,20 @@ export async function start({ reduced = false } = {}) {
         const r = R(y), jaw = 0.88 + 0.12 * smooth(clamp01(y / 0.3)), c = Math.cos(phi);
         return out.set(r * sq(Math.sin(phi)) * (w / 2) * jaw, y * h, r * sq(c) * (d / 2) * (c > 0 ? 0.94 : 1));
       };
+      // (which way it faces at a place on it, or just off it: worked out from its shape, so
+      // what runs down the glass runs straight, whatever it is cut into)
+      const skinN = (x, y, z, out) => {
+        const e = 0.004, v = clamp(y / h, 0.01, 0.99), pw = 2 / SQ;
+        const A = (q) => R(q) * (w / 2) * (0.88 + 0.12 * smooth(clamp01(q / 0.3))), B = (q) => R(q) * (d / 2) * (z > 0 ? 0.94 : 1);
+        const a = A(v), b = B(v), qx = Math.abs(x / a), qz = Math.abs(z / b), k = Math.pow(Math.pow(qx, pw) + Math.pow(qz, pw), -1 / pw);
+        const X = qx * k, Z = qz * k, da = (A(v + e) - A(v - e)) / (2 * e * h) / a, db = (B(v + e) - B(v - e)) / (2 * e * h) / b;
+        return out.set(Math.sign(x) * Math.pow(X, pw - 1) / a, -(Math.pow(X, pw) * da + Math.pow(Z, pw) * db), Math.sign(z) * Math.pow(Z, pw - 1) / b).normalize();
+      };
+      const trueN = (geo) => {
+        const P = geo.attributes.position, N = geo.attributes.normal, o = new THREE.Vector3();
+        for (let i = 0; i < P.count; i++) { skinN(P.getX(i), P.getY(i), P.getZ(i), o); N.setXYZ(i, o.x, o.y, o.z); }
+        return geo;
+      };
       const g = new THREE.Group(), mid = new THREE.Vector3(0, h * 0.5, 0), n = new THREE.Vector3();
       g.position.set((hb.min.x + hb.max.x) / 2, y0, (hb.min.z + hb.max.z) / 2);
       visor.shell = new THREE.Mesh(patch(72, 48, (u, v, o) => skin((u * 2 - 1) * Math.PI, v, o)), suit); // (what the headphones are cut to)
@@ -804,7 +948,9 @@ export async function start({ reduced = false } = {}) {
       g.add(new THREE.Mesh(off(64, 6, disc(VIS[0] * 1.05, VIS[1] * 1.08, 4), 0.002), under)); // (the dark behind the glass)
       const glass = abyssalize(new THREE.MeshPhysicalMaterial({ name: 'Lens', color: 0x000000, roughness: 0.05, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 0.7, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }), shared);
       glass.userData.uRimK.value = 0.25;
-      const pane = new THREE.Mesh(off(64, 6, disc(VIS[0] * 1.03, VIS[1] * 1.05, 4), 0.0095), glass);
+      glass.userData.uEnvK.value = 0.34; // (seen through, not looked at: the eyes come first)
+      glass.userData.uEnvTop.value = 0.06;
+      const pane = new THREE.Mesh(trueN(off(96, 18, disc(VIS[0] * 1.03, VIS[1] * 1.05, 4), 0.0095)), glass);
       pane.userData.own = true;
       pane.renderOrder = 2;
       g.add(pane);
@@ -856,6 +1002,16 @@ export async function start({ reduced = false } = {}) {
       // wider, so that a cup on it has a rim of it all round, and without one the helmet
       // has there the shape of what it wears)
       for (const side of [-1, 1]) g.add(P(56, 8, (u, v, o) => { const a = u * TAU, r = cupR(a) * EAR.seat * v; return flank(side, r * Math.cos(a), EAR.ear * h + r * Math.sin(a), o); }, 0.008, suit, { wrap: true, keep: 'b' }));
+      // (and on it, where a cup would close over them: a ring of gold let into it, and in
+      // the middle a point of light, the suit's own)
+      for (const side of [-1, 1]) {
+        const at = (r0, r1) => (u, v, o) => { const a = u * TAU, r = cupR(a) * (r0 + (r1 - r0) * v); return flank(side, r * Math.cos(a), EAR.ear * h + r * Math.sin(a), o); };
+        g.add(P(48, 3, at(0.66, 0.8), 0.0035, gold, { wrap: true, base: 0.008 * T, gap: 0 }));
+        g.add(P(40, 3, at(0.26, 0.4), 0.0035, steel, { wrap: true, base: 0.008 * T, gap: 0 }));
+        g.add(P(32, 3, at(0, 0.22), 0.002, line, { wrap: true, keep: 'b', base: 0.008 * T, gap: 0 }));
+      }
+      // (the jaw's vents: three slots a side, the dark showing through)
+      for (const side of [-1, 1]) for (let i = 0; i < 3; i++) g.add(P(6, 4, (u, v, o) => skin(side * (1.32 + i * 0.13 + 0.055 * u + 0.05 * v), 0.085 + 0.06 * v, o), 0.0012, under, { base: 0.0112 * T, gap: 0 }));
       // A cup of the headphones (what they do, and their looks, are theirs: see "The
       // headphones"). Made here because it is made of the helmet: cut to its side, where
       // an ear would be, on the temple's plate, which has its outline, and built the way the suit is, plate
@@ -921,7 +1077,7 @@ export async function start({ reduced = false } = {}) {
       // carry its well. Sunk to nothing where the well is cut in it: by how far its own
       // face is from the well's axis, so that it is whole again where the well's rim lands)
       const stern = (u, v, o) => skin((u * 2 - 1) * (0.52 + 0.2 * v), 0.34 + 0.625 * v, o);
-      const sternP = P(28, 30, stern, STERN, suit, { swell: (u, v) => {
+      const sternP = P(64, 68, stern, STERN, suit, { swell: (u, v) => {
         outOf(stern, u, v, axis, bn);
         stern(u, v, bp).addScaledVector(bn, STERN * T).sub(mid);
         return -0.2 + 1.2 * smooth(clamp01((bp.addScaledVector(nrm, -bp.dot(nrm)).length() / Rc - 1) / (OUT - 1)));
@@ -944,7 +1100,7 @@ export async function start({ reduced = false } = {}) {
         const e1 = new THREE.Vector3(1, 0, 0).addScaledVector(nrm, -nrm.x).normalize(), e2 = new THREE.Vector3().crossVectors(nrm, e1);
         // (its rings, from the foot of the wall out: how far out, in the core's radius,
         // and how far out of the face; the last, on the plate itself)
-        const rings = [[0.9, floor], [0.94, seat], [1, seat], [OUT, null]], N = 56, pos = [], idx = [];
+        const rings = [[0.9, floor], [0.94, seat], [1, seat], [OUT, null]], N = 96, pos = [], idx = [];
         rings.forEach(([rho, hgt], j) => {
           for (let i = 0; i <= N; i++) {
             const a = (i / N) * TAU;
@@ -952,7 +1108,7 @@ export async function start({ reduced = false } = {}) {
             if (hgt === null) { // (dropped on to the plate itself, as it was built)
               ray.set(top.addScaledVector(nrm, 0.05 * T), bn.copy(nrm).negate());
               const hit = ray.intersectObject(sternP.children[0], false)[0];
-              (hit ? top.copy(hit.point) : face(top.x, top.y, top)).addScaledVector(nrm, 0.0008 * T);
+              (hit ? top.copy(hit.point) : face(top.x, top.y, top)).addScaledVector(nrm, 0.0014 * T);
             } else top.addScaledVector(nrm, hgt);
             pos.push(top.x, top.y, top.z);
             if (i < N && j < rings.length - 1) { const q = j * (N + 1) + i; idx.push(q, q + 1, q + N + 1, q + 1, q + N + 2, q + N + 1); }
@@ -1004,7 +1160,8 @@ export async function start({ reduced = false } = {}) {
       b.add(new THREE.Mesh(patch(28, 10, (u, v, o) => SH(u * TAU, 0.25 + 0.75 * v, o)), under), ball(S.thigh[0] * 0.98, under, 0, L, 0)); // (and the knee)
       b.add(band(SH, 0.3, 0.93, SK, suit));
       b.add(band(SH, 0.36, 0.5, 0.0075, suit, { base: SK * T })); // (the ankle's collar: the tier between the shin and the bell)
-      b.add(shield(SH, 0, (v) => 0.95 - 0.3 * v, 0.5, 0.94, 0.01, suit, { base: SK * T, gap: 0.004 * T }));
+      b.add(band(SH, 0.505, 0.522, 0.0045, line, { base: SK * T })); // (a hairline of light over the ankle's collar)
+      b.add(shield(SH, 0, (v) => 0.95 - 0.3 * v, 0.53, 0.94, 0.01, suit, { base: SK * T, gap: 0.004 * T }));
       b.add(shield(SH, Math.PI, (v) => 0.8 - 0.1 * v, 0.5, 0.9, 0.007, suit, { base: SK * T }));
       // (the cop over the knee: a piece of a ball round it, in front)
       const kc = new THREE.Vector3(0, L, 0), rc = S.thigh[0] * 1.12 * T;
@@ -1053,6 +1210,7 @@ export async function start({ reduced = false } = {}) {
       f.add(band(FA, 0.14, 0.97, 0.009 * s, mSuit));
       f.add(band(FA, 0.14, 0.42, 0.009 * s, mSuit, { base: 0.009 * s * T }));
       f.add(band(FA, 0.4, 0.475, 0.006 * s, mGold, { base: 0.009 * s * T }));
+      f.add(band(FA, 0.265, 0.285, 0.0025 * s, mine('Line'), { base: 0.018 * s * T })); // (a hairline of light round the cuff)
       f.add(shield(FA, F.toward(side, 0.35, -0.2), (v) => 1.0 - 0.4 * v, 0.46, 1.05, 0.011 * s, mSuit, { base: 0.009 * s * T, gap: 0.004 * s * T, dark: mUnder }));
       f.add(new THREE.Mesh(new THREE.CircleGeometry(FA(0, 0.15, new THREE.Vector3()).z, 28).rotateX(Math.PI / 2).translate(0, F.L * 0.15, 0), mUnder)); // (the dark in the cuff's mouth, round the wrist)
       hang(arm[1], fuse(f));
@@ -1073,9 +1231,108 @@ export async function start({ reduced = false } = {}) {
       }
     }
     model.updateMatrixWorld(true);
+    // The hands. The model's were cut in a dozen flat facets: these are the suit's, on
+    // the same bones, so every grip and gesture it had is theirs. A palm like a pebble,
+    // plated on the back; three fingers and a thumb, each two segments of armor over a
+    // dark joint, the last one rounded off; a cap over each knuckle.
+    // (same rules for what passes behind the card and the X as the old ones: see uFing)
+    arms.forEach((arm, i) => {
+      const Hd = hands[i];
+      if (!Hd) return;
+      const left = armSide[i] > 0;
+      const mine = (name, finger) => { const m = look(name); m.userData[left ? 'uClip' : 'uArm'].value = 1; m.userData.uAsF.value = finger ? 1 : 0; visor.hands[i].push(m); return m; };
+      const set = (finger) => ({ suit: mine('Suit', finger), under: mine('Under', finger) });
+      const palmM = set(false), fingM = set(!left), thumbM = set(left);
+      const knuckles = Hd.fingers.map((c) => V(c[1])), W = V(arm[2]);
+      const mid = knuckles[1], along = mid.clone().sub(W), Lp = along.length();
+      along.normalize();
+      const across = knuckles[knuckles.length - 1].clone().sub(knuckles[0]), span = across.length();
+      across.addScaledVector(along, -across.dot(along)).normalize();
+      const face = new THREE.Vector3().crossVectors(across, along).normalize();
+      // (the way the palm faces: the way a finger curls)
+      const curl = V(Hd.fingers[1][2]).sub(mid);
+      if (face.dot(curl.addScaledVector(along, -curl.dot(along))) < 0) face.negate();
+      const rf = Math.min(0.5 * span / Math.max(1, knuckles.length - 1), 0.02 * T) * 0.97;
+      const segment = (from, to, tipped, M, r) => {
+        const A = V(from), B = to.isVector3 ? to : V(to), g = new THREE.Group(), L = A.distanceTo(B);
+        g.position.copy(A);
+        g.quaternion.setFromUnitVectors(UP, B.clone().sub(A).normalize());
+        g.add(ball((r * 0.86) / T, M.under));
+        const e = Math.min(r * 0.5, L * 0.2);
+        const out = tipped
+          ? [[r * 0.8, L * 0.1], [r * 0.98, L * 0.1 + e * 0.55], [r, L * 0.42], [r * 0.95, L * 0.68], [r * 0.8, L * 0.88], [r * 0.52, L * 1.02], [r * 0.24, L * 1.08], [0.0001, L * 1.1]]
+          : [[r * 0.72, L * 0.1], [r * 0.94, L * 0.1 + e * 0.5], [r * 1.02, L * 0.5], [r * 0.98, L * 0.9 - e * 0.5], [r * 0.74, L * 0.92], [0.0001, L * 0.92]];
+        const curve = new THREE.SplineCurve(out.map(([x, y]) => new THREE.Vector2(x, y))).getPoints(22).map((q) => [Math.max(0.0001, q.x), q.y]);
+        g.add(turned(curve, M.suit, 22));
+        return g;
+      };
+      for (const [wrist, f1, f2, tip] of Hd.fingers) {
+        const end = tip || V(f2).multiplyScalar(2).sub(V(f1));
+        const g1 = segment(f1, f2, false, fingM, rf);
+        // (the knuckle's cap, on the back of the hand)
+        const cap = new THREE.Mesh(new THREE.SphereGeometry(rf * 0.98, 20, 10, 0, TAU, 0, 1.1), fingM.suit);
+        cap.quaternion.copy(g1.quaternion).invert().multiply(new THREE.Quaternion().setFromUnitVectors(UP, face.clone().multiplyScalar(-1).addScaledVector(along, 0.35).normalize()));
+        g1.add(cap);
+        hang(f1, fuse(g1));
+        hang(f2, fuse(segment(f2, end, true, fingM, rf * 0.94)));
+      }
+      {
+        const [t1, t2, tip] = Hd.thumb;
+        const end = tip || V(t2).multiplyScalar(2).sub(V(t1));
+        hang(t1, fuse(segment(t1, t2, false, thumbM, rf * 1.08)));
+        hang(t2, fuse(segment(t2, end, true, thumbM, rf * 1.0)));
+      }
+      // (the palm: a squared pebble from the wrist to the knuckles, and its back plate)
+      const g = new THREE.Group();
+      g.position.copy(W).lerp(mid, 0.46);
+      g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(across, along, new THREE.Vector3().crossVectors(across, along)));
+      const back = Math.sign(new THREE.Vector3().crossVectors(across, along).dot(face)) * -1 || 1;
+      const ax = span * 0.5 + rf * 1.05, ay = Lp * 0.56 + rf * 0.2, az = rf * 1.12;
+      const pw = (x, e) => Math.sign(x) * Math.pow(Math.abs(x), e);
+      const pebble = (th, ph, k, o) => { const c = Math.cos(th); return o.set(ax * k * pw(c, 0.55) * pw(Math.cos(ph), 0.6) * (1 - 0.14 * (0.5 - 0.5 * pw(Math.sin(ph), 0.6))), ay * k * pw(c, 0.55) * pw(Math.sin(ph), 0.6), az * k * pw(Math.sin(th), 0.8)); };
+      g.add(new THREE.Mesh(patch(40, 24, (u, v, o) => pebble((v - 0.5) * Math.PI, u * TAU, 1, o)), palmM.suit));
+      g.add(plate(36, 8, (u, v, o) => { const r = 0.001 + 0.74 * v, a = u * TAU, x = ax * r * pw(Math.cos(a), 0.6), y = ay * r * pw(Math.sin(a), 0.6) - ay * 0.06, k = Math.min(1, Math.hypot(x / ax, y / ay)); return o.set(x, y, back * az * (1.0 - 0.32 * k * k * k)); }, 0.006 * T, 0.005 * T, palmM.suit, { wrap: true, keep: 'b', gap: 0.003 * T, dark: palmM.under, inside: O }));
+      hang(arm[2], fuse(g));
+    });
+    for (const o of meshes) if (o.isSkinnedMesh) o.visible = false;
+    model.updateMatrixWorld(true);
     // (QA: the old parts' boxes and the joints, in body heights)
     const nb = (b) => (b ? [b.min, b.max].map((v) => v.toArray().map((x) => +(x / modelH).toFixed(3))) : null);
     visor.dbg = { T: modelH, skins: meshes.filter((o) => o.isSkinnedMesh).map((o) => [o.name, o.material.name, '#' + o.material.color.getHexString()]), head: nb(hb), torso: nb(tb), foot: nb(boxOf('Foot.L')), hand: nb(boxOf('Hand.L')), joints: Object.fromEntries([['hip', legs[0]?.upper], ['knee', legs[0]?.lower], ['ankle', legs[0]?.end], ['shoulder', arms[0]?.[0]], ['elbow', arms[0]?.[1]], ['wrist', arms[0]?.[2]]].filter(([, o]) => o).map(([k, o]) => [k, V(o).toArray().map((x) => +(x / modelH).toFixed(3))])) };
+  }
+
+  // The body as balls, for its shade (see aShade): the helmet, the chest, the hips, and
+  // down each limb. Each rides on a bone; o: its middle there, r: its radius in the
+  // body's own frame.
+  const shade = [];
+  {
+    model.updateMatrixWorld(true);
+    const V = (o) => model.worldToLocal(o.getWorldPosition(new THREE.Vector3()));
+    const put = (bone, at, r) => { if (bone && shade.length < N_OCC) shade.push({ bone, o: bone.worldToLocal(model.localToWorld(at.clone())), r: r * modelH }); };
+    const mid = (a, b, k) => V(a).lerp(V(b), k);
+    if (visor.shell) put(headBone, model.worldToLocal(visor.shell.parent.localToWorld(new THREE.Vector3(0, visor.y0 * 1.12, 0))), 0.212);
+    const body = bonesByName.Torso_1 || bonesByName.Torso || rigBody;
+    if (body && chest.group) {
+      const c = V(chest.group);
+      put(body, c.clone().add(new THREE.Vector3(0, 0.012 * modelH, -0.085 * modelH)), 0.094);
+      put(body, c.clone().add(new THREE.Vector3(0, -0.11 * modelH, -0.085 * modelH)), 0.08);
+    }
+    legs.forEach((leg) => {
+      put(leg.upper, mid(leg.upper, leg.lower, 0.45), 0.05);
+      put(leg.lower, mid(leg.lower, leg.end, 0.8), 0.072);
+    });
+    arms.forEach((arm, i) => {
+      put(arm[0], V(arm[0]).add(new THREE.Vector3(armSide[i] * 0.014 * modelH, 0, 0)), 0.058);
+      put(arm[1], mid(arm[1], arm[2], 0.55), 0.044);
+      put(arm[2], V(arm[2]).add(V(hands[i] ? hands[i].fingers[1][1] : arm[2])).multiplyScalar(0.5), 0.04);
+    });
+  }
+  const oV = new THREE.Vector3();
+  function stepShade() {
+    shade.forEach(({ bone, o, r }, i) => {
+      root.worldToLocal(bone.localToWorld(oV.copy(o)));
+      shared.uOcc.value[i].set(oV.x, oV.y, oV.z, r);
+    });
   }
 
   // The headphones: there while the sound is on, and only then. Switched on, they take
@@ -1108,7 +1365,7 @@ export async function start({ reduced = false } = {}) {
       const mine = { ...shared, uDissolve: { value: 1 } };
       // (the suit's own metals, under the same clear coat; the cushion matte; all of them
       // seen from either side, as the suit's plates are)
-      const look = (name, coat) => Object.assign(abyssalize(coat ? new THREE.MeshPhysicalMaterial({ name, clearcoat: 1, clearcoatRoughness: 0.14 }) : new THREE.MeshStandardMaterial({ name }), mine), { side: THREE.DoubleSide });
+      const look = (name, coat) => Object.assign(abyssalize(coat ? new THREE.MeshPhysicalMaterial({ name, clearcoat: 1, clearcoatRoughness: 0.07 }) : new THREE.MeshStandardMaterial({ name }), mine), { side: THREE.DoubleSide });
       const shell = look('Suit', true), trim = look('Gold', true), pad = look('Pad'), glow = look('Beat');
       const g = new THREE.Group();
       // (the head's own axis: across where it is widest, not the middle of its box, which
@@ -1352,6 +1609,14 @@ export async function start({ reduced = false } = {}) {
     P.lvl += (lv - P.lvl) * damp(lv > P.lvl ? 18 : 5, dt);
     P.glow.emissiveIntensity = (0.3 + (0.25 + 2.6 * P.lvl) * kc + 2.4 * P.flash * P.flash) * P.vis;
   }
+
+  // (its solid parts throw shadows on one another: not its lights, its glass or its flames)
+  model.traverse((o) => {
+    if (!o.isMesh || !o.visible || o.isSkinnedMesh || !o.material || o.material.transparent) return;
+    if (/^(Line|Eye|Beat|Jet|Black)$/.test(o.material.name)) return;
+    o.receiveShadow = true;
+    o.castShadow = o.material.name !== 'Under' || !o.userData.own;
+  });
 
   // Bones posed on top of the clips: reset to the clean clip pose before every update
   // (bones a clip doesn't animate would otherwise keep last frame's offsets).
@@ -1750,6 +2015,7 @@ export async function start({ reduced = false } = {}) {
   // Positions come from the cards' live rects: app.js turns them on a ring around the
   // spine, and their vertical edges stay vertical on screen, so the box is exact where it
   // matters, at the ends.
+  const CARD_K = 0.82; // (the cards are laid out this much larger than they stand on the ring: app.js, the same)
   let storyPersp = 2000, storyCardH = 0;
   const tunnelMode = () => !reduced && !view.dock && !!nodes.storyStage && tunnels.length > 1;
   const tunnelOn = () => section === 'historia' && tunnelMode();
@@ -1828,7 +2094,7 @@ export async function start({ reduced = false } = {}) {
     }
     const top = r.top;
     const s = storyPersp / Math.max(1, storyPersp - 360);
-    const w = tunnels[0].li.offsetWidth * s;
+    const w = tunnels[0].li.offsetWidth * CARD_K * s;
     const h = tunH();
     const x = hoverX({ l: r.left + r.width / 2 - w / 2, w }, h);
     return { x, y: top + r.height / 2 + h * BODY_C, h, yaw: YAW.hover, tun: true };
@@ -1902,6 +2168,33 @@ export async function start({ reduced = false } = {}) {
   // Running state, kept here because the deck anchor reads its heading.
   const runner = { f: -1, v: 0, dir: 1, run: 0, on: false, still: 0, yaw: -0.1, idx: -1 };
 
+  // Out in orbit (the orbit area, app.js: ORBIT) it has a spot in each beat, and moves
+  // from one to the next with it: before the dawn; in the middle of the AI-DLC's loop;
+  // by the platform, going up with the layer in focus; along the road of maturity, a step up
+  // at each level; and at the table, for the talk. Its feet, as shares of the view.
+  const roadUp = (t) => smooth(clamp01((t - 0.19) / 0.12)) + smooth(clamp01((t - 0.44) / 0.12)) + smooth(clamp01((t - 0.69) / 0.12)); // (engine.js: roadY)
+  const orbitNow = () => window.abissalOrbit || { b: 0, sub: 0, warp: 0, phase: 0, layer: 0, road: 0 };
+  function orbitSpot(i, sub) {
+    switch (i) {
+      case 0: return { x: 0.745, y: 0.8, h: Math.min(0.42, 400 / view.h), yaw: -0.4 };
+      // (in the middle of the loop, turned to the gate of the phase in focus)
+      case 1: return { x: 0.74, y: 0.505, h: 0.235, yaw: [-0.75, -0.4, 0.6][orbitNow().phase] };
+      case 2: return { x: 0.925, y: 0.8 - 0.36 * clamp01((sub - 0.06) / 0.86), h: 0.21, yaw: -0.75 };
+      case 3: {
+        // (over each level it holds, turned to the visitor; between them it flies on)
+        const t = sub <= 0 ? 0.125 : sub >= 1 ? 0.875 : orbitNow().road;
+        return { x: t, y: 0.6 - 0.09 * roadUp(t), h: 0.18, yaw: 0.18 };
+      }
+      default: return { x: 0.74, y: 0.8, h: Math.min(0.42, 400 / view.h), yaw: -0.35 };
+    }
+  }
+  // Going from one of those to the next, or along the road, it flies: it turns the way
+  // it goes, leans into it, its legs and arms trailing, and flares back upright to stop,
+  // facing the visitor again (see stepCruise). Speeds in body heights a second.
+  //   k: how much it is flying; dir: which way (1 right); lean: of its axis toward +x
+  //   (rad), and what that is as a tilt and a bank, the way it faces; up: climbing
+  const cruise = { k: 0, dir: 1, vx: 0, vy: 0, ax: 0, lean: 0, tilt: 0, bank: 0, up: 0, x: NaN, y: 0, show: 0, sx: 0, sy: 0, arm: 0 };
+
   function anchorFor(id, live) {
     const W = view.w, H = view.h;
     if (view.dock) { const D = view.spot; return { x: D.l + D.w / 2, y: D.t + D.h * 0.98, h: D.h * 0.9, yaw: -0.25 }; } // (in its spot, the air round it left free)
@@ -1920,6 +2213,12 @@ export async function start({ reduced = false } = {}) {
         const r = frontCard();
         if (r) return { x: r.left + r.width / 2, y: r.top, h, yaw: runner.yaw };
         return { x: W * 0.5, y: H * 0.3, h, yaw: runner.yaw };
+      }
+      case 'ai-governada': {
+        const O = orbitNow(), i = Math.floor(O.b), k = smooth(clamp01(O.b - i));
+        const a = orbitSpot(i, k > 0 ? 1 : O.sub), b = k > 0 ? orbitSpot(i + 1, 0) : a;
+        const mix = (key) => a[key] + (b[key] - a[key]) * k;
+        return { x: mix('x') * W, y: mix('y') * H, h: mix('h') * H, yaw: mix('yaw') * (1 - cruise.k) + cruise.dir * 1.22 * cruise.k };
       }
       case 'contato': {
         // (the card's own place, even while it is still out of sight or on its way in:
@@ -1949,7 +2248,7 @@ export async function start({ reduced = false } = {}) {
     scrubReset();
     if (nodes.deck) deckPersp = parseFloat(getComputedStyle(nodes.deck).perspective) || 1600;
     if (nodes.storyStage) storyPersp = parseFloat(getComputedStyle(nodes.storyStage).perspective) || 2000;
-    storyCardH = Math.max(0, ...nodes.tlItems.map((n) => n.offsetHeight));
+    storyCardH = Math.max(0, ...nodes.tlItems.map((n) => n.offsetHeight)) * (mqDock.matches ? 1 : CARD_K);
     const bar = $('.topbar');
     if (bar) barBottom = bar.getBoundingClientRect().bottom;
     view.dock = mqDock.matches;
@@ -1966,7 +2265,7 @@ export async function start({ reduced = false } = {}) {
       const cs = getComputedStyle(canvas), px = (k, d) => parseFloat(cs.getPropertyValue(k)) || d;
       view.spot = { l: px('--dock-l', 0), t: px('--dock-t', 0), w: px('--dock-w', view.w), h: px('--dock-h', view.h) };
     }
-    view.dpr = Math.min(window.devicePixelRatio || 1, view.dock ? 2 : 1.5);
+    view.dpr = Math.min(window.devicePixelRatio || 1, view.dock ? 2 : quality.dpr);
     renderer.setPixelRatio(view.dpr);
     renderer.setSize(view.w, view.h, false);
     camera.aspect = view.w / view.h;
@@ -2070,6 +2369,20 @@ export async function start({ reduced = false } = {}) {
     root.scale.setScalar(s);
     lantern.position.set(0, modelH * 0.1, modelH * 0.35);
     lantern.intensity = (7 + 26 * dust.light) * s * s * (1 - shared.uDissolve.value * 0.8); // (and the blast on the floor lights it from below)
+    // (the key hangs over it wherever it goes, its shadows drawn at the body's own scale)
+    const span = at.h * view.wpp;
+    key.target.position.copy(root.position).y += span * 0.5;
+    key.position.copy(key.target.position).addScaledVector(KEY, span * 2);
+    key.target.updateMatrixWorld();
+    const sc = key.shadow.camera;
+    if (Math.abs(sc.right - span * 0.82) > span * 0.02) {
+      sc.right = sc.top = span * 0.82;
+      sc.left = sc.bottom = -span * 0.82;
+      sc.near = span * 0.6;
+      sc.far = span * 3.4;
+      sc.updateProjectionMatrix();
+      key.shadow.normalBias = span * 0.0035;
+    }
     // while it travels as mist the motes keep the body's size, even into a small stop
     pMat.uniforms.uScale.value = clamp((trans && trans.kind === 'send' ? trans.fromH : at.h) / 260, 0.55, 1.4);
     root.updateMatrixWorld(true);
@@ -2102,7 +2415,7 @@ export async function start({ reduced = false } = {}) {
       if (trans && (trans.kind === 'hop' || trans.kind === 'enter')) trans = null;
       snapTo(goal);
       setBase(cfg.base);
-      if (!reduced && prev !== id) { puff(); greet(id, cfg.greet); }
+      if (!reduced && prev !== id) { if (dockWarp.t < 0) puff(); greet(id, cfg.greet); }
       dirty = true;
       wake(); // (with reduced motion the loop sleeps between inputs: draw the new spot now)
       return;
@@ -2626,6 +2939,64 @@ export async function start({ reduced = false } = {}) {
     hov.tilt = tl;
     hov.bank = -Math.asin(clamp(u[0] * fz - u[2] * fx, -1, 1));
   }
+  // Flying from beat to beat in the orbit area. Its place is the scroll's (see orbitSpot);
+  // this is how its body goes there: what a craft on two jets does. To go anywhere it has
+  // to lean that way, by what it takes to speed up and to push through the drag; to stop
+  // it leans back. Turned the way it goes that is a forward lean and a flare; before it
+  // has turned, a bank into the move, never away from it.
+  const CRUISE = { g: 6.5, drag: 2.1, push: 0.8, max: 0.92, from: 0.22, full: 1.25 };
+  function stepCruise(dt) {
+    const C = cruise, on = hov.on && section === 'ai-governada';
+    if (!on) {
+      C.x = NaN;
+      C.k = C.lean = C.tilt = C.bank = C.up = C.vx = C.vy = C.ax = C.show = 0;
+      return;
+    }
+    if (dt <= 0) return;
+    const h = Math.max(at.h, 1), dx = Number.isFinite(C.x) ? at.x - C.x : 0, dy = Number.isFinite(C.x) ? C.y - at.y : 0;
+    C.x = at.x; C.y = at.y;
+    const far = Math.abs(dx) > view.w * 0.3; // (the page jumped: that is no flight)
+    const was = C.vx;
+    C.vx += ((far ? 0 : dx / dt / h) - C.vx) * damp(11, dt);
+    C.vy += ((far ? 0 : dy / dt / h) - C.vy) * damp(8, dt);
+    C.ax += (clamp((C.vx - was) / dt, -14, 14) - C.ax) * damp(7, dt);
+    const sp = Math.abs(C.vx);
+    if (sp > CRUISE.from) C.dir = Math.sign(C.vx);
+    const kT = smooth(clamp01((sp - CRUISE.from) / (CRUISE.full - CRUISE.from)));
+    C.k += (kT - C.k) * damp(kT > C.k ? 6 : 3.4, dt);
+    if (C.k < 1e-3 && kT === 0) C.k = 0;
+    const climb = clamp01(C.vy / (sp + 0.6)); // (climbing, it stands up into it)
+    const L = clamp(Math.atan2(CRUISE.push * C.ax + CRUISE.drag * C.vx, CRUISE.g), -CRUISE.max, CRUISE.max) * (1 - 0.4 * climb);
+    C.lean += (L - C.lean) * damp(9, dt);
+    const yaw = at.yaw + look.yaw * 0.35;
+    C.tilt = C.lean * Math.sin(yaw);
+    C.bank = -C.lean * Math.cos(yaw);
+    C.up += (clamp(C.vy * 0.28, -0.22, 0.5) - C.up) * damp(6, dt);
+    // Showing: an arm out to what the beat is about, the gate of the phase in focus or the
+    // platform's layer; down again to fly on. (where those are on the screen: engine.js)
+    const O = orbitNow(), b = Math.round(O.b), near = Math.abs(O.b - b) < 0.12;
+    const want = near && (b === 1 || b === 2) && C.k < 0.25 && !oneShot ? 1 : 0;
+    if (b === 1) [C.sx, C.sy, C.arm] = [[0.59, 0.46, armR], [0.615, 0.41, armR], [0.91, 0.42, armL]][O.phase];
+    else if (b === 2) [C.sx, C.sy, C.arm] = [0.7, 0.71 - 0.098 * O.layer, armR];
+    C.show += (want - C.show) * damp(want ? 3.4 : 6, dt);
+  }
+  // the arm it shows with: from its shoulder straight at the place, a touch toward the
+  // visitor, not quite at full stretch, its hand open
+  const shS = new THREE.Vector3(), shT = new THREE.Vector3(), shE = new THREE.Vector3();
+  function applyShow() {
+    const w = smooth(clamp01(cruise.show));
+    if (w < 0.01 || !arms[cruise.arm]) return;
+    const arm = arms[cruise.arm], s = armSide[cruise.arm];
+    arm[0].getWorldPosition(shS);
+    const len = shS.distanceTo(arm[1].getWorldPosition(shE)) + shE.distanceTo(arm[2].getWorldPosition(shT));
+    toWorld(cruise.sx * view.w, cruise.sy * view.h, shS.z, shT);
+    shT.sub(shS).normalize();
+    shT.z += 0.42;
+    shT.normalize().multiplyScalar(len * 0.93).add(shS);
+    reach(arm, shT, w, shE.set(s * 0.5, -1, -0.3).normalize().transformDirection(model.matrixWorld));
+    openHand(cruise.arm, w * 0.85);
+  }
+
   // its legs, hanging easy under it: a little straighter as the thrust pushes (heavier),
   // swinging back as it leans forward and on as it leans back
   const hovP = newPose();
@@ -2634,6 +3005,12 @@ export async function start({ reduced = false } = {}) {
     const heavy = clamp((hov.Tn - 1) * 3, -1, 1);
     hovP.thigh[2] += -0.12 * heavy + 0.35 * hov.lag;
     hovP.shin[2] += 0.1 * heavy + 0.25 * hov.lag;
+    // (flying on: legs together and trailing, arms swept back; fast, one fist out ahead)
+    if (cruise.k > 0) {
+      mixPose(hovP, hovP, POSE.skim, cruise.k);
+      const fast = smooth(clamp01((Math.abs(cruise.vx) - 2.4) / 2));
+      if (fast > 0) mixPose(hovP, hovP, POSE.fly, fast * cruise.k);
+    }
     return hovP;
   }
 
@@ -2761,7 +3138,8 @@ export async function start({ reduced = false } = {}) {
         trans.phase = 'in';
         setBase((SECTIONS[trans.toId] || SECTIONS.inicio).base);
       }
-      journeyAt(trans.A, B, p, trans.sk, trans.ek, trans.ph);
+      if (trans.warp) warpFlight(p, trans.A, B, dt);
+      else journeyAt(trans.A, B, p, trans.sk, trans.ek, trans.ph);
       if (p >= 1) {
         const toId = trans.toId;
         trans = null;
@@ -2957,6 +3335,9 @@ export async function start({ reduced = false } = {}) {
       // card (the run to its edge, then it falls on the clock), the second the stage
       // letting go.
       if (ORDER[i] === 'projetos' && ledgeMode()) { b = tops[i + 1] - vh; z = DECK_DWELL * vh; }
+      // Into the orbit area: the deck's hold, then the whole screenful between the two
+      // stages, which is the jump (app.js: placeWarp).
+      if (warpNext(i)) { z = ((1 + DECK_DWELL) / 2) * vh; b = tops[i + 1] - z; }
       z = Math.max(24, Math.min(z, maxS - b));
       if (!i) scrub.span = 2 * z;
       if (sy <= b - z) return i;
@@ -3009,7 +3390,8 @@ export async function start({ reduced = false } = {}) {
     const onward = ORDER[Math.floor(t)] === 'projetos' && nodes.workStage && nodes.workStage.getBoundingClientRect().top < -40;
     const onLedge = ORDER[Math.floor(t)] === 'projetos' && ledgeMode();
     const pi = ORDER.indexOf('projetos');
-    if (onLedge && f > LEDGE.edge && scrub.u - Math.floor(t) >= LEDGE.edge - 1e-3) {
+    const warping = warpNext(pi); // (the jump is the scroll's all the way, there and back: see warpFlight)
+    if (onLedge && !warping && f > LEDGE.edge && scrub.u - Math.floor(t) >= LEDGE.edge - 1e-3) {
       // Run off the end of the last case, it flies down on the clock (a little faster
       // only if the scroll runs ahead) and stays in the next section, until the scroll
       // takes it back onto the card.
@@ -3019,7 +3401,7 @@ export async function start({ reduced = false } = {}) {
       const step = (1 - LEDGE.edge) * ledgeRate(s, false) * dt;
       const follow = t > scrub.u ? (t - scrub.u) * damp(FOLLOW, dt) : 0;
       scrub.u = Math.min(li + 1, scrub.u + Math.max(step, Math.min(follow, step * 1.8)));
-    } else if (pi >= 0 && pi < ORDER.length - 1 && ledgeMode() && t < pi + LEDGE.edge && scrub.u > pi + LEDGE.edge + 1e-4 && scrub.u <= pi + 1) {
+    } else if (pi >= 0 && pi < ORDER.length - 1 && ledgeMode() && !warping && t < pi + LEDGE.edge && scrub.u > pi + LEDGE.edge + 1e-4 && scrub.u <= pi + 1) {
       // Taken back onto the card's hold with it down by the next section (or still on its
       // way there): it flies back up onto the card on the clock, the same way.
       if (delivBusy()) {
@@ -3039,7 +3421,8 @@ export async function start({ reduced = false } = {}) {
       scrub.u = Math.max(pi + LEDGE.edge, scrub.u - Math.max(step, Math.min(follow, step * 1.8)));
     } else {
       // (on the last case's hold it stays where the scroll left it, on the card)
-      const held = onLedge && f <= LEDGE.edge;
+      // (nor in the jump: stopped halfway it flies on among the streaks, where the page is)
+      const held = onLedge && (warping || f <= LEDGE.edge);
       let target = idle && !held ? (onward ? Math.ceil(t) : Math.round(t)) : t;
       // Once it has settled ahead, scrolling on the same way doesn't pull it back into
       // the air: it waits there for the scroll to catch up. (With the page outside the
@@ -3112,7 +3495,7 @@ export async function start({ reduced = false } = {}) {
       return;
     }
     if (idA === 'projetos' && ledgeMode()) { ledgeExit(p, idB, dt); return; }
-    const sk = 'stand', ek = endKind(idB);
+    const sk = idA === 'ai-governada' ? 'hover' : 'stand', ek = endKind(idB); // (in orbit it is on its jets already)
     journeyAt(anchorFor(idA, true), anchorFor(idB, true), p, sk, ek, scrubPhases(sk, ek));
   }
 
@@ -3506,7 +3889,18 @@ export async function start({ reduced = false } = {}) {
     const h = F.h;
     const xEdge = r.right + h * 0.08; // where its feet leave the card
     const YAW_RUN = 1.15; // facing its way
-    if (p > LEDGE.edge) {
+    const warp = idB === 'ai-governada';
+    const edge = warp ? WARP.edge : LEDGE.edge;
+    if (warp && p > edge) {
+      // Off the edge and into the jump. (The card is where it left it only until the
+      // stage lets go: from then on it is flying past the camera.)
+      if (!warpS.E || p < WARP.held) warpS.E = { x: xEdge, y: F.y, h, yaw: YAW_RUN };
+      warpFlight((p - edge) / (1 - edge), warpS.E, anchorFor(idB, true), dt);
+      ledge.carry = null;
+      ledge.lastP = -1;
+      return;
+    }
+    if (p > edge) {
       // Off the edge, flying (see above). Whatever of it overlaps the case is hidden
       // behind it (drawn by maskTunnel).
       const s = (p - LEDGE.edge) / (1 - LEDGE.edge);
@@ -3532,11 +3926,13 @@ export async function start({ reduced = false } = {}) {
     ledge.carry = null;
     // (back on the card afresh: nothing left over from the last time; landed on it from
     // the flight up, it faces back along it)
-    if (ledge.lastP < 0) { ledge.still = 0; ledge.v = 0; ledge.face = ledge.fromAir ? -1 : 1; }
+    if (ledge.lastP < 0) { ledge.still = 0; ledge.v = 0; ledge.face = ledge.fromAir || (warp && warpS.back) ? -1 : 1; }
+    warpS.q = -1;
+    warpS.back = false;
     ledge.fromAir = false;
     ledge.mode = 'down';
     // the run: at an even pace to the end of the card, a pure function of the scroll
-    const v = (xEdge - F.x) / LEDGE.edge;
+    const v = (xEdge - F.x) / edge;
     const x = F.x + v * p;
     // which way it faces: the way it goes along the card (back up the page it turns
     // round)
@@ -3578,6 +3974,110 @@ export async function start({ reduced = false } = {}) {
     ledge.lastP = p;
   }
 
+  // The jump to orbit. Off the end of the last case it springs up, comes round to the
+  // middle of the screen turning its back on the visitor, and flies away into the depth
+  // flat out while the page goes to streaks round it (engine.js: warp); then it brakes,
+  // turns to the visitor and settles at its spot over the planet. A pure function of
+  // where it is in it (q, 0..1), so the scroll takes it there and back; from a menu link
+  // it is the same flight on the clock (time, the same as app.js: JUMP), from wherever
+  // the guide was.
+  //   edge  the run's share of the zone; held: up to where the deck still holds still
+  //   in, out  the stretch in the streaks
+  const WARP = { edge: 0.143, held: DECK_DWELL / (1 + DECK_DWELL), in: 0.44, out: 0.7, time: 2.1 };
+  const warpS = { E: null, q: -1, back: false };
+  const warpNext = (i) => ledgeMode() && ORDER[i] === 'projetos' && ORDER[i + 1] === 'ai-governada';
+  function warpFlight(q, A, B, dt) {
+    const was = warpS.q, way = was < 0 ? 0 : Math.sign(q - was);
+    if (way) warpS.back = way < 0;
+    warpS.q = q;
+    const W = view.w, H = view.h;
+    const u = clamp01(q / WARP.in), m = clamp01((q - WARP.in) / (WARP.out - WARP.in)), v = clamp01((q - WARP.out) / (1 - WARP.out));
+    // where: round to the middle, then away (smaller), then out of it to its spot
+    const c0 = { x: W * 0.5, y: H * 0.66, h: H * 0.34 }, c1 = { x: W * 0.5, y: H * 0.6, h: H * 0.2 };
+    if (q < WARP.in) {
+      at.x = hermite(A.x, W * 0.3, c0.x, 0, u);
+      at.y = hermite(A.y, -H * 0.55, c0.y, 0, u);
+      at.h = A.h + (c0.h - A.h) * smooth(u);
+    } else if (q < WARP.out) {
+      const k = smooth(m);
+      at.x = c0.x + (c1.x - c0.x) * k;
+      at.y = c0.y + (c1.y - c0.y) * k;
+      at.h = c0.h + (c1.h - c0.h) * k;
+    } else {
+      const k = smooth(v);
+      at.x = c1.x + (B.x - c1.x) * k;
+      at.y = c1.y + (B.y - c1.y) * k - H * 0.05 * Math.sin(Math.PI * k);
+      at.h = c1.h + (B.h - c1.h) * k;
+    }
+    // facing: off the card, round to its back, and on round to the visitor at the end
+    const turn = smooth(clamp01((q - 0.1) / (WARP.in - 0.12))), face = smooth(clamp01((v - 0.1) / 0.8));
+    at.yaw = wrapPi(A.yaw + (Math.PI - A.yaw) * turn + wrapPi(B.yaw - Math.PI) * face);
+    snapAt();
+    // laid out into the flight and back up out of it, shaking a little in the streaks
+    const lay = smooth(clamp01((q - 0.14) / (WARP.in - 0.12))) * (1 - smooth(clamp01((v - 0.05) / 0.75)));
+    const off = smooth(clamp01(q / 0.07));
+    const inside = smooth(clamp01((q - WARP.in + 0.1) / 0.12)) * (1 - smooth(clamp01((q - WARP.out + 0.02) / 0.1)));
+    const P = jr.pose || (jr.pose = newPose());
+    jr.on = true;
+    vel.x = vel.y = 0;
+    mixPose(P, POSE.crouch, POSE.hover, off);
+    if (lay > 0) mixPose(P, P, POSE.fly, lay);
+    if (v > 0.6) mixPose(P, P, POSE.drift, smooth((v - 0.6) / 0.4));
+    jr.w = smooth(clamp01(q / 0.05));
+    jr.pin = 1 - off;
+    jr.fly = lay;
+    jr.air = 0.25 * off * (1 - v) + 0.5 * inside;
+    jr.tilt = (A.tilt || 0) * (1 - off) + TILT.hover * off * (1 - smooth(clamp01((v - 0.6) / 0.4))) + (TILT.fly * 0.84 - TILT.hover) * lay;
+    jr.bank = 0.42 * Math.sin(Math.PI * clamp01(q / WARP.in)) * off - 0.3 * Math.sin(Math.PI * v);
+    jr.pitch = jr.squash = jr.hop = 0;
+    jr.jet = 0.45 + 0.35 * off + 0.5 * inside + 0.35 * Math.sin(Math.PI * v);
+    jr.floor = null;
+    head.face = 0; // (its facing is laid out here)
+    // it looks into the depth, then at the visitor
+    [glance.x, glance.y] = v > 0.5 ? [W / 2, H / 2] : [at.x + W * 0.1 * (1 - u), at.y - at.h];
+    glance.until = performance.now() + 150;
+    if (baseName !== 'idle') { baseName = 'idle'; if (!oneShot) fadeTo('idle', 0.12); }
+    // heard: the spring off, the burn into the streaks and the way out of them, either way
+    const passed = (x) => was >= 0 && (was < x) !== (q < x);
+    if (way > 0 && was <= 0.02 && q > 0.02) sfx('takeoff');
+    if (passed(WARP.in)) { sfx(way > 0 ? 'jet-burst' : 'portal-out'); if (way > 0) sfx('portal-in'); }
+    if (passed(WARP.out)) sfx(way > 0 ? 'portal-out' : 'portal-in');
+    jr.lastP = q;
+  }
+
+  // Docked, the same jump in small: its frame is all it is drawn in, so the frame flies.
+  // Out of the corner to the middle of the screen, back turned, away into the streaks,
+  // and home to the corner facing the visitor.
+  const dockWarp = { t: -1, x: 0, y: 0 };
+  function startDockWarp() {
+    const r = canvas.getBoundingClientRect();
+    dockWarp.t = 0;
+    dockWarp.x = window.innerWidth / 2 - r.left - view.spot.l - view.spot.w / 2;
+    dockWarp.y = window.innerHeight * 0.52 - r.top - view.spot.t - view.spot.h / 2;
+    canvas.style.transformOrigin = `${view.spot.l + view.spot.w / 2}px ${view.spot.t + view.spot.h / 2}px`;
+    canvas.classList.add('is-warping');
+    sfx('takeoff');
+  }
+  function stepDockWarp(dt) {
+    const was = dockWarp.t / WARP.time;
+    dockWarp.t += Math.min(dt, 0.05);
+    const q = clamp01(dockWarp.t / WARP.time);
+    if (q >= 1 || !view.dock) {
+      dockWarp.t = -1;
+      canvas.style.transform = canvas.style.transformOrigin = '';
+      canvas.classList.remove('is-warping');
+      return;
+    }
+    const out = smooth(clamp01(q / WARP.in)), away = smooth(clamp01((q - WARP.in * 0.7) / (WARP.out - WARP.in * 0.7))), home = smooth(clamp01((q - WARP.out) / (1 - WARP.out)));
+    const k = out * (1 - home);
+    const size = (1 + 0.7 * out - 1.05 * away) * (1 - home) + home;
+    canvas.style.transform = `translate(${(dockWarp.x * k).toFixed(1)}px, ${(dockWarp.y * k - 70 * Math.sin(Math.PI * out)).toFixed(1)}px) scale(${size.toFixed(3)})`;
+    const y0 = anchorFor('ai-governada').yaw;
+    at.yaw = wrapPi(y0 + (Math.PI - y0) * smooth(clamp01((q - 0.06) / (WARP.in - 0.08))) + wrapPi(y0 - Math.PI) * smooth(clamp01((home - 0.1) / 0.8)));
+    if (was < WARP.in && q >= WARP.in) sfx('jet-burst');
+    if (was < WARP.out && q >= WARP.out) sfx('portal-out');
+  }
+
   // ---------------------------------------------------------------------------
   // Journeys in plain sight
   // ---------------------------------------------------------------------------
@@ -3592,7 +4092,7 @@ export async function start({ reduced = false } = {}) {
   // sk (start): 'stand' | 'fall' | 'hover' | 'fly'      ek (end): 'hover' | 'feet' | 'butt'
   // (with the jetpack it never drops onto its backside any more: it flies down and lands on
   // its feet, the jets braking it)
-  const endKind = (id) => (id === 'historia' && tunnelMode() ? 'hover' : 'feet');
+  const endKind = (id) => (id === 'ai-governada' || (id === 'historia' && tunnelMode()) ? 'hover' : 'feet');
   function scrubPhases(sk, ek) {
     const T0 = sk === 'stand' ? 0.14 : 0;
     const L = ek === 'hover' ? 1 : ek === 'feet' ? 0.8 : 0.58;
@@ -4024,7 +4524,7 @@ export async function start({ reduced = false } = {}) {
     jet.idle += (idle - jet.idle) * damp(idle > jet.idle ? 3 : 1.5, dt);
     const fly = jr.on ? (jr.tun ? Math.max(0.35 + 0.65 * jr.fly, jet.boost) : jr.jet) : 0;
     // (hovering: about as much flame as the idle on 1 g, flaring as it pushes harder)
-    const hover = hov.on ? clamp(0.42 * hov.Tn + 0.5 * (hov.Tn - 1), 0.2, 0.9) : 0;
+    const hover = hov.on ? clamp(0.42 * hov.Tn + 0.5 * (hov.Tn - 1) + 0.38 * cruise.k + cruise.up, 0.2, 1) : 0;
     let want = reduced || view.dock ? 0 : Math.max(fly, jet.idle, hover) * vis;
     if (dbg.jet != null) want = dbg.jet; // (QA: pin the thrust)
     jet.thrust += (want - jet.thrust) * damp(want > jet.thrust ? 8 : 4, dt);
@@ -4039,11 +4539,14 @@ export async function start({ reduced = false } = {}) {
       else if (jet.lit && T < 0.05) { jet.lit = false; if (vis > 0.99) sfx('jet-off'); }
     } else jet.lit = T > 0.12; // (switched on in mid-flight, the jets are simply lit already)
     const flick = 1 + 0.18 * Math.sin(time * 41) * Math.sin(time * 27 + 1);
-    jet.glow.emissiveIntensity = T * 2.4 * flick;
+    jet.glow.emissiveIntensity = T * 3.2 * flick;
+    const js = root.scale.x;
+    jet.light.distance = 1.5 * modelH * js;
+    jet.light.intensity = 1.5 * T * flick * js * js;
     jet.flames.forEach((f, n) => {
       const on = T > 0.03;
       f.visible = on;
-      if (on) f.scale.set(0.7 + 0.3 * T, T * flick * (n & 1 ? 1.08 : 0.94), 0.7 + 0.3 * T);
+      if (on) f.scale.set(0.72 + 0.28 * T, (0.24 + 0.76 * T) * flick * (n & 1 ? 1.08 : 0.94), 0.72 + 0.28 * T);
     });
     // (where a puff born behind a card is hidden: that card, wherever it has moved to)
     const masked = shared.uClipAll.value > 0.5;
@@ -4387,6 +4890,7 @@ export async function start({ reduced = false } = {}) {
     pitch *= 1 - runW * 0.6;
     // laid out level, chin up: it looks ahead, the way it flies
     if (jr.on) pitch -= 0.8 * clamp01((tilt.rotation.x - TILT.hover) / (TILT.fly - TILT.hover));
+    else pitch -= 0.75 * cruise.tilt; // (its eyes on where it goes, whatever its body leans)
     const cw = cheerWeight();
     if (cw > 0) {
       yaw += (-at.yaw * 0.8 * cheer.mix - yaw) * cw;
@@ -4501,6 +5005,9 @@ export async function start({ reduced = false } = {}) {
     // Hovering at rest on the jets (see stepHover): the legs hanging easy, knees a little
     // bent, the feet riding on the shins; the arms left to the clips (and the card).
     drift: { pitch: 0.03, thigh: [0.14, -0.9, 0.3], shin: [0.07, -0.95, -0.22], kick: 0.08, flat: 0, up: 0, back: 0, scull: 0, seat: 0, push: 0 },
+    // Flying upright from beat to beat (see stepCruise): one knee a little ahead of the
+    // other, the shins trailing, the arms swept back and out.
+    skim: { pitch: 0.05, thigh: [0.09, -0.97, 0.08], shin: [0.05, -0.86, -0.5], kick: 0.16, flat: 0, up: 0, back: 0.92, scull: 0, seat: 0, push: 0 },
   };
   const POSE_KEYS = ['pitch', 'kick', 'flat', 'up', 'back', 'lead', 'scull', 'seat', 'push', 'dangle'];
   function newPose() { return { pitch: 0, thigh: [0, -1, 0], shin: [0, -1, 0], kick: 0, flat: 0, up: 0, back: 0, lead: 0, scull: 0, seat: 0, push: 0, dangle: 0 }; }
@@ -4623,7 +5130,10 @@ export async function start({ reduced = false } = {}) {
       pinToFloor(jr.pin);
       pinSeat(perch.seat);
       if (jr.hop) { pivot.position.y += jr.hop; pivot.updateMatrixWorld(true); }
-    } else if (hov.on) applyPose(hoverPose(), 1); // (hovering at rest: its legs hang)
+    } else if (hov.on) { // (hovering at rest: its legs hang)
+      applyPose(hoverPose(), 1);
+      applyShow();
+    }
     blendSnap();
   }
 
@@ -6524,9 +7034,11 @@ export async function start({ reduced = false } = {}) {
     matteX.k = reduced ? want : matteX.k + (want - matteX.k) * damp(5, dt);
     if (Math.abs(want - matteX.k) < 0.002) matteX.k = want;
     // (that hand's skins, and what each had, to go back to)
-    if (!matteX.mats) matteX.mats = meshes.filter((o) => o.isSkinnedMesh && o.material.userData.uArm.value === 1).map((o) => ({ m: o.material, metal: o.material.metalness, rough: o.material.roughness, rim: o.material.userData.uRimK.value }));
+    if (!matteX.mats) matteX.mats = [...meshes.filter((o) => o.isSkinnedMesh && o.material.userData.uArm.value === 1).map((o) => o.material), ...(visor.hands[armR] || [])].map((m) => ({ m, metal: m.metalness, rough: m.roughness, rim: m.userData.uRimK.value, coat: m.clearcoat, env: m.userData.uEnvK.value }));
     const k = matteX.k;
-    for (const { m, metal, rough, rim } of matteX.mats) {
+    for (const { m, metal, rough, rim, coat, env } of matteX.mats) {
+      if (coat) m.clearcoat = coat * (1 - 0.94 * k);
+      m.userData.uEnvK.value = env * (1 - 0.35 * k);
       m.metalness = metal + (MATTE.metal - metal) * k;
       m.roughness = rough + (MATTE.rough - rough) * k;
       m.userData.uRimK.value = rim + (MATTE.rim - rim) * k;
@@ -6668,7 +7180,7 @@ export async function start({ reduced = false } = {}) {
   // ---------------------------------------------------------------------------
   // Section awareness
   // ---------------------------------------------------------------------------
-  let focusKey = null;
+  let focusKey = null, focusItem = null;
   let pollAt = 0;
   function pollSection(now) {
     if (now < pollAt) return;
@@ -6684,6 +7196,18 @@ export async function start({ reduced = false } = {}) {
     } else if (section === 'projetos') {
       // standing on the cards: it looks out at the visitor (cheers are the runner's)
       focusTarget = null;
+    } else if (section === 'ai-governada') {
+      // with each beat, what it shows there: it looks at the phase, the layer or the
+      // level in focus, and gives each decision its nod (a thumbs-up at the table)
+      const i = Math.round(orbitNow().b), beat = $$('.beat')[i];
+      const item = i === 1 ? $('.phase.is-now') : i === 2 ? $('.layer.is-on') : i === 3 ? $('.level.is-now') : i === 4 ? $('#seat-ask') : null;
+      const free = !scrub.mid && !trans && !view.dock;
+      if (beat && beat !== focusKey) {
+        if (focusKey && free) { if (i === 0 || i === 4) react(i ? 'thumbs' : 'wave'); }
+        focusKey = beat;
+      } else if (item && item !== focusItem && free && !reduced && (i === 1 || i === 3)) nod.v += 3.2;
+      focusItem = item;
+      focusTarget = item;
     } else if (section === 'contato') {
       focusTarget = document.activeElement && document.activeElement.closest && document.activeElement.closest('.terminal-form')
         ? document.activeElement
@@ -6741,13 +7265,30 @@ export async function start({ reduced = false } = {}) {
     // (any menu link stops a case show, without opening it: even the one to this section)
     if (a && trans && trans.kind === 'case') endStunt(false);
     // (a link to the section it is in scrolls within reach: the scrub handles that)
+    if (view.dock && id === 'ai-governada' && id !== section && !reduced && !doc.classList.contains('no-webgl')) startDockWarp();
     if (!SECTIONS[id] || reduced || view.dock || id === section) return;
     jumping = true;
     scrub.leap = false;
     scrub.scrolledAt = performance.now();
     travelTo(id);
     scrub.on = false;
+    // (to the orbit area the page jumps: it flies the jump, on the same clock)
+    if (id === 'ai-governada' && trans && trans.kind === 'hop' && !doc.classList.contains('no-webgl')) {
+      trans.warp = true;
+      trans.dur = WARP.time;
+      trans.ph = { T0: 0, L: 1, S: 1 };
+      warpS.q = -1;
+    }
   }, true);
+
+  // Another seat picked at the table: it turns to the question, and nods to it.
+  document.addEventListener('click', (e) => {
+    if (section !== 'ai-governada' || view.dock || reduced || !(e.target.closest && e.target.closest('.seat'))) return;
+    focusTarget = $('#seat-ask');
+    glance.until = 0;
+    pointer.at = -1e9; // (the pointer is on the seat: what it looks at is the question)
+    react('yes');
+  });
 
   // A click anywhere: a quick glance at it.
   window.addEventListener('pointerdown', (e) => {
@@ -6863,6 +7404,15 @@ export async function start({ reduced = false } = {}) {
     update(dt, now);
     renderer.render(scene, camera);
     dirty = false;
+    // (a second and a half of frames too slow for the eye: one step less sharp, and look again)
+    if (!view.dock && quality.dpr > 1.25 && dt < 0.049 * dbg.timeScale) {
+      quality.n++;
+      if (dt > 0.0235 * dbg.timeScale) quality.slow++;
+      if (quality.n >= 90) {
+        if (quality.slow > 60) { quality.dpr = quality.dpr > 1.5 ? 1.5 : 1.25; resize(); }
+        quality.n = quality.slow = 0;
+      }
+    }
 
     if (!reduced || trans || dirty) {
       raf = requestAnimationFrame(frame);
@@ -6872,6 +7422,7 @@ export async function start({ reduced = false } = {}) {
   }
 
   let floatW = 1;
+  const sun = { k: 0, teal: new THREE.Color(0x63e6d2), gold: new THREE.Color(0xffa24a) };
   function update(dt, now) {
     time += dt;
     shared.uTime.value = time;
@@ -6941,9 +7492,10 @@ export async function start({ reduced = false } = {}) {
         }
         const k = damp(2.6, dt);
         at.h += (goal.h - at.h) * k;
-        at.yaw += wrapPi(goal.yaw - at.yaw) * k;
+        at.yaw += wrapPi(goal.yaw - at.yaw) * (section === 'ai-governada' ? damp(5.5, dt) : k); // (it turns to go before it goes far)
       }
     }
+    if (dockWarp.t >= 0) stepDockWarp(dt);
     stepTransit(dt);
     // (the stage is over a scene for the show alone: with any other scene open it is out
     // of the way again at once; with none, once the scene's way out has run, which it is
@@ -6959,6 +7511,15 @@ export async function start({ reduced = false } = {}) {
     placeRoot();
     stepHeading(dt);
     stepHover(dt); // (at rest where it hovers: after the journeys have had the frame)
+    stepCruise(dt); // (and flying from beat to beat out there)
+
+    stepSky(dt);
+    // in orbit the light behind it is the sun coming up, warmer as the scroll goes on
+    const sunT = section === 'ai-governada' && !(jr.on && warpS.q >= 0 && warpS.q < WARP.out) ? 0.45 + 0.4 * clamp01(orbitNow().b / 4) : 0;
+    sun.k += (sunT - sun.k) * (reduced ? 1 : damp(1.8, dt));
+    rimLight.color.lerpColors(sun.teal, sun.gold, sun.k);
+    rimLight.position.x = -4 + 8 * sun.k;
+    rimLight.intensity = 3.4 + 1.8 * sun.k;
 
     // float, lean, turn toward what it looks at
     const cfg = SECTIONS[section] || SECTIONS.inicio;
@@ -6968,7 +7529,8 @@ export async function start({ reduced = false } = {}) {
     const floatT = floating && !hov.on && (!jr.on || jr.tun) && !(trans && (trans.kind === 'hop' || trans.kind === 'enter')) ? (jr.tun ? 1 - jr.fly : 1) : 0;
     floatW += (floatT - floatW) * (reduced ? 1 : damp(2.2, dt));
     // the scroll drives a journey, so no lean or drift into it
-    const calm = jr.on ? 0 : 1;
+    // (nor out in orbit: there it leans to fly, see stepCruise, and is not dragged along)
+    const calm = jr.on || (section === 'ai-governada' && hov.on) ? 0 : 1;
     // airborne: buffeted by the fall (and a little, flying through the tunnels)
     const air = jr.on ? jr.air : 0;
     // flying level: how much (the wind of it streams back past the body)
@@ -7005,7 +7567,7 @@ export async function start({ reduced = false } = {}) {
     pivot.scale.set(1 + sq * 0.5, 1 - sq, 1 + sq * 0.5);
     // (turning round in flight, it rises out of the level flight and lies down again)
     // (hovering, its axis where the physics has it)
-    setTilt(jr.on ? jr.tilt - Math.max(0, jr.tilt - TILT.hover) * 0.85 * Math.sin(Math.PI * head.m) : hov.on ? hov.tilt : 0, jr.on ? jr.spin : 0, jr.on ? jr.bank : hov.on ? hov.bank : 0);
+    setTilt(jr.on ? jr.tilt - Math.max(0, jr.tilt - TILT.hover) * 0.85 * Math.sin(Math.PI * head.m) : hov.on ? hov.tilt + cruise.tilt : 0, jr.on ? jr.spin : 0, jr.on ? jr.bank : hov.on ? hov.bank + cruise.bank : 0);
 
     // Bones the current clip doesn't animate keep last frame's offsets: undo them first.
     for (const r of restPose) { r.bone.quaternion.copy(r.q); r.bone.position.copy(r.p); }
@@ -7022,7 +7584,7 @@ export async function start({ reduced = false } = {}) {
       pivot.position.y -= (soleY() - footRest) * 0.75 * wRun;
       pivot.updateMatrixWorld(true);
     } else if (ledgeRun) soleY(); // (only to know where its feet are: see stepHeard)
-    aimHead(dt, now, level);
+    aimHead(dt, now, Math.max(level, 0.85 * cruise.k));
     gripCard(dt);
     perchHold(dt);
     applyCheer(dt); // (before the salvo: the hand that fires is posed over a cheer, not under it)
@@ -7030,6 +7592,7 @@ export async function start({ reduced = false } = {}) {
     stepChest(dt);
     maskTunnel();
     stepPhones(dt);
+    stepShade();
     updateSeatMark();
 
     // face
@@ -7104,7 +7667,7 @@ export async function start({ reduced = false } = {}) {
   wake();
 
   // Debug/QA handle (harmless in production)
-  window.__avatar = { dbg, renderer, react, travelTo, get phones() { return { want: phones.want, k: phones.k, vis: phones.vis, shown: !!(phones.group && phones.group.visible), glow: phones.glow ? phones.glow.emissiveIntensity : 0, fx: phones.fx ? phones.fx.mode : null }; }, get section() { return section; }, get trans() { return trans; }, get grip() { return { w: grip.w, tug: tug.x }; }, get deliv() { return { st: deliv.st, x: Math.round(deliv.x), t: +deliv.t.toFixed(3) }; }, get scrub() { return { on: scrub.on, u: +scrub.u.toFixed(3), mid: scrub.mid, jumping, d: +shared.uDissolve.value.toFixed(2) }; }, get jr() { return { on: jr.on, p: +jr.lastP.toFixed(3), w: +jr.w.toFixed(2), pin: +jr.pin.toFixed(2), air: +jr.air.toFixed(2), hop: trans && trans.kind === 'hop' ? +(trans.t / trans.dur).toFixed(3) : null, at: [Math.round(at.x), Math.round(at.y), Math.round(at.h), +at.yaw.toFixed(2)] }; }, get head() { return { m: +head.m.toFixed(3), to: head.to, vx: Math.round(head.vx), yaw: +pivot.rotation.y.toFixed(2), tilt: +tilt.rotation.x.toFixed(2) }; }, get tun() { return { on: tun.active, g: +tun.g.toFixed(3), f: +storyF().toFixed(3), mask: !!tun.mask, carry: !!tun.carry, clip: shared.uClipAll.value, hidden: tun.hidden, tilt: +jr.tilt.toFixed(2), fly: +jr.fly.toFixed(2) }; }, get runner() { return { on: runner.on, v: +runner.v.toFixed(2), dir: runner.dir, idx: runner.idx, yaw: +runner.yaw.toFixed(2), cheer: +cheer.t.toFixed(2), base: baseName, at: [Math.round(at.x), Math.round(at.y), Math.round(at.h)] }; }, cheer: () => startCheer(), get suit() { return visor.dbg; }, get hover() { return { on: hov.on, p: hov.p.map((x) => +x.toFixed(4)), v: hov.v.map((x) => +x.toFixed(3)), Tn: +hov.Tn.toFixed(3), tilt: +hov.tilt.toFixed(3), bank: +hov.bank.toFixed(3), lag: +hov.lag.toFixed(3), thrust: +jet.thrust.toFixed(3) }; }, get perch() { const Q = trans && trans.kind === 'case' ? trans.perch : null; return { st: Q ? Q.st : null, u: Q ? +Q.u.toFixed(2) : 0, hp: Q ? Math.round(Q.hp) : 0, seat: +perch.seat.toFixed(2), legs: perch.legs.map((L) => +L.a.toFixed(3)), over: stage.over, top: stage.top }; }, get heard() { return { v: +heard.v.toFixed(2), fast: heard.fast, lit: jet.lit, feet: footLow.map((y) => +((y - footRest) / modelH).toFixed(4)), seen: heard.feet.map((F) => +F.y.toFixed(4)) }; } };
+  window.__avatar = { dbg, renderer, quality, get cruise() { return cruise; }, react, travelTo, get phones() { return { want: phones.want, k: phones.k, vis: phones.vis, shown: !!(phones.group && phones.group.visible), glow: phones.glow ? phones.glow.emissiveIntensity : 0, fx: phones.fx ? phones.fx.mode : null }; }, get section() { return section; }, get warp() { return { q: +warpS.q.toFixed(3), back: warpS.back }; }, get trans() { return trans; }, get grip() { return { w: grip.w, tug: tug.x }; }, get deliv() { return { st: deliv.st, x: Math.round(deliv.x), t: +deliv.t.toFixed(3) }; }, get scrub() { return { on: scrub.on, u: +scrub.u.toFixed(3), mid: scrub.mid, jumping, d: +shared.uDissolve.value.toFixed(2) }; }, get jr() { return { on: jr.on, p: +jr.lastP.toFixed(3), w: +jr.w.toFixed(2), pin: +jr.pin.toFixed(2), air: +jr.air.toFixed(2), hop: trans && trans.kind === 'hop' ? +(trans.t / trans.dur).toFixed(3) : null, at: [Math.round(at.x), Math.round(at.y), Math.round(at.h), +at.yaw.toFixed(2)] }; }, get head() { return { m: +head.m.toFixed(3), to: head.to, vx: Math.round(head.vx), yaw: +pivot.rotation.y.toFixed(2), tilt: +tilt.rotation.x.toFixed(2) }; }, get tun() { return { on: tun.active, g: +tun.g.toFixed(3), f: +storyF().toFixed(3), mask: !!tun.mask, carry: !!tun.carry, clip: shared.uClipAll.value, hidden: tun.hidden, tilt: +jr.tilt.toFixed(2), fly: +jr.fly.toFixed(2) }; }, get runner() { return { on: runner.on, v: +runner.v.toFixed(2), dir: runner.dir, idx: runner.idx, yaw: +runner.yaw.toFixed(2), cheer: +cheer.t.toFixed(2), base: baseName, at: [Math.round(at.x), Math.round(at.y), Math.round(at.h)] }; }, cheer: () => startCheer(), get suit() { return visor.dbg; }, get hover() { return { on: hov.on, p: hov.p.map((x) => +x.toFixed(4)), v: hov.v.map((x) => +x.toFixed(3)), Tn: +hov.Tn.toFixed(3), tilt: +hov.tilt.toFixed(3), bank: +hov.bank.toFixed(3), lag: +hov.lag.toFixed(3), thrust: +jet.thrust.toFixed(3) }; }, get perch() { const Q = trans && trans.kind === 'case' ? trans.perch : null; return { st: Q ? Q.st : null, u: Q ? +Q.u.toFixed(2) : 0, hp: Q ? Math.round(Q.hp) : 0, seat: +perch.seat.toFixed(2), legs: perch.legs.map((L) => +L.a.toFixed(3)), over: stage.over, top: stage.top }; }, get heard() { return { v: +heard.v.toFixed(2), fast: heard.fast, lit: jet.lit, feet: footLow.map((y) => +((y - footRest) / modelH).toFixed(4)), seen: heard.feet.map((F) => +F.y.toFixed(4)) }; } };
   return window.__avatar;
 }
 
@@ -7126,6 +7689,12 @@ function abyssalize(source, shared) {
   m.userData.uArm = { value: 0 }; // 1 = this part can pass behind an open case's X...
   m.userData.uFing = { value: [-1, -1, -1, -1, -1, -1] }; // ...all but what these bones of its skeleton move: the fingers
   m.userData.uRimK = { value: look && look.rim != null ? look.rim : 1 }; // how much of the teal edge-glow this look takes
+  m.userData.uEnvK = { value: (look && look.env) || 1 }; // how much of the place round it this look mirrors
+  m.userData.uEnvTop = { value: 1e3 }; // ...and the most of it that ever shows
+  m.userData.uAsF = { value: 0 }; // 1 = all of this part is a finger (see uFing)
+  const wear = (look && look.wear) || [0xffffff, 0];
+  m.userData.uWear = { value: new THREE.Color(wear[0]) }; // the bare metal under its paint...
+  m.userData.uWearK = { value: wear[1] }; // ...and how much of it shows on its edges
   m.userData.uSkip = { value: new THREE.Vector2(-1, -1) }; // two bones of its skeleton whose part of the mesh is not drawn (none: -1)
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, shared);
@@ -7134,12 +7703,15 @@ function abyssalize(source, shared) {
     sh.uniforms.uFing = m.userData.uFing;
     sh.uniforms.uRimK = m.userData.uRimK;
     sh.uniforms.uSkip = m.userData.uSkip;
+    for (const k of ['uEnvK', 'uEnvTop', 'uAsF', 'uWear', 'uWearK']) sh.uniforms[k] = m.userData[k];
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vDPos;\nvarying float vFing;\nvarying float vSkip;\nuniform mat4 uInvRoot;\nuniform float uFing[6];\nuniform vec2 uSkip;')
+      .replace('#include <common>', '#include <common>\nattribute float aWear;\nvarying float vWear;\nvarying vec3 vObj;\nvarying vec3 vDPos;\nvarying float vFing;\nvarying float vSkip;\nuniform mat4 uInvRoot;\nuniform float uFing[6];\nuniform vec2 uSkip;\nuniform float uAsF;')
       .replace('#include <skinning_vertex>', `#include <skinning_vertex>
         vDPos = (uInvRoot * modelMatrix * vec4(transformed, 1.0)).xyz;
-        vFing = 0.0;
+        vFing = uAsF;
         vSkip = 0.0;
+        vWear = aWear;
+        vObj = position;
         #ifdef USE_SKINNING
         for (int i = 0; i < 6; i++) vFing += dot(skinWeight, vec4(lessThan(abs(skinIndex - uFing[i]), vec4(0.5))));
         vSkip = dot(skinWeight, vec4(lessThan(abs(skinIndex - uSkip.x), vec4(0.5)))) + dot(skinWeight, vec4(lessThan(abs(skinIndex - uSkip.y), vec4(0.5))));
@@ -7151,6 +7723,10 @@ function abyssalize(source, shared) {
         varying vec3 vDPos;
         varying float vFing;
         varying float vSkip;
+        varying float vWear;
+        varying vec3 vObj;
+        uniform float uEnvK; uniform float uEnvTop; uniform vec3 uWear; uniform float uWearK;
+        uniform vec4 uOcc[${N_OCC}];
         uniform float uDissolve; uniform float uTime; uniform float uNoiseScale; uniform float uHeight;
         uniform vec3 uRim; uniform vec3 uEdge; uniform float uRimK;
         uniform float uClip; uniform float uClipAll; uniform float uCardOn; uniform float uCardHook; uniform vec4 uCardRect; uniform vec4 uAllRect;
@@ -7161,7 +7737,31 @@ function abyssalize(source, shared) {
           return mix(mix(mix(aHash(i), aHash(i + vec3(1,0,0)), f.x), mix(aHash(i + vec3(0,1,0)), aHash(i + vec3(1,1,0)), f.x), f.y),
                      mix(mix(aHash(i + vec3(0,0,1)), aHash(i + vec3(1,0,1)), f.x), mix(aHash(i + vec3(0,1,1)), aHash(i + vec3(1,1,1)), f.x), f.y), f.z);
         }
-        float aEdge = 0.0;`
+        float aEdge = 0.0;
+        // The body's own shade. Out here all its light is what it mirrors, and that light
+        // would reach in under the chin and between the legs as if nothing were in the way:
+        // so the body is also a handful of balls, and each place on it asks of each ball how
+        // much of its sky it takes up (x), and whether it stands in the way of what that
+        // place mirrors (y).
+        vec2 aShade(vec3 p, vec3 n, vec3 r, float rough) {
+          float open = 1.0;
+          float clear = 1.0;
+          for (int i = 0; i < ${N_OCC}; i++) {
+            vec3 d = uOcc[i].xyz - p;
+            float R = uOcc[i].w;
+            float l = length(d);
+            float h = max(l / R, 1.0);
+            float nl = dot(n, d) / l;
+            // (a place on the ball itself faces away from its middle: not shaded by it)
+            float up = clamp(nl * 0.75 + 0.25, 0.0, 1.0);
+            open *= 1.0 - min(0.92, up / (h * h));
+            float t = dot(d, r);
+            float miss = sqrt(max(0.0, l * l - t * t)) / R;
+            float soft = 0.16 + rough * 0.7;
+            clear *= 1.0 - (1.0 - smoothstep(1.0 - soft, 1.0 + soft, miss)) * smoothstep(0.0, 0.35, t / l) * smoothstep(-0.35, 0.05, nl);
+          }
+          return vec2(open, clear);
+        }`
       )
       .replace(
         '#include <clipping_planes_fragment>',
@@ -7182,6 +7782,44 @@ function abyssalize(source, shared) {
           if (n < cut) discard;
           aEdge = 1.0 - smoothstep(0.0, 0.07, n - cut);
         }`
+      )
+      .replace(
+        '#include <metalnessmap_fragment>',
+        `#include <metalnessmap_fragment>
+        #ifdef STANDARD
+        {
+          // Handled metal: its polish is not even (faint, broad), there is a grain in it,
+          // and along its edges the paint has worn to the metal, in places.
+          vec3 q = vObj * uNoiseScale;
+          float far = clamp(fwidth(q.x) + fwidth(q.y) + fwidth(q.z), 0.0, 1.0);
+          float hand = aNoise(q * 1.7) * 0.6 + aNoise(q * 4.3 + 3.7) * 0.4;
+          float grain = (aNoise(q * 34.0) - 0.5) * (1.0 - smoothstep(0.02, 0.07, far));
+          roughnessFactor = clamp(roughnessFactor * (0.94 + 0.12 * hand) + grain * 0.03, 0.05, 1.0);
+          float chip = smoothstep(0.34, 0.72, aNoise(q * 6.1 + 1.3) * 0.62 + aNoise(q * 17.0) * 0.38);
+          float worn = vWear * uWearK * (0.30 + 0.70 * chip);
+          diffuseColor.rgb = mix(diffuseColor.rgb, uWear, worn);
+          roughnessFactor = mix(roughnessFactor, 0.24, worn);
+        }
+        #endif`
+      )
+      .replace(
+        '#include <aomap_fragment>',
+        `#include <aomap_fragment>
+        #ifdef STANDARD
+        {
+          vec3 R = reflect(-geometryViewDir, geometryNormal);
+          vec2 sh = aShade(vDPos, geometryNormal, R, roughnessFactor);
+          float dim = mix(sh.x, 1.0, 0.12);
+          reflectedLight.indirectDiffuse *= dim;
+          reflectedLight.directDiffuse *= mix(dim, 1.0, 0.45);
+          // (what stands in the way is the suit itself: its own dark teal is mirrored there)
+          float spec = mix(0.16, 1.0, sh.y) * mix(dim, 1.0, 0.35);
+          reflectedLight.indirectSpecular = min(reflectedLight.indirectSpecular * spec * uEnvK, vec3(uEnvTop));
+          #ifdef USE_CLEARCOAT
+          clearcoatSpecularIndirect = min(clearcoatSpecularIndirect * spec * uEnvK, vec3(uEnvTop));
+          #endif
+        }
+        #endif`
       )
       .replace(
         '#include <emissivemap_fragment>',
