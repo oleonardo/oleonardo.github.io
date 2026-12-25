@@ -4259,17 +4259,17 @@ export async function start({ reduced = false } = {}) {
       }
     }
     if (!jp.live) return;
-    const drag = Math.exp(-3.2 * dt);
+    const slow = Math.exp(-3.2 * dt), F1 = pilot.on && window.abissalFlight ? window.abissalFlight.guide : null, wx = F1 ? F1.wx * view.wpp * dt : 0, wy = F1 ? F1.wy * view.wpp * dt : 0;
     let alive = 0;
     for (let i = 0; i < N_JET; i++) {
       jp.age[i] += dt;
       const k = jp.age[i] / jp.life[i];
       if (k >= 1) { jAlpha[i] = 0; continue; }
       alive++;
-      jp.vel[i * 3] *= drag; jp.vel[i * 3 + 1] = jp.vel[i * 3 + 1] * drag + H * 0.5 * dt; // spent exhaust drifts up, like bubbles
-      jp.vel[i * 3 + 2] *= drag;
+      jp.vel[i * 3] *= slow; jp.vel[i * 3 + 1] = jp.vel[i * 3 + 1] * slow + H * 0.5 * dt; // spent exhaust drifts up, like bubbles
+      jp.vel[i * 3 + 2] *= slow;
       const y0 = jPos[i * 3 + 1];
-      jPos[i * 3] += jp.vel[i * 3] * dt; jPos[i * 3 + 1] += jp.vel[i * 3 + 1] * dt; jPos[i * 3 + 2] += jp.vel[i * 3 + 2] * dt;
+      jPos[i * 3] += jp.vel[i * 3] * dt + wx * k; jPos[i * 3 + 1] += jp.vel[i * 3 + 1] * dt + wy * k; jPos[i * 3 + 2] += jp.vel[i * 3 + 2] * dt;
       if (dust.on && y0 >= dust.floor && jPos[i * 3 + 1] < dust.floor) {
         // (exhaust reaching the hero's floor splashes out flat along it)
         const vy = -jp.vel[i * 3 + 1], hx = jp.vel[i * 3], hz = jp.vel[i * 3 + 2], hl = Math.hypot(hx, hz);
@@ -4569,6 +4569,7 @@ export async function start({ reduced = false } = {}) {
     if (jr.on) pitch -= 0.8 * clamp01((tilt.rotation.x - TILT.hover) / (TILT.fly - TILT.hover));
     else pitch -= 0.75 * cruise.tilt; // (its eyes on where it goes, whatever its body leans)
     const k = reduced ? 1 : damp(3.2, dt);
+    drag.look += ((drag.k ? -0.5 * drag.turn : 0) - drag.look) * damp(7, dt);
     look.yaw += (yaw - look.yaw) * k;
     look.pitch += (pitch - look.pitch) * k;
     nod.v += (-nod.x * 110 - nod.v * 11) * dt;
@@ -4581,6 +4582,7 @@ export async function start({ reduced = false } = {}) {
       bone.parent.getWorldQuaternion(qParent);
       pivot.getWorldQuaternion(qRoot);
       qOff.setFromEuler(eTmp.set((look.pitch + nod.x) * w, (look.yaw + shake) * w, 0, 'YXZ'));
+      if (Math.abs(drag.look) > 1e-3) qOff.premultiply(qSw.setFromAxisAngle(vA.set(0, 1, 0).applyQuaternion(qTmp.copy(qRoot).invert()), drag.look * w));
       // offset expressed in the root frame -> bone's parent frame
       qOff.premultiply(qRoot).multiply(qTmp.copy(qRoot).invert());
       qOff.premultiply(qTmp.copy(qParent).invert()).multiply(qParent);
@@ -4713,6 +4715,10 @@ export async function start({ reduced = false } = {}) {
       leg.foot.updateMatrixWorld(true);
     }
   }
+  // In flight (stepPilot) the limbs trail behind what the body does: how far to the side and
+  // back the legs swing out, the shins after them, how hard it turns (turn, -1..1); look: how
+  // far round its head is already.
+  const drag = { k: 0, leg: 0, legZ: 0, shin: 0, shinZ: 0, turn: 0, look: 0 };
   function applyPose(P, w) {
     if (w < 0.001) return;
     model.updateMatrixWorld(true);
@@ -4722,12 +4728,13 @@ export async function start({ reduced = false } = {}) {
     legs.forEach((leg, i) => {
       const s = leg.side;
       const kick = P.kick * Math.sin(time * 4.4 + (s > 0 ? 0 : Math.PI));
-      leg.upper.getWorldPosition(vT).add(modelDir(P.thigh[0] * s, P.thigh[1], P.thigh[2] + 0.22 * kick, vD));
+      const tuck = drag.k * clamp01(-s * drag.turn); // (the knee on the inside of the turn comes up)
+      leg.upper.getWorldPosition(vT).add(modelDir(P.thigh[0] * s + drag.k * drag.leg, P.thigh[1], P.thigh[2] + 0.22 * kick + drag.k * drag.legZ + 0.34 * tuck, vD));
       swing(leg.upper, leg.lower, vT, w);
       // (sat on an edge, the shin hangs from the knee at the angle its swing has it,
       // a touch forward of straight down at rest)
       const a = perch.legs[i].a + PERCH.rest;
-      const sx = P.shin[0] * s, sy = P.shin[1], sz = P.shin[2] + 0.3 * kick;
+      const sx = P.shin[0] * s + drag.k * drag.shin, sy = P.shin[1], sz = P.shin[2] + 0.3 * kick + drag.k * drag.shinZ - 0.42 * tuck;
       leg.lower.getWorldPosition(vT).add(modelDir(sx, sy + (-Math.cos(a) - sy) * dangle, sz + (Math.sin(a) - sz) * dangle, vD));
       swing(leg.lower, leg.end, vT, w);
     });
@@ -4754,8 +4761,10 @@ export async function start({ reduced = false } = {}) {
         // space, which laid level is the way it flies, and a little forward (down, laid
         // level) to clear the big head, the fist out in front under its chin
         const ld = P.lead ? P.lead * leadOf(s) : 0;
-        if (ld < 1) add(P.back * (1 - ld), vS.x + s * (0.1 + 0.01 * fl) * Hm, vS.y - 0.34 * Hm, vS.z - 0.14 * Hm, s, 0.2, 1);
-        if (ld > 0) add(P.back * ld, vS.x + s * 0.08 * Hm, vS.y + 0.55 * Hm, vS.z + (0.25 + 0.015 * fl) * Hm, s, 0, -1);
+        // (turning, the one behind goes out like a wing, the other points the way)
+        const wing = drag.k * Math.abs(drag.turn), sweep = drag.k * drag.leg;
+        if (ld < 1) add(P.back * (1 - ld), vS.x + (s * (0.1 + 0.15 * wing + 0.01 * fl) + 0.12 * sweep) * Hm, vS.y - (0.34 - 0.13 * wing) * Hm, vS.z - 0.14 * Hm, s, 0.2, 1);
+        if (ld > 0) add(P.back * ld, vS.x + (s * 0.08 - 0.15 * drag.k * drag.turn) * Hm, vS.y + 0.55 * Hm, vS.z + (0.25 + 0.015 * fl) * Hm, s, 0, -1);
       }
       if (P.scull) {
         const sc = Math.sin(time * 2.6 + i * Math.PI);
@@ -5120,7 +5129,7 @@ export async function start({ reduced = false } = {}) {
   // world it is let go of, to hover there on its own physics like anywhere else out here.
   // Docked, it leaves its corner to fly (the stage takes the whole screen for it), and
   // goes back there when the flight is over.
-  const pilot = { on: false, k: 0, lit: 0, busy: false, left: false, look: 0, key: new THREE.Vector3(), rim: new THREE.Vector3(), l: new THREE.Vector3() };
+  const pilot = { on: false, dk: 0, dx: 0, dy: 0, dh: 0, k: 0, lit: 0, busy: false, left: false, look: 0, key: new THREE.Vector3(), rim: new THREE.Vector3(), l: new THREE.Vector3() };
   function setFull(on) {
     if (view.full === on) return;
     view.full = on;
@@ -5165,7 +5174,7 @@ export async function start({ reduced = false } = {}) {
       }
     } else pilot.look = 0;
     if (!pilot.on) return;
-    if (!was) snapRig();
+    if (!was) { snapRig(); pilot.dk = 1; }
     const S = G || pilot.last || F.guide;
     if (G) pilot.last = Object.assign(pilot.last || {}, { x: G.x, y: G.y, h: G.h, yaw: G.yaw, tilt: G.tilt, roll: G.roll, fly: G.fly, thrust: G.thrust, rest: G.rest });
     const P = jr.pose || (jr.pose = newPose());
@@ -5183,11 +5192,14 @@ export async function start({ reduced = false } = {}) {
       thrust = Math.max(thrust * k, 0.5 + 0.6 * go);
       rest *= k;
     }
-    at.x = x;
-    at.y = y;
-    at.h = h;
-    at.yaw = yaw;
-    snapAt();
+    // (taken over in the middle of something: off with the flight at once, and what there is
+    // between the two dies away on the way)
+    if (!was) { pilot.dx = at.x - x; pilot.dy = at.y - y; pilot.dh = at.h - h; }
+    at.x = x + pilot.dx * pilot.dk;
+    at.y = y + pilot.dy * pilot.dk;
+    at.h = h + pilot.dh * pilot.dk;
+    at.yaw = snap.k < 1 ? snap.at.yaw + wrapPi(yaw - snap.at.yaw) * snap.k : yaw;
+    pilot.dk = pilot.dk > 1e-3 ? pilot.dk * (1 - damp(7, dt)) : 0;
     vel.x = vel.y = 0;
     mixPose(P, POSE.hover, POSE.fly, fly);
     if (rest > 0) mixPose(P, P, POSE.drift, rest);
@@ -5200,7 +5212,16 @@ export async function start({ reduced = false } = {}) {
     jr.tilt = tiltA + (view.dock ? 0.03 * Math.sin(time * 0.9) * rest : 0);
     jr.spin = roll * Math.sin(tiltA) + (G ? G.spin : 0);
     jr.bank = roll * Math.cos(tiltA) + (view.dock ? 0.05 * Math.sin(time * 0.7) * rest : 0);
-    jr.squash = S.bump > 0.05 ? 0.12 * S.bump * Math.sin(time * 38) : 0;
+    jr.squash = S.give || 0;
+    if (G && G.sway) {
+      const W = G.sway;
+      drag.k = jr.w * (1 - rest);
+      drag.leg = W.leg;
+      drag.legZ = W.legZ;
+      drag.shin = W.shin;
+      drag.shinZ = W.shinZ;
+      drag.turn += (G.turn - drag.turn) * damp(9, dt);
+    }
     jr.jet = thrust;
     head.face = 0; // (its facing is the pilot's)
     if (S.bump > 0.9) setFace('surprised', 1);
@@ -6764,15 +6785,16 @@ export async function start({ reduced = false } = {}) {
   }
 
   function frame(now) {
-    let dt = last ? (now - last) / 1000 : 1 / 60;
-    last = now;
-    dt = Math.min(dt, 0.05) * dbg.timeScale;
-
-    // After 20 s without input: half rate, like the sea.
-    if (!reduced && now - lastInput > 20000 && (tick++ & 1)) {
+    // After 20 s without input: half rate, like the sea. (Never in flight: a thumb held on
+    // the screen, or a phone leant over, is no input here, and the space goes on at full)
+    if (!reduced && last && !pilot.on && !roaming() && now - lastInput > 20000 && (tick++ & 1)) {
       raf = requestAnimationFrame(frame);
       return;
     }
+
+    let dt = last ? (now - last) / 1000 : 1 / 60;
+    last = now;
+    dt = Math.min(dt, 0.05) * dbg.timeScale;
 
     update(dt, now);
     renderer.render(scene, camera);
@@ -6801,6 +6823,7 @@ export async function start({ reduced = false } = {}) {
     shared.uTime.value = time;
     const wasOn = jr.on;
     jr.on = false; // a journey (or the tunnels) claims the frame again below
+    drag.k = 0;
     jr.jet = 0;
     jr.spin = jr.bank = 0;
     jr.tun = false;
