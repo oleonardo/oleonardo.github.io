@@ -53,7 +53,7 @@ const KM = 100; // and what one of them is on the panel
 const FLY = {
   cruise: 130, boost: 320, // by hand (units/s)
   turn: 1.35, climb: 1.05, // (rad/s, the stick all the way)
-  dive: 1.75, rise: 1.7, // into a world, and back out (s)
+  dive: 1.5, lift: 0.42, rise: 1.7, // into a world, down to its clouds; up into them again, and back out (s)
   near: 4.7, // from this many radii its card is up
   touch: 1.55, // flown into, from this many
   drive: 240, // along the road, to the next place
@@ -100,6 +100,10 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   let waited = 0;
   let settled = 0; // how long at a world (its drift eases in)
   let boostT = 0, shake = 0, flash = 0, heat = 0, rush = 0, dim = 1;
+  // The clouds of a world, gone through on the way in and out: whose, how thick they are about
+  // us, how far they have parted ahead, how far of them has gone by. One lot of them from
+  // above the ground to low over it: what is changed behind them is not seen to change.
+  const cloud = { i: 0, k: 0, part: 0, run: 0 };
   let show = null; // going in or out: { i, t, ... }
   let warp = 0, s = 0, lastIndex = -1, shown = false;
   let born = 0; // the space itself, coming up over the page's first sky
@@ -158,9 +162,13 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   }
   const tanV = (fov = view.fov) => Math.tan((fov * Math.PI) / 360);
   // a world, looked at from its best side: the camera there, and where the guide hangs in it
+  const cardTop = []; // (px; on a phone each world's card is under it: resize)
+  // Come to by hand, it is not taken round to that side: it hangs where it came to a stop (p),
+  // or, come from afar, on the side it came from. { i, yaw, pitch, p }: see moor
+  let berth = null;
   function slot(i, drift, out) {
-    const W = WORLDS[i], k = view.tall ? 1 : 0;
-    const yaw = W.az + 0.05 * Math.sin(clock * 0.13 + i) * drift, pitch = W.el + 0.025 * Math.sin(clock * 0.1 + i * 2) * drift;
+    const W = WORLDS[i], k = view.tall ? 1 : 0, B = berth && berth.i === i ? berth : null;
+    const yaw = (B ? B.yaw : W.az) + 0.05 * Math.sin(clock * 0.13 + i) * drift, pitch = (B ? B.pitch : W.el) + 0.025 * Math.sin(clock * 0.1 + i * 2) * drift;
     basis(yaw, pitch);
     const th = tanV(), ta = th * (view.w / view.h), d = W.d[k] * W.r;
     const S = out || {};
@@ -168,8 +176,14 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     S.pitch = pitch;
     S.D = view.tall ? 11 : 10;
     [S.sx, S.sy] = view.tall ? [0, -0.11] : [-0.12, -0.16];
+    // (its feet clear of the card)
+    if (view.tall && cardTop[i]) S.sy = clamp(1 - (2 * (cardTop[i] - 14)) / view.h + BODY / 2 / th / S.D, S.sy, 0.2);
     S.cam = (S.cam || new V3()).copy(W.c).addScaledVector(F, -d).addScaledVector(R, -W.at[k][0] * ta * d).addScaledVector(U, -W.at[k][1] * th * d);
     S.p = (S.p || new V3()).copy(S.cam).addScaledVector(F, S.D).addScaledVector(R, S.sx * ta * S.D).addScaledVector(U, S.sy * th * S.D);
+    if (B && B.p) {
+      S.p.copy(B.p);
+      S.cam.copy(B.p).addScaledVector(F, -S.D).addScaledVector(R, -S.sx * ta * S.D).addScaledVector(U, -S.sy * th * S.D);
+    }
     return S;
   }
   // the camera, from where the guide is and where on the screen it holds it
@@ -232,14 +246,15 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     C.T = L < 40 ? 1.1 : clamp(1.7 + L / 440, 1.8, 4.6);
     // (at the pace it was going: come at fast, it is sooner there)
     const go = 3 * Math.max(1, C.c0.distanceTo(C.c1));
-    if (ship.speed > 25) C.T = Math.max(1.2, Math.min(C.T, (2.6 * go) / ship.speed));
+    if (ship.speed > 25) C.T = Math.max(0.85, Math.min(C.T, (2.6 * go) / ship.speed));
     C.m0 = clamp((ship.speed * C.T) / go, 0, 2.6);
     return C;
   }
-  function goTo(i, quiet) {
+  function goTo(i, quiet, from = null) {
     if (mode === 'dive' || mode === 'inside' || mode === 'rise') return;
     i = clamp(i, 0, worlds.length - 1);
     if (mode === 'auto' && dest === i) return;
+    berth = from;
     reframe(UP);
     dest = i;
     leg = plan(i);
@@ -250,7 +265,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     say();
   }
   // there already, with no flight (come at from below, or back from the other end)
-  function place(i) {
+  function place(i, kept) {
+    if (!kept) berth = null;
     reframe(UP);
     dest = i;
     leg = null;
@@ -271,6 +287,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     say();
   }
   function reset() {
+    berth = null;
     reframe(UP);
     mode = 'wait';
     waited = 0;
@@ -329,6 +346,25 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
         leg = null;
         ship.v.set(0, 0, 0);
       }
+    } else if (berth && berth.p) {
+      // (what it had of a way on, let run out: nothing is begun)
+      const n = Math.max(1, Math.ceil(dt * 120)), h = dt / n, w = berth.w, W = WORLDS[dest];
+      for (let i = 0; i < n; i++) {
+        ship.v.addScaledVector(a.subVectors(S.p, ship.p), w * w * h).addScaledVector(ship.v, -2 * w * h);
+        ship.p.addScaledVector(ship.v, h);
+      }
+      const d = a.subVectors(ship.p, W.c).length(), keep = W.r * 1.3;
+      if (d < keep) {
+        ship.p.copy(W.c).addScaledVector(a.divideScalar(d), keep);
+        const into = ship.v.dot(a);
+        if (into < 0) ship.v.addScaledVector(a, -into);
+      }
+      ship.speed = ship.v.length();
+      head(S.yaw, S.pitch, 1.1, dt);
+      pan(S.yaw, S.pitch, 1.1, dt);
+      ease(S.D, S.sx, S.sy, 1.1, dt);
+      pull(cam, 'fov', swing, view.fov, 2.2, 1, dt);
+      ship.thrust += (0.42 - ship.thrust) * damp(2, dt);
     } else {
       const k = damp(5, dt);
       ship.p.lerp(S.p, Math.max(k, smooth(settled / 1.5)));
@@ -341,6 +377,54 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     }
   }
   const mixAngle = (x, y, k) => x + wrapPi(y - x) * k;
+  // By a world, and nobody flying: it stays there. From within its zone it glides to a stop
+  // with the pace it has, wherever that is, and the view comes round a little, if that is
+  // all it takes to have the world in it (clear of its card). From farther off it flies on, straight there.
+  const CALM = 1.7; // (rad/s: how soon it is still)
+  const zone = (i) => Math.max(FLY.near, WORLDS[i].d[view.tall ? 1 : 0] * 1.08); // (its radii)
+  const IN_VIEW = [[0.08, 0.6, -0.25, 0.3], [-0.5, 0.5, 0.05, 0.5]]; // (x, y: where its middle may be, on a wide screen and a tall one)
+  // (asked for: brought there by a course, it is to be looking at it)
+  function moor(i, asked) {
+    const W = WORLDS[i], d = ship.p.distanceTo(W.c);
+    reframe(UP);
+    if (asked || d > zone(i) * W.r + 45) {
+      a.subVectors(W.c, ship.p);
+      goTo(i, false, { i, yaw: yawOf(a), pitch: clamp(pitchOf(a), -0.6, 0.6), p: null });
+      return;
+    }
+    // (on along the way it has, as far as its pace takes it; the world ahead, up to that and
+    // no farther, on this side of it, the harder on the brake the less room there is)
+    const pace = ship.v.length(), side = W.r * 1.95 + 6;
+    let way = pace / CALM;
+    if (pace > 1) {
+      b.copy(ship.v).divideScalar(pace);
+      const m = a.subVectors(ship.p, W.c).dot(b), q = m * m - a.lengthSq() + side * side;
+      if (m < 0 && q > 0) way = clamp(-m - Math.sqrt(q), pace / 4, way);
+    }
+    const B = { i, yaw: cam.yaw, pitch: clamp(cam.pitch, -0.7, 0.7), p: ship.p.clone().addScaledVector(ship.v, way / Math.max(pace, 1)), w: clamp(pace / Math.max(way, 1), CALM, 4) };
+    // (nor nearer than it takes to see it)
+    a.subVectors(B.p, W.c);
+    const least = clamp(d, W.r * 1.5, side), off = a.length();
+    if (off < least) B.p.addScaledVector(a.divideScalar(Math.max(off, 1e-3)), least - off);
+    const [x0, x1, y0, y1] = IN_VIEW[view.tall ? 1 : 0], th = tanV(), hx = Math.atan(th * (view.w / view.h)), hy = Math.atan(th);
+    for (let n = 0; n < 4; n++) {
+      aim(B.yaw, B.pitch, F);
+      a.copy(B.p).addScaledVector(F, -11);
+      b.subVectors(W.c, a);
+      const dy = wrapPi(yawOf(b) - B.yaw), dp = pitchOf(b) - B.pitch;
+      B.yaw = wrapPi(B.yaw + dy - clamp(dy, x0 * hx, x1 * hx));
+      B.pitch = clamp(B.pitch + dp - clamp(dp, y0 * hy, y1 * hy), -0.9, 0.9);
+    }
+    // (gone by it: the view is not taken round to it, its pointer says where it is)
+    if (Math.hypot(wrapPi(B.yaw - cam.yaw), B.pitch - cam.pitch) > 0.5) { B.yaw = cam.yaw; B.pitch = clamp(cam.pitch, -0.7, 0.7); }
+    berth = B;
+    dest = i;
+    leg = null;
+    mode = 'auto';
+    settled = 0;
+    hold = null;
+    say();
+  }
   function ease(D, sx, sy, k, dt) {
     pull(cam, 'D', swing, D, 2 * k, 1, dt);
     pull(cam, 'sx', swing, sx, 2 * k, 1, dt);
@@ -387,6 +471,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       frameCam();
     }
     mode = 'hand';
+    berth = null;
     leg = null;
     landing = null;
     course = null;
@@ -413,18 +498,19 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (o && o.world && Math.abs(o.s - s) > 0.4 && !(course && course.late)) {
       hold = null;
       sync(o);
-      course = { to: o, dir: Math.sign(o.s - s), pts: [slot(o.i, 0).p.clone()], k: 0, t: 0, late: true };
+      course = { to: o, dir: Math.sign(o.s - s), pts: hither(o.i, []), k: 0, t: 0, late: true };
       say();
       return;
     }
     hold = null;
+    const asked = !!course;
     course = null;
     if (pilot) stickOut(false);
     if (o) sync(o);
     if (o ? o.world : near1) {
       const i = o ? o.i : near1.i;
       lastIndex = i;
-      goTo(i);
+      moor(i, asked);
       landed();
       return;
     }
@@ -444,6 +530,14 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     controls.offer(null);
     if (api.onFree) api.onFree(false);
   }
+  // The way to a world, ending on the side of it that is come from, and not round at its front.
+  function hither(i, pts) {
+    const W = WORLDS[i], far = W.d[view.tall ? 1 : 0] * W.r, way = pts.slice(0, -1).filter((p) => p.distanceTo(W.c) > far * 1.5);
+    const end = new V3().subVectors(way.length ? way[way.length - 1] : ship.p, W.c), flat = Math.hypot(end.x, end.z);
+    end.y = clamp(end.y, -0.6 * flat, 0.6 * flat);
+    way.push(end.setLength(far).add(W.c));
+    return way;
+  }
   // On, or back, to the next place along the voyage: the wheel, a flick, the space bar. at: the
   // place the page is at. More of it on the way is a push. (true: that is taken care of)
   let ways = []; // from each place to the next one, the points of the way
@@ -461,7 +555,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     const W = ways[dir > 0 ? to - 1 : to], pts = dir > 0 ? W.pts : W.back;
     let k = 0, best = 1e9;
     pts.forEach((p, i) => { const d = p.distanceTo(ship.p); if (d < best) { best = d; k = i; } });
-    course = { to: all[to], dir, pts, k: Math.min(k + 1, pts.length - 1), t: 0 };
+    k = Math.min(k + 1, pts.length - 1);
+    course = all[to].world ? { to: all[to], dir, pts: hither(all[to].i, pts.slice(k)), k: 0, t: 0 } : { to: all[to], dir, pts, k, t: 0 };
     say();
     return true;
   }
@@ -549,6 +644,18 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       if (at1 > 5.5) { place(worlds.length - 1); lastIndex = worlds.length - 1; } else { reset(); lastIndex = -1; }
     }
   }
+  // the world whose zone it is in, from any side (up to its edge, and a little past that once
+  // it is in; the one it sets off from is let go of as it leaves)
+  function worldBy() {
+    let n = -1, best = 1;
+    for (const W of worlds) {
+      const d = ship.p.distanceTo(W.c) / W.r, k = d / (zone(W.i) + (W.i === near ? 0.7 : 0));
+      if (k >= best || (W.i === out.face && ship.speed > 30 && a.subVectors(W.c, ship.p).dot(ship.v) < -0.25 * d * W.r * ship.speed)) continue;
+      best = k;
+      n = W.i;
+    }
+    return n;
+  }
   const look1 = { x: 0, y: 0 };
   // (where in the view the flight has it, at rest there: x, y, how far; none where it is not
   // the flight's to say)
@@ -612,6 +719,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // (by touch: how; let go of, it glides on a while; how hard it is turned)
     const G = soft && !course ? FLY.soft : FLY, glides = soft && !go && !course && !key.brake && out.moved && out.idle < G.let, hard = Math.min(1, Math.hypot(mx, my));
     if (go) { out.moved = true; out.idle = 0; } else out.idle += dt;
+    // (by a world, whichever side of it: its card is up, and let go of it stops there)
+    if (near >= 0 && out.moved && !go && !course && out.idle > (soft ? 0.12 : 0.14) && out.t > 0.6) { land(chart.world(near)); return; }
     // (the farther from everything the faster: the way between the areas is a long one)
     let clear = out.d;
     for (const S of SOLID) clear = Math.min(clear, a.subVectors(ship.p, S.c).length() - S.r);
@@ -621,7 +730,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     let yv = mx * G.turn, pv = my * G.climb;
     if (course) {
       const C = course, end = C.pts[C.pts.length - 1], rest = ship.p.distanceTo(end);
-      if (C.late ? Math.abs(s - C.to.s) < 0.05 || C.t > 4 : rest < 34 + ship.speed * 0.4 || C.t > 16) { land(C.to); return; }
+      // (one from another area: once the page is there, and it is not to come in faster than it can stop)
+      if (C.late ? (Math.abs(s - C.to.s) < 0.05 && (rest < 60 + ship.speed * 0.5 || ship.speed < 480)) || C.t > 4 : rest < 34 + ship.speed * 0.4 || C.t > 16) { land(C.to); return; }
       while (C.k < C.pts.length - 1 && C.pts[C.k].distanceTo(ship.p) < 24 + ship.speed * 0.26) C.k++;
       // (it looks past the post it is coming to, over to the next)
       const reach = 24 + ship.speed * 0.26, k1 = Math.min(C.k + 1, C.pts.length - 1);
@@ -629,7 +739,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       const dy = wrapPi(yawOf(a) - ship.yaw), dp = pitchOf(a) - ship.pitch;
       yv = clamp(dy * 3, -2.4, 2.4);
       pv = clamp(dp * 3, -1.8, 1.8);
-      want = Math.min(want * mix(1, 1.6, ramp(rest, 420, 1100)), 70 + rest * 1.3) * mix(1, 0.3, ramp(Math.hypot(dy, dp), 0.45, 1.5));
+      // (at full tilt it takes a way to slow down: that much sooner)
+      want = Math.min(want * mix(1, 1.6, ramp(rest, 420, 1100)), 70 + Math.max(0, rest - 0.9 * Math.max(0, ship.speed - 500)) * 1.3) * mix(1, 0.3, ramp(Math.hypot(dy, dp), 0.45, 1.5));
     }
     pull(ship, 'speed', pace1, want, want > ship.speed ? (fast ? 5.2 : 4.4) : key.brake ? 6 : soft && !course ? 4.4 : 2.8, 1, dt);
     if (ship.speed < 0) ship.speed = pace1.speed = 0;
@@ -697,7 +808,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     for (const W of worlds) {
       const d = a.subVectors(ship.p, W.c).length();
       a.divideScalar(d);
-      if (!course && d < W.r * FLY.touch && ship.speed > 35 && -a.dot(F) > 0.5) { enter(W.i); return; }
+      // (by who is flying it: left to itself it does not go in)
+      if (go && !course && d < W.r * FLY.touch && ship.speed > 35 && -a.dot(F) > 0.5) { enter(W.i); return; }
       const keep = W.r * 1.22;
       if (d < keep) {
         ship.p.copy(W.c).addScaledVector(a, keep);
@@ -724,7 +836,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // (the one it has just set off from is only flown round, till it has been elsewhere)
     const o = out.near;
     if (out.start && o !== out.start) out.start = null;
-    if (o && out.moved && out.idle > (o === out.start ? 6 : o.world ? 3.2 : 1.5)) { land(o); return; }
+    if (o && !o.world && out.moved && out.idle > (o === out.start ? 6 : 1.5)) { land(o); return; }
     if (o && !o.world && !course) {
       const d = a.subVectors(o.c, ship.p).length(), keep = o.r * 0.6;
       // (by touch it is asked too whether that is meant: a thumb that takes it elsewhere is
@@ -865,7 +977,12 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   const lookAt = (from, to, q) => q.setFromRotationMatrix(M0.lookAt(from, to, UP));
   function enter(i) {
     if (mode === 'dive' || mode === 'inside' || mode === 'rise') return;
-    if (abroad()) { sync(chart.world(i)); landed(); }
+    if (abroad()) {
+      sync(chart.world(i));
+      landed();
+      a.subVectors(WORLDS[i].c, cam.p);
+      berth = { i, yaw: yawOf(a), pitch: clamp(pitchOf(a), -0.6, 0.6), p: null };
+    }
     lastIndex = i;
     const W = worlds[i];
     dest = i;
@@ -873,10 +990,13 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     hold = null;
     near = i;
     mode = 'dive';
-    const n = new V3().subVectors(cam.p, W.c).normalize();
-    // (v0: where it is on the screen, and how far from us; end: where the camera stops)
-    show = { i, t: 0, v0: project(ship.p, new V3(), cam), c0: cam.p.clone(), q0: cam.q.clone(), f0: cam.fov, end: W.c.clone().addScaledVector(n, W.r * 1.36), lit: false };
+    const n = new V3().subVectors(cam.p, W.c).normalize(), up = new V3().copy(UP).addScaledVector(n, -UP.dot(n)).normalize();
+    // (v0: where it is on the screen, and how far from us; end: where the camera stops; up,
+    // ahead: which way is up to the horizon, and what it looks at)
+    show = { i, t: 0, v0: project(ship.p, new V3(), cam), c0: cam.p.clone(), q0: cam.q.clone(), f0: cam.fov, end: W.c.clone().addScaledVector(n, W.r * 1.34).addScaledVector(up, W.r * 0.1), up, ahead: W.c.clone(), lit: false };
+    Object.assign(cloud, { i, k: 0, part: 0, run: 0 });
     sfx('takeoff');
+    if (api.onEnter) api.onEnter(nodes[i]);
     say();
   }
   function stepDive(dt) {
@@ -885,21 +1005,25 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     const u = clamp01(S.t / FLY.dive);
     const s2 = Math.pow(clamp01((u - 0.1) / 0.9), 2.2);
     cam.p.lerpVectors(S.c0, S.end, s2);
-    lookAt(cam.p, W.c, Q0);
+    // (it pulls out of the dive as the ground comes up: its eyes go up to the horizon)
+    S.ahead.copy(W.c).addScaledVector(S.up, W.r * 0.95 * smooth((u - 0.45) / 0.55));
+    lookAt(cam.p, S.ahead, Q0);
     cam.q.copy(S.q0).slerp(Q0, smooth(u / 0.6));
     cam.fov = S.f0 + 20 * u * u;
     // It gathers itself, coming a little nearer, and goes: a swoop out to its side and in
     // to the middle of the world ahead, rolling once about its way. Laid out in the
     // camera's own terms (from where on the screen it was, how far off), which is falling
     // in after it, so it is ahead of us, and on the screen, all the way down.
-    project(W.c, b, cam);
+    project(S.ahead, b, cam);
     const k = smooth((u - 0.14) / 0.74), out = Math.sin(Math.PI * k), side = S.side || (S.side = S.v0.x <= b.x ? -1 : 1);
     const nx = mix(S.v0.x, b.x, k) + side * 0.16 * out, ny = mix(S.v0.y, b.y, k) - 0.2 * out * (1 - k);
-    const ground = cam.p.distanceTo(W.c) - W.r;
-    const z = Math.min(S.v0.z * (1 - 0.16 * Math.sin(Math.PI * clamp01(u / 0.3))) + 17 * Math.pow(ramp(u, 0.2, 0.95), 1.3), ground * 0.95);
+    const z = S.v0.z * (1 - 0.16 * Math.sin(Math.PI * clamp01(u / 0.3))) + 17 * Math.pow(ramp(u, 0.2, 0.95), 1.3);
     const th = tanV(cam.fov), ta = th * (view.w / view.h);
     a.copy(ship.p);
     ship.p.set(nx * ta * z, ny * th * z, -z).applyQuaternion(cam.q).add(cam.p);
+    S.x = nx;
+    S.y = ny;
+    S.z = z;
     if (dt > 1e-4) ship.v.subVectors(ship.p, a).divideScalar(dt);
     ship.speed = ship.v.length();
     if (!S.lit && u >= 0.2) { S.lit = true; sfx('jet-burst'); }
@@ -909,58 +1033,93 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     S.spin = side * TAU * smooth((u - 0.34) / 0.4);
     ship.thrust = 1 + 0.5 * u;
     ship.rest *= 1 - damp(9, dt);
-    heat = ramp(u, 0.55, 0.95);
+    cloud.k = ramp(u, 0.6, 0.99);
+    cloud.run += (0.6 + 4.6 * u) * dt;
+    heat = 0.6 * ramp(u, 0.45, 0.8) * (1 - 0.7 * cloud.k);
     shake = Math.max(shake, 0.7 * heat);
-    flash = 0.72 * Math.pow(ramp(u, 0.84, 1), 1.6);
     if (u >= 1) {
+      // (in the thick of them: out of these it comes low over the ground, on the same way)
       mode = 'inside';
       S.t = 0;
-      flash = 0.72;
+      S.side = side;
       S.spin = 0;
-      sfx('stunt-impact');
+      S.gone = -1;
+      cloud.k = 1;
+      sfx('fly-by');
       visited.add(WORLDS[S.i].key);
       try { sessionStorage.setItem('abissal_worlds', [...visited].join(',')); } catch (e) { /* private mode */ }
       paintRoute();
       say();
-      if (api.onOpen) api.onOpen(nodes[S.i], portal);
     }
   }
   // Inside: low over the ground, at the edge of its day, the sun just up. The page's
-  // scene with the video stands in front of it.
-  function lowOver(i, t, out) {
+  // scene with the video stands in front of it. (go: come in out of the clouds, 1 to 0:
+  // from back in its night, higher up, on toward the sun, that rises as it goes)
+  function lowOver(i, t, out, go = 0) {
     const W = worlds[i], sun = guide.sun;
     a.crossVectors(sun, i === 2 ? W.pole : UP).normalize(); // (along the edge of the day)
     b.crossVectors(a, sun).normalize();
     const turn = t * 0.012 + 0.5 * i;
     const n = c.copy(b).multiplyScalar(Math.cos(0.35 + turn)).addScaledVector(a, Math.sin(0.35 + turn)).addScaledVector(sun, 0.10).normalize();
-    const high = i === 1 ? 1.42 : i === 2 ? 1.12 : 1.15;
+    const high = (i === 1 ? 1.42 : i === 2 ? 1.12 : 1.15) + 0.13 * go;
+    if (go > 1e-4) {
+      a.copy(sun).addScaledVector(n, -sun.dot(n)).normalize();
+      n.multiplyScalar(Math.cos(0.9 * go)).addScaledVector(a, -Math.sin(0.9 * go));
+    }
     out.p.copy(W.c).addScaledVector(n, W.r * high);
     // looking over the horizon, toward the sun
     const fw = new V3().copy(sun).addScaledVector(n, -sun.dot(n)).normalize();
     const dip = Math.acos(1 / high);
-    const to = new V3().copy(out.p).addScaledVector(fw, Math.cos(dip * 0.86)).addScaledVector(n, -Math.sin(dip * 0.86));
+    const down = dip * (0.86 + 0.4 * go);
+    const to = new V3().copy(out.p).addScaledVector(fw, Math.cos(down)).addScaledVector(n, -Math.sin(down));
     out.q.setFromRotationMatrix(M0.lookAt(out.p, to, n));
   }
   function stepInside(dt) {
-    show.t += dt;
-    lowOver(show.i, show.t, cam);
-    cam.fov = view.fov + 6;
-    ship.speed = 0;
-    ship.v.set(0, 0, 0);
-    heat *= 1 - damp(4, dt);
-    if (show.t > 0.05) flash *= 1 - damp(7.5, dt);
+    const S = show;
+    S.t += dt;
+    if (S.gone >= 0) S.gone += dt;
+    // (the way it had, let run out; and, left again, back up the way it came)
+    const t = S.t, off = clamp01(S.gone / FLY.lift), go = Math.exp(-t / 0.62) + 0.7 * off * off;
+    lowOver(S.i, t, cam, go);
+    cam.q.multiply(Q0.setFromAxisAngle(a.set(0, 0, 1), 0.2 * S.side * Math.exp(-t / 0.55)));
+    cam.fov = view.fov + 6 + 14 * go;
+    cloud.k = Math.max(1 - ramp(t, -0.12, 0.72), ramp(off, 0, 0.92));
+    cloud.part = off > 0 ? 0 : 1;
+    cloud.run += (off > 0 ? -(0.8 + 3.4 * off) : 0.35 + 4.8 * go) * dt;
+    // The guide goes on ahead of us, toward the sun, and is with the video (avatar-scene.js,
+    // caseIn) or gone out of sight there.
+    // (and with the clouds about us again it is there in them, coming up with us: rise)
+    const th = tanV(cam.fov), k = smooth(t / 0.8);
+    const z = 1 / mix(1 / (S.z * (1 + 1.8 * t + 14 * t * t)), 1 / (worlds[S.i].r * 1.16), off * off);
+    ship.p.set(mix(S.x, 0, k) * th * (view.w / view.h) * z, mix(S.y, 0.14, k) * (1 - off) * th * z, -z).applyQuaternion(cam.q).add(cam.p);
+    a.set(0, 0, -1).applyQuaternion(cam.q);
+    ship.yaw = yawOf(a);
+    ship.pitch = pitchOf(a);
+    ship.yawV = ship.pitchV = ship.lean = 0;
+    ship.speed = 340 * Math.exp(-t / 0.5);
+    ship.v.copy(a).multiplyScalar(ship.speed);
+    ship.thrust = 1.4 * Math.exp(-t / 0.6) * (1 - ramp(t, 0.5, 0.8)) + 0.5 * off * off;
+    ship.rest = 0;
+    heat *= 1 - damp(6, dt);
+    flash *= 1 - damp(7.5, dt);
     dim += (0.82 - dim) * damp(2, dt);
+    if (!S.open && t > 0.28) { S.open = true; if (api.onOpen) api.onOpen(nodes[S.i]); }
+    if (off >= 1) rise();
   }
   function leave() {
-    if (mode !== 'inside') return;
+    if (mode !== 'inside' || show.gone >= 0) return;
+    show.gone = 0;
+    sfx('portal-out');
+  }
+  function rise() {
     const i = show.i, W = worlds[i], S = slot(i, 0);
     const n = new V3().subVectors(S.cam, W.c).normalize();
-    show = { i, t: 0, n, S, hit: W.c.clone().addScaledVector(n, W.r * 1.0), end: W.c.clone().addScaledVector(n, W.r * 1.36), side: new V3().crossVectors(n, UP).normalize() };
+    show = { i, t: 0, n, S, hit: W.c.clone().addScaledVector(n, W.r * 0.2), end: W.c.clone().addScaledVector(n, W.r * 1.36), side: new V3().crossVectors(n, UP).normalize() };
     mode = 'rise';
     dest = i;
-    flash = 0.6;
-    heat = 0.7;
-    sfx('portal-out');
+    cloud.k = 1;
+    cloud.part = 0;
+    heat = 0.4;
     say();
   }
   function stepRise(dt) {
@@ -970,7 +1129,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     a.copy(ship.p);
     const s = 1 - Math.pow(1 - u, 2.1);
     ship.p.lerpVectors(S.hit, S.S.p, s).addScaledVector(S.side, -W.r * (view.tall ? 0.06 : 0.2) * Math.sin(Math.PI * s)).addScaledVector(UP, W.r * 0.08 * Math.sin(Math.PI * s));
-    if (dt > 1e-4) ship.v.subVectors(ship.p, a).divideScalar(dt);
+    // (from the second step on: before the first it was low over the ground)
+    if (S.t > dt) { if (dt > 1e-4) ship.v.subVectors(ship.p, a).divideScalar(dt); } else ship.v.set(0, 0, 0);
     cam.p.lerpVectors(S.end, S.S.cam, out);
     lookAt(cam.p, W.c, Q0);
     face(S.S.yaw, S.S.pitch, 0, cam.q);
@@ -982,16 +1142,19 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     ship.yawV = ship.pitchV = 0;
     ship.thrust = 1.2 - 0.7 * u;
     ship.rest = smooth((u - 0.45) / 0.5);
+    cloud.k = 1 - ramp(S.t, 0.02, 0.62);
+    cloud.run -= 4.2 * (1 - 0.7 * u) * dt;
     flash *= 1 - damp(5, dt);
     heat *= 1 - damp(5, dt);
     dim += (1 - dim) * damp(5, dt);
     if (u >= 1) {
       const rest = ship.rest;
-      place(S.i);
+      place(S.i, true);
       ship.rest = rest;
       settled = 0;
       show = null;
       dim = 1;
+      cloud.k = 0;
       if (api.onLeft) api.onLeft();
       if (visited.size === worlds.length && !allDone) { allDone = true; if (api.onAll) api.onAll(); }
       say();
@@ -1203,7 +1366,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       const o = chart.nearest(ship.p, out.here);
       out.d = o.d;
       out.near = o.d < o.reach ? o : null;
-      if (out.sync < 0 && !cut.on) { out.sync = 0.3; chart.settle(); sync(o); choose(o); }
+      if (out.sync < 0 && !cut.on) { const w = worldBy(), at = w < 0 ? o : chart.world(w); out.sync = 0.3; chart.settle(); sync(at); choose(at); }
       controls.offer(out.near && !out.near.world && out.near !== out.start ? out.near : null);
     }
     out.k += ((by ? 1 : 0) - out.k) * damp(5, dt);
@@ -1348,7 +1511,12 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       ship.rest += (0 - ship.rest) * damp(4, dt);
       ship.thrust = 0.45;
     } else if (mode === 'auto') stepAuto(dt);
-    else if (mode === 'hand') stepHand(dt);
+    else if (mode === 'hand') {
+      stepHand(dt);
+      // (whichever way it goes on from here, it is from this very frame: none is stood still)
+      if (mode === 'hand' && course && course.late && !course.t) stepHand(dt);
+      if (mode === 'auto') stepAuto(dt);
+    }
     if (mode === 'home') { stepHome(dt); flash *= 1 - damp(6, dt); heat *= 1 - damp(6, dt); }
     if (mode === 'wait' || mode === 'auto' || mode === 'hand') {
       // (off from over a planet, or leaning into its shadow, it rights itself slowly)
@@ -1356,7 +1524,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       frameCam();
       stepHoops();
       // stopped at a world, it turns round to us and looks over at it
-      ship.rest += ((mode === 'auto' && (!leg || leg.t / leg.T > 0.9) ? 1 : 0) - ship.rest) * damp(mode === 'auto' && !leg ? 3 : 6, dt);
+      ship.rest += ((mode === 'auto' && (!leg || leg.t / leg.T > 0.9) ? (berth && !leg ? 1 - ramp(ship.speed, 8, 45) : 1) : 0) - ship.rest) * damp(mode === 'auto' && !leg ? 3 : 6, dt);
       flash *= 1 - damp(6, dt);
       heat *= 1 - damp(6, dt);
       dim += (1 - dim) * damp(4, dt);
@@ -1369,12 +1537,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // whose card is up
     let n = -1;
     if (mode === 'auto') { if (!leg || leg.t / leg.T > 0.72) n = dest; } else if (mode === 'hand') {
-      let bestD = FLY.near;
-      // (one it is flying away from is no longer the one it is at)
-      for (const W of worlds) {
-        const d = ship.p.distanceTo(W.c) / W.r;
-        if (d < bestD && (ship.speed < 30 || a.subVectors(W.c, ship.p).dot(ship.v) > -0.25 * d * W.r * ship.speed)) { bestD = d; n = W.i; }
-      }
+      n = worldBy();
     } else if (mode === 'rise') { if (show.t / FLY.rise > 0.7) n = dest; }
     if (warp > 0.02) n = -1;
     if (n !== near || first) setNear(n);
@@ -1467,7 +1630,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
 
     // what it heads for, on the screen: speed is smeared out from there
     if (own > 0.5 || mode === 'home') b.copy(cam.v).multiplyScalar(300 / Math.max(pace, 1)).add(lens.p);
-    else if (mode === 'dive') b.copy(worlds[show.i].c);
+    else if (mode === 'dive') b.copy(show.ahead);
     else aim(ship.yaw, ship.pitch, b).multiplyScalar(300).add(ship.p);
     project(b, b);
     const hk = damp(6, dt), ahead = b.z > 0 && mode !== 'inside' && (own <= 0.5 || pace > 30);
@@ -1482,7 +1645,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     half = !half;
     idle += dt;
     const drifting = low && !shown && pace < 14 && cut.k === 0 && born >= 1;
-    if (half && !objects.stirred && ((mode === 'inside' && flash < 0.02) || drifting)) return;
+    if (half && !objects.stirred && ((mode === 'inside' && show.t > 2.6 && show.gone < 0) || drifting)) return;
     const looking = (s < 5 ? 1 - smooth(s / 0.85) : smooth((s - 5.5) / 0.42)) * (1 - out.k);
     // (stacked, the page's text runs over all of it: held down there)
     const under = abroad() ? 1 : O.stacked ? 1 - 0.42 * smooth((s - 5.6) / 0.4) - 0.12 * looking - (s > 10 && s < 11 ? 0.16 * Math.sin(Math.PI * (s - 10)) : 0) : O.tall ? 1 - 0.42 * smooth((s - 10.3) / 0.6) : 1;
@@ -1495,7 +1658,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     recLamp.paint();
     if (thumbs) { thumbs.paint(); thumbs.at(mode === 'hand' && !tilt.on && hold && hold.touch && hold.dx !== undefined ? hold : null, STICK, stick.x, stick.y); }
     space.render({
-      cam: lens, vel: cam.v, rush: Math.min(rush, 2.2), heat, flash, dim: dim * veil * Math.pow(1 - 0.94 * smooth(cut.k), 1.5), head: head2, warp: Math.max(cross, cut.k),
+      cam: lens, vel: cam.v, rush: Math.min(rush, 2.2), heat, flash, cloud, low: mode === 'inside', dim: dim * veil * Math.pow(1 - 0.94 * smooth(cut.k), 1.5), head: head2, warp: Math.max(cross, cut.k),
       open: (mode === 'dive' || mode === 'inside') && show.i === 1 ? 1 : near === 1 ? 0.25 : 0,
       lit: visited.size === worlds.length ? 1 : warp > 0 ? 1 : visited.size * 0.15,
       calm: looking,
@@ -1570,6 +1733,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     let dpr = Math.min(window.devicePixelRatio || 1, quality.scale[quality.step]);
     dpr = Math.min(dpr, Math.sqrt((low ? 1.3e6 : 3.6e6) / (w * h))); // (a very large screen: not all of it)
     view.dpr = dpr;
+    nodes.forEach((n, i) => { cardTop[i] = n.offsetHeight ? n.parentElement.offsetTop + n.parentElement.offsetHeight - n.offsetHeight : 0; });
     space.resize(w, h, dpr);
     fitOver();
     if (fresh || was !== view.tall) {
@@ -1629,8 +1793,6 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     marked.filter((o) => o.place && !o.off && !o.points && o.place !== out.near).sort((p, q) => p.place.d - q.place.d).slice(0, view.tall ? 1 : 2).forEach((o) => { o.points = true; });
   }
   const sight = make('div', 'sight', '<i></i><i></i>', { 'aria-hidden': 'true' });
-  const portal = make('div', 'flight-portal', '<img alt="" />', { 'aria-hidden': 'true' });
-  const portalImg = portal.firstElementChild;
   // the route: every world, in order; the way in for a keyboard or a screen reader too
   const route = make('nav', 'route-bar mono', `<ol>${shorts.map((n, i) => `<li><button type="button" data-i="${i}"><span class="route-n">${String(i + 1).padStart(2, '0')}</span><span class="route-name">${n}</span></button></li>`).join('')}</ol>`, { 'aria-label': 'Rota pelos projetos' });
   const stops = [...route.querySelectorAll('button')];
@@ -1655,7 +1817,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   });
   let note = null; // (something else to say for a moment: { t, till })
   const { help, live } = controls;
-  layer.append(marks, sight, portal);
+  layer.append(marks, sight);
   objects.mark({ marked, sight, root: layer });
   stage.prepend(layer);
   const bar = make('div', 'flight-bar');
@@ -1687,7 +1849,6 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     nodes.forEach((n, j) => n.classList.toggle('is-active', j === i));
     stage.classList.toggle('has-near', i >= 0);
     if (i >= 0) {
-      portalImg.src = nodes[i].querySelector('.project-media img').src.replace(/-960(?=\.webp)/, '-640');
       if (mode === 'auto' || mode === 'hand') live.textContent = `Chegando a ${titles[i]}`;
       if (api.onNear) api.onNear(i);
     }
@@ -1735,13 +1896,19 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
 
   // Names never over one another, nor over what is written on the panel: the nearest first,
   // and what has no room only shows its frame.
-  const tagRects = [], headBox = [0, 0, 0, 0], deckBox = [0, 0, 0, 0];
+  const tagRects = [], headBox = [0, 0, 0, 0], deckBox = [0, 0, 0, 0], cardBox = [0, 0, 0, 0], titleBox = [0, 0, 0, 0];
+  const titleEl = stage.querySelector('.work-title');
+  // how far (x, y) is from it, to its side or over it
+  const clearOf = (q, x, y) => Math.max(q[0] - x, x - q[2], q[1] - y, y - q[3]);
   function clearTags() {
     tagRects.length = 0;
     const hq = keepOff[0].getBoundingClientRect();
     headBox[0] = hq.left - 24; headBox[1] = hq.top - 24; headBox[2] = hq.right + 24; headBox[3] = hq.bottom + 30;
     const dq = deckEl.getBoundingClientRect();
     deckBox[0] = dq.left - 34; deckBox[1] = dq.top - 34; deckBox[2] = dq.right + 34; deckBox[3] = dq.bottom + 34;
+    cardBox[0] = dq.left; cardBox[1] = near >= 0 ? dq.bottom - nodes[near].offsetHeight : dq.top; cardBox[2] = dq.right; cardBox[3] = dq.bottom;
+    const tq = titleEl.getBoundingClientRect();
+    titleBox[0] = tq.left; titleBox[1] = tq.top; titleBox[2] = tq.right; titleBox[3] = tq.bottom;
     for (const n of keepOff) {
       if (n === deckEl && near < 0) continue;
       const q = n.getBoundingClientRect();
@@ -1810,15 +1977,22 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
         if (x > headBox[0] && x < headBox[2] && y > headBox[1] && y < headBox[3]) y = headBox[3];
         // (nor on the card of the world it is at)
         under = near >= 0 && x > deckBox[0] && x < deckBox[2] && y > deckBox[1] && y < deckBox[3];
+        // (its own world, gone by: over it, then)
+        if (under && o.i === near) { y = deckBox[1] - 12; under = false; }
       }
       o.mx = x;
       o.my = y;
-      const s = clamp(o.R * 2.1, 26, Math.min(view.w, view.h) * 0.9), is = o.i >= 0 ? o.i === near : by && !!o.place && o.place === out.near;
+      const is = o.i >= 0 ? o.i === near : by && !!o.place && o.place === out.near;
+      let s = clamp(o.R * 2.1, 26, Math.min(view.w, view.h) * 0.9);
+      // (the frame of the one it is at keeps off its card, and off the title)
+      if (is && o.i >= 0 && !out) s = Math.min(s, 2 * Math.min(clearOf(cardBox, x, y), clearOf(titleBox, x, y), y - (view.tall ? 82 : 92), view.h - y - 26) - 28);
+      // (nor any other on the card, or the title)
+      if (!is && !out && near >= 0 && Math.min(clearOf(cardBox, x, y), clearOf(titleBox, x, y)) < s / 2 + 12) under = true;
       // (a planet between: it is only marked, as something that far off is)
       if (text) o.veiled = by && !out && behind(lens.p, o.c);
       // Marked: what there is to see from here; flying by hand, what is out of sight too.
       // Not what another world stands in front of, nor what is only a way off the road.
-      let hide = !flying || under || (by ? out && !o.points : warp > 0.02 || (out && !is && !(leg && o.i === dest)) || (out && view.tall && o.i !== dest && o.i !== near));
+      let hide = !flying || under || s < 26 || (by ? out && !o.points : warp > 0.02 || (out && !is && !(leg && o.i === dest)) || (out && view.tall && o.i !== dest && o.i !== near));
       if (!hide && !out) for (const w of marked) if (w !== o && w.i >= 0 && w.z > 0 && w.z < o.z && Math.hypot(w.x - o.x, w.y - o.y) < w.R * 0.96) { hide = true; break; }
       if (hide !== o.hide) { o.hide = hide; o.el.classList.toggle('is-hidden', hide); }
       if (out !== o.out) { o.out = out; o.el.classList.toggle('is-out', out); }
@@ -1843,17 +2017,6 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
         (sight.at = sight.at || [])[i] = q;
         n.style.transform = `translate3d(${q[0].toFixed(1)}px, ${q[1].toFixed(1)}px, 0)`;
       });
-    }
-    // the way in, opening on the ground ahead
-    const po = mode === 'dive' ? ramp(show.t / FLY.dive, 0.62, 1) : 0;
-    if (po !== portal.k) {
-      portal.k = po;
-      portal.classList.toggle('is-on', po > 0);
-      if (po > 0) {
-        project(worlds[show.i].c, a);
-        portal.style.transform = `translate3d(${((a.x * 0.5 + 0.5) * view.w).toFixed(1)}px, ${((0.5 - a.y * 0.5) * view.h).toFixed(1)}px, 0) translate(-50%, -50%) scale(${(0.04 + 0.96 * po * po).toFixed(3)})`;
-        portal.style.opacity = Math.min(1, po * 2).toFixed(2);
-      }
     }
   }
 
@@ -1935,7 +2098,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // ---------- out ----------
   const api = {
     guide, frame, resize, goTo, enter, leave, ask, panel,
-    onOpen: null, onLeft: null, onGate: null, onAsk: null, onNear: null, onAll: null,
+    onEnter: null, onOpen: null, onLeft: null, onGate: null, onAsk: null, onNear: null, onAll: null,
     // flown by hand: off, and down again (on: whether it is); the page to be at a place's own
     // part of it; and from the page: its scroll taken up again (whether that is meant: what is
     // left of one from before it set off is not), a link of it
@@ -1969,6 +2132,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     get covers() { return born >= 1; },
     get seen() { return visited.size; },
     // the page's cards, to stand in the space (flight-objects.js); laid out again; let go of
+    set typing(v) { objects.typing = v; },
     furnish(dom) { objects.furnish(dom); objects.lay(); }, relay: objects.lay, letGo: objects.free, send: objects.send,
     // the pad on the screen: { x, y } and how large it is to what it was at rest
     pad() { const T = objects.things.find((q) => q.name === 'pad'); if (!T.o) return null; project(T.top, a); return { x: (a.x * 0.5 + 0.5) * view.w, y: (0.5 - a.y * 0.5) * view.h, z: a.z, d: T.d }; },

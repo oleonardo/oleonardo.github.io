@@ -232,6 +232,19 @@ export function createObjects({ space, voyage, view, low }) {
   const eul = new THREE.Euler(), qa = new THREE.Quaternion(), va = new V3(), vb = new V3(), M = new THREE.Matrix4();
   const wide = (pair) => pair[view.tall ? 1 : 0];
   const spot = () => ({ p: new V3(), q: new THREE.Quaternion(), fov: view.fov });
+  // Where an element is, from the corner of the canvas: what is drawn for it goes there. (On
+  // an iPhone what is fixed on the screen comes apart from the page while it is magnified or
+  // its keyboard is up.)
+  const org = { x: 0, y: 0 };
+  const boxOf = (el) => { const r = el.getBoundingClientRect(); return org.x || org.y ? new DOMRect(r.left - org.x, r.top - org.y, r.width, r.height) : r; };
+  function origin() {
+    const r = space.renderer.domElement.getBoundingClientRect();
+    org.x = Math.abs(r.left) < 0.5 ? 0 : r.left;
+    org.y = Math.abs(r.top) < 0.5 ? 0 : r.top;
+  }
+  // (typed in, on a phone: the console and what is on it are the page's own meanwhile, see
+  // app.js, setTyping)
+  let typing = false;
   // the point seen at (x, y) on the screen from P, d ahead of it
   const seen = (P, x, y, d, out = new V3()) => out.set(x * th() * (view.w / view.h) * d, y * th() * d, -d).applyQuaternion(P.q).add(P.p);
   // On a tall screen what a place shows stands in the room its text leaves free: `y` its
@@ -537,8 +550,9 @@ export function createObjects({ space, voyage, view, low }) {
   function stepKey(K, dt, C) {
     const near = K.base ? K.there(C) * (K.own ? C.fade : C.page) : 0;
     let on = near, r = null;
+    if (typing && K.there === spots.contact) K.on = 0;
     if (near > 0.004 || K.on > 0.004) {
-      r = K.el.getBoundingClientRect();
+      r = boxOf(K.el);
       if (!r.width || r.right < -60 || r.left > view.w + 60 || r.top > view.h + 60 || r.bottom < -60) on = 0;
     }
     K.on += (on - K.on) * damp(14, dt);
@@ -581,7 +595,7 @@ export function createObjects({ space, voyage, view, low }) {
       if (!K.signed) { K.signed = true; K.el.classList.add('is-signed'); }
       let bar = 0;
       for (const G of K.signs) {
-        const q = G.el.closest('.sound-bars') ? G.el.parentElement.getBoundingClientRect() : G.el.getBoundingClientRect(), V = G.m.userData.U;
+        const q = boxOf(G.el.closest('.sound-bars') ? G.el.parentElement : G.el), V = G.m.userData.U;
         G.m.visible = q.width > 0;
         if (!G.m.visible) continue;
         let x = q.left + q.width / 2, y = q.top + q.height / 2;
@@ -654,7 +668,7 @@ export function createObjects({ space, voyage, view, low }) {
   kit.load('bits').then((proto) => { bits = proto; rails.forEach(railUp); trims.forEach(trimUp); markUp(); keys.forEach(signUp); }).catch((e) => console.warn('[space] bits', e));
   function stepRail(R, dt, C) {
     const to = R.beam ? spots[R.at](C) * (C.page === undefined ? 1 : C.page) : 0;
-    let r = to > 0.004 || R.on > 0.004 ? R.box.getBoundingClientRect() : null;
+    let r = to > 0.004 || R.on > 0.004 ? boxOf(R.box) : null;
     // (the years on a page that runs on: down the side of its cards, a stone by each)
     const years = R.at === 'years';
     if (years && r) r = { left: r.left + 6.5, top: r.top + 24, bottom: r.bottom - 10, width: 1, height: r.height - 34 };
@@ -684,7 +698,7 @@ export function createObjects({ space, voyage, view, low }) {
     let at = 0;
     const lay = [];
     R.stops.forEach((S, i) => {
-      const q = S.el.getBoundingClientRect();
+      const q = boxOf(S.el);
       lay[i] = years ? q.top + 36 - cy : down ? q.top + q.height / 2 - cy : q.left + q.width / 2 - cx;
       if (years ? q.top + 36 < view.h * 0.62 : S.el.classList.contains('is-active')) at = i;
     });
@@ -730,7 +744,7 @@ export function createObjects({ space, voyage, view, low }) {
   }
   function stepTrim(T, dt, C) {
     const to = T.m ? spots[T.at](C) * (C.page === undefined ? 1 : C.page) : 0;
-    const r = to > 0.004 || T.on > 0.004 ? T.el.getBoundingClientRect() : null, there = r && r.height > 0 && r.top < view.h + 30 && r.bottom > -30;
+    const r = to > 0.004 || T.on > 0.004 ? boxOf(T.el) : null, there = r && r.height > 0 && r.top < view.h + 30 && r.bottom > -30;
     T.on += ((there ? to : 0) - T.on) * damp(12, dt);
     const vis = T.on > 0.004 && !!there;
     T.group.visible = vis;
@@ -779,7 +793,7 @@ export function createObjects({ space, voyage, view, low }) {
     if (!sights || !sights.list) return false;
     const live = C.marks, P = C.lens, d = 29.2, u = (2 * d * th(P.fov)) / view.h, t = clock.value;
     sights.root.classList.toggle('is-thing', true);
-    const at = live ? sights.root.getBoundingClientRect() : null, keep = view.fov;
+    const at = live ? boxOf(sights.root) : null, keep = view.fov;
     let any = false;
     const stand1 = (m, x, y, turn, on, lit, hot) => {
       view.fov = P.fov;
@@ -1298,7 +1312,7 @@ export function createObjects({ space, voyage, view, low }) {
     // the keys, each there with what it is part of
     // (the last beat goes up with the page, as it is)
     const beat = (i) => (C) => (going || C.s > 5.5 && C.s < 11.2 ? (going ? 1 : 1 - ramp(Math.abs(C.b - i), 0.1, 0.6)) : 0);
-    Object.assign(spots, { hero: (C) => ((going || C.s < 0.97) && !C.aside && !(door && door.D.open()) ? 1 : 0), vision: beat(0), seat: beat(4), contact: (C) => (going || C.s > 10.05 ? 1 : 0), story: (C) => (C.s > 0.02 && C.s < 4.9 ? 1 : 0), years: (C) => (going && !C.aside ? 1 : 0), orbit: (C) => (C.s > 5.55 && C.s < 11.2 ? 1 : 0) });
+    Object.assign(spots, { hero: (C) => ((going || C.s < 0.97) && !C.aside && !(door && door.D.open()) ? 1 : 0), vision: beat(0), seat: beat(4), contact: (C) => (!typing && (going || C.s > 10.05) ? 1 : 0), story: (C) => (C.s > 0.02 && C.s < 4.9 ? 1 : 0), years: (C) => (going && !C.aside ? 1 : 0), orbit: (C) => (C.s > 5.55 && C.s < 11.2 ? 1 : 0) });
     spots.work = (C) => (C.s > 4.6 && C.s < 5.36 && groups.work.matches('.is-live.is-pinned:not(.is-away)') && !(C.free && view.tall) ? 1 - ramp(C.s - 5, 0.02, 0.34) : 0); // (on a phone their row is the help's, in the air)
     groups.work = dom.work;
     // (and the ship's own: to fly it, to come down; they go with no part of the page)
@@ -1320,10 +1334,11 @@ export function createObjects({ space, voyage, view, low }) {
   const UNIT = { year: [96, 62], phase: [62, 54], level: [58, 54], layers: [70, 54], seat: [74, 56], form: [84, 60], case: [76, 58], proof: [40, 30], film: [84, 46], sheet: [80, 56], door: [84, 58] };
   function measure() {
     for (const k of Object.keys(room)) delete room[k];
+    origin();
     if (!held) return;
     if (!view.tall) return;
     const free = (key, top, foot) => { const h = Math.max(60, foot - top), c = (top + foot) / 2; room[key] = { y: 1 - (c / view.h) * 2, h, top, foot }; };
-    const bar = groups.bar.getBoundingClientRect().bottom;
+    const bar = Math.max(0, boxOf(groups.bar).bottom);
     const box = (sel, i) => { const n = groups.beats[i].querySelector(sel); return n ? placeOf(n, groups.stage) : null; };
     const v = box('.kicker', 0), c0 = box('.beat-head', 1), p1 = groups.phases[0], t2 = box('.beat-title', 2), c3 = box('.beat-head', 3), v4 = box('.kicker', 4);
     free(0, bar, v.y);
@@ -1359,10 +1374,10 @@ export function createObjects({ space, voyage, view, low }) {
           S.q0 = S.q.clone();
           continue;
         }
-        const cx = Math.max(YEAR_AT.x[0] * view.w, (groups.rail ? groups.rail.getBoundingClientRect().right : 0) + 106 + w / 2), cy = YEAR_AT.y[0] * view.h;
+        const cx = Math.max(YEAR_AT.x[0] * view.w, (groups.rail ? boxOf(groups.rail).right : 0) + 106 + w / 2), cy = YEAR_AT.y[0] * view.h;
         stand(S, P0, cx, cy, w, h, YEAR_AT.d[0], YEAR_AT.yaw[0], 0);
         // beside it: the station, off to the right and up, and the guide under it
-        const edge = cx + w * 0.53 + 26, bar = groups.bar.getBoundingClientRect().bottom, gh = clamp(view.h * 0.225, 130, 300), foot = view.h * 0.965;
+        const edge = cx + w * 0.53 + 26, bar = Math.max(0, boxOf(groups.bar).bottom), gh = clamp(view.h * 0.225, 130, 300), foot = view.h * 0.965;
         room[`y${S.i}`] = { thing: [edge, view.w * 1.035, bar + 12, foot - gh - 42], guide: { x: edge + Math.max(gh * 0.42, (view.w - edge) * 0.36), y: foot, h: gh } };
         const px2 = (l, r, t, f) => boxed(l, r, t, f);
         S.view = { p: P0.p.clone(), q: P0.q.clone(), th: th(), asp: view.w / view.h, boxes: [px2(cx - w * 0.56, cx + w * 0.56, cy - h * 0.58, cy + h * 0.56), px2(0, 330, 0, 190), px2(edge, view.w, bar, view.h)] };
@@ -1415,6 +1430,7 @@ export function createObjects({ space, voyage, view, low }) {
   function step(dt, C) {
     ctx = C;
     frameN++;
+    origin();
     const t = clock.value, s = C.s, lens = C.lens;
     px.value = (view.h * view.dpr) / (2 * Math.tan((lens.fov * Math.PI) / 360)) * 0.17;
     chair = C.seat;
@@ -1537,7 +1553,7 @@ export function createObjects({ space, voyage, view, low }) {
     deck.any = false;
     if (held) {
       for (const h of deck.shades) {
-        const r = h.el.getBoundingClientRect();
+        const r = boxOf(h.el);
         h.kind = going && h.el !== groups.work && !h.el.matches('.hero') && !scenes.some((D) => D.el === h.el) ? -1 : wide(h.kinds);
         const k = h.kind >= 0 && (!h.when || h.when()) && r.bottom > 0 && r.top < view.h ? (h.el === groups.work ? C.fade : C.page) : 0;
         h.k += (k - h.k) * (h.when ? damp(5, dt) : 1);
@@ -1633,11 +1649,12 @@ export function createObjects({ space, voyage, view, low }) {
     }
     if (byPage) {
       // (moved about by the page: it stands behind wherever that has it)
-      const there = S.D ? S.D.since > (S.kind === 'film' ? 0.30 : 0.05) : S.kind === 'case' ? C.near === S.i : C.free ? false : going ? !C.aside : S.kind === 'form' ? s > 10.05 : s > 5.5 && C.b < 0.5;
+      const there = S.kind === 'form' && typing ? false : S.D ? S.D.since > (S.kind === 'film' ? (S.D.el.classList.contains('is-air') ? 0.78 : 0.30) : S.D.el.classList.contains('is-air') ? 0.24 : 0.05) : S.kind === 'case' ? C.near === S.i : C.free ? false : going ? !C.aside : S.kind === 'form' ? s > 10.05 : s > 5.5 && C.b < 0.5;
       on = text = there ? (S.kind === 'proof' && !going ? (1 - ramp(C.b, 0.1, 0.5)) * (C.page === undefined ? 1 : C.page) : 1) : 0;
+      if (S.kind === 'form' && typing) S.on = 0;
       hot = S.kind === 'form' ? 0.4 : S.kind === 'proof' ? (S.i === 2 ? 0.75 : 0.15) : S.kind === 'film' ? 0.8 : 0.6;
       if (there || S.on > 0.01) {
-        const r = (going && S.card ? S.card : S.el).getBoundingClientRect();
+        const r = boxOf(going && S.card ? S.card : S.el);
         if (going && S.kind !== 'case' && !S.D) hot = clamp01(1.2 - 1.7 * Math.abs((r.top + r.height / 2) / view.h - 0.55));
         if (!r.width || r.right < -80 || r.left > view.w + 80 || r.top > view.h + 80 || r.bottom < -80) on = 0; else {
           S.box = r;
@@ -1690,6 +1707,7 @@ export function createObjects({ space, voyage, view, low }) {
   function free() { held = deck.any = false; if (sights && sights.list) { sights.root.classList.remove('is-thing'); for (const M of sights.list) M.frame.visible = M.dart.visible = false; for (const A of sights.aims) A.m.visible = false; } for (const R of rails) { R.group.visible = R.was = false; R.on = 0; R.box.classList.remove('is-beam'); } for (const T of trims) { T.group.visible = T.was = false; T.on = 0; T.el.classList.remove('is-trim'); } for (const h of deck.shades) h.k = 0; for (const K of keys) { K.group.visible = K.marked = K.signed = false; K.on = 0; K.el.classList.remove('is-key', 'is-well', 'is-signed'); } if (door) { door.el.classList.remove('is-thing'); document.documentElement.classList.remove('gate-3d'); } for (const m of minis) if (m) m.group.visible = false; for (const S of slates) { S.group.visible = false; S.on = S.text = 0; S.el.classList.remove('is-set'); if (S.set) S.set.sign = ''; S.el.style.transform = S.el.style.opacity = S.el.style.visibility = S.el.style.pointerEvents = ''; S.last = S.wasO = ''; } }
 
   return {
+    set typing(v) { typing = v; }, get typing() { return typing; },
     furnish, hints, mark, post, lay: () => { voyage.pose(4, P4); lay(); }, step, free, things, slates, keys, deck, groups,
     // (something the page moves about has just moved: every frame counts)
     get stirred() { return held && clock.value - stirred < 0.25; },

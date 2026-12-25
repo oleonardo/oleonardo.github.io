@@ -203,7 +203,9 @@
     s.snap = true;
   }
 
+  let typing = false; // (a phone's keyboard is up: see setTyping)
   function measure() {
+    if (typing) return;
     const sy = window.scrollY, vw = layout.vw, was = layout.spaced, pinned = layout.pins;
     const areas = () => ['story', 'work', 'orbit', 'contact'].forEach((k) => { layout[k] = box(el[k]); });
     const box = (node) => {
@@ -1052,6 +1054,7 @@
       .then((f) => {
         if (mine !== turn) { f.drop(); return; }
         flight = window.abissalFlight = f;
+        f.typing = typing;
         // (the figures of light go on from where they are, drawn in there now)
         const figures = sky && window.Abyss.create(el.space, { gl: f.gl, from: sky, reducedMotion: false, count: ladder[0].count, dpr: ladder[0].dpr, stages: spans.length, years: spans[spans.length - 1][1] });
         if (figures) f.over = engine = figures;
@@ -1081,9 +1084,11 @@
           s.snap = true;
           panel.wake();
         };
-        f.onOpen = (node, door) => {
+        // (what is to stand in there is got ready on the way down)
+        f.onEnter = (node) => fillProject(node.dataset.project);
+        f.onOpen = (node) => {
           const guide = window.avatarGuide;
-          openProject(node.dataset.project, node, !!(guide && guide.caseIn && guide.caseIn(node)), door);
+          openProject(node.dataset.project, node, !!(guide && guide.caseIn && guide.caseIn(node)), true);
         };
         f.onLeft = () => {
           // (the keyboard is back where it was: on the way into the world)
@@ -1110,7 +1115,10 @@
     if (!key || s.roam) return (cover = false);
     const r = key.getBoundingClientRect();
     if (!r.width) return (cover = false);
-    return (cover = [[r.left - 6, r.top - 6], [r.right + 4, r.top - 6], [r.left - 6, r.bottom + 6], [r.right + 4, r.bottom + 6]].some(([x, y]) =>
+    // (all down its sides: a line of small text fits between its corners)
+    const at = [];
+    for (let k = 0; k <= 5; k++) for (const x of [r.left - 6, r.right + 4]) at.push([x, r.top - 6 + ((r.height + 12) * k) / 5]);
+    return (cover = at.some(([x, y]) =>
       document.elementsFromPoint(x, y).some((n) => n.matches('.capsule, .btn:not(.pilot-btn), .social-link, .seat, input, textarea, .eyebrow, .hero-title, .hero-copy, .contact-info > *') && !n.closest('.free-hud'))));
   }
   // What goes up behind the menu, where the page has a scroll of its own, goes out before it
@@ -1319,6 +1327,7 @@
 
   let resizeTimer = 0;
   window.addEventListener('resize', () => {
+    if (typing) return;
     if (!place.kept) { whereAt(s.scrollY); place.kept = true; }
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(measure, 120);
@@ -1558,7 +1567,6 @@
   const canPortal = typeof document.startViewTransition === 'function' && !reduced;
   let portalBusy = false;
   let openNode = null;
-  let openDoor = null; // (what its video came out of, and goes back into)
 
   function portal(from, to, change, closing) {
     if (!canPortal || portalBusy || !from || !to || !from.getClientRects().length) return false;
@@ -1600,7 +1608,7 @@
 
   function sceneTarget(dialog) {
     if (dialog === el.welcome) return $('#hero-welcome-btn');
-    return openDoor || (openNode ? $('.project-media', openNode) : null);
+    return openNode ? $('.project-media', openNode) : null;
   }
 
   const closing = new Set();
@@ -1622,7 +1630,8 @@
         sceneClosed(dialog);
       }
     };
-    const viaPortal = portal(
+    // (over a world it neither came out of anything on the page nor goes back into it)
+    const viaPortal = !dialog.classList.contains('is-air') && portal(
       $('.video-frame', dialog),
       sceneTarget(dialog),
       () => {
@@ -1664,6 +1673,7 @@
       sceneClosed(dialog);
       if (dialog === el.detail) {
         holdVideo(false);
+        filled = '';
         el.detailVideo.removeAttribute('src');
         el.detailVideo.load();
       }
@@ -1756,9 +1766,11 @@
     });
   }
 
-  function openProject(key, node, hold, door) {
+  let filled = '';
+  function fillProject(key) {
     const data = PROJECTS[key];
-    if (!data) return;
+    if (!data || filled === key) return data;
+    filled = key;
     $('#detail-tags').textContent = data.tag;
     $('#detail-title').textContent = data.title;
     $('#detail-desc').textContent = data.desc;
@@ -1769,10 +1781,18 @@
 
     const v = el.detailVideo;
     v.poster = data.poster;
+    v.preload = 'auto';
     v.src = data.video;
     v.muted = false; // (see the play button: a start without sound is for that once)
+    v.load(); // (asked for by the visitor's own click, it may start by itself further on: Safari)
+    return data;
+  }
+  // (air: come to over a world, flight.js)
+  function openProject(key, node, hold, air) {
+    if (!fillProject(key)) return;
+    const v = el.detailVideo;
     openNode = node || null;
-    openDoor = door || null;
+    el.detail.classList.toggle('is-air', !!air);
     const show = () => {
       s.detail = true;
       doc.classList.add('is-detail');
@@ -1782,7 +1802,7 @@
       if (el.detail.classList.contains('is-held') && !(guide && guide.perching && guide.perching())) el.detailPlay.click();
     };
     holdVideo(!!hold && !!el.detailPlay);
-    if (portal(sceneTarget(el.detail), $('.video-frame', el.detail), show)) el.detail.classList.add('via-portal');
+    if (!air && portal(sceneTarget(el.detail), $('.video-frame', el.detail), show)) el.detail.classList.add('via-portal');
     else show();
     if (hold && el.detailPlay) return;
     const p = v.play();
@@ -1816,6 +1836,31 @@
   form.addEventListener('input', (e) => {
     if (e.target.hasAttribute('aria-invalid')) invalid(e.target, !e.target.checkValidity());
   });
+
+  // Typed in, on a phone. With the keyboard up, and the page moved up by it, what is fixed on
+  // the screen is no longer where the page takes it to be: nothing is measured meanwhile, and
+  // the console is drawn by the page itself (html.is-typing) in place of the thing behind it.
+  const byTouch = window.matchMedia('(hover: none) and (pointer: coarse)');
+  let settling = 0;
+  function setTyping(on) {
+    clearTimeout(settling);
+    if (on === typing) return;
+    typing = on;
+    document.documentElement.classList.toggle('is-typing', on);
+    if (flight) flight.typing = on;
+    if (!on) window.dispatchEvent(new Event('resize')); // (all of it as it is now)
+  }
+  // (over once the page is back in its place, or has had the time to be)
+  function typed(left) {
+    clearTimeout(settling);
+    settling = setTimeout(() => {
+      const V = window.visualViewport;
+      if (left && V && (V.offsetTop > 1 || V.scale > 1.01)) typed(left - 1);
+      else setTyping(false);
+    }, 220);
+  }
+  form.addEventListener('focusin', (e) => { if (byTouch.matches && e.target.matches('input, textarea')) setTyping(true); });
+  form.addEventListener('focusout', () => { if (typing) typed(5); });
 
   let sending = false;
   form.addEventListener('submit', async (e) => {

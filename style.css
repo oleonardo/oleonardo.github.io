@@ -2054,33 +2054,6 @@ html[data-sound="on"] .sound-bars i {
   visibility: hidden;
 }
 
-/* the way in: the video, round, opening on the ground ahead */
-.flight-portal {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: min(46vh, 60vw);
-  aspect-ratio: 1;
-  overflow: hidden;
-  border-radius: 50%;
-  opacity: 0;
-  visibility: hidden;
-  box-shadow:
-    0 0 0 2px var(--amber),
-    0 0 60px 8px rgba(255, 179, 92, 0.65),
-    0 0 160px 40px rgba(255, 150, 60, 0.35);
-}
-
-.flight-portal.is-on {
-  visibility: visible;
-}
-
-.flight-portal img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
 /* along the foot of the screen: the route, and how to fly */
 .flight-bar {
   position: absolute;
@@ -2414,12 +2387,12 @@ html[data-sound="on"] .sound-bars i {
 
 /* (on a short phone the guide stands beside the last key of the start, not over it) */
 @media (max-width: 640px) and (max-height: 760px) {
-  .has-flight.on-stage .hero-exec {
+  .has-flight .hero-exec {
     max-width: calc(100% - 98px);
     white-space: normal;
   }
 
-  .has-flight.on-stage .hero-exec-what {
+  .has-flight .hero-exec-what {
     line-height: 1.25;
     text-wrap: balance;
   }
@@ -2478,6 +2451,11 @@ html[data-sound="on"] .sound-bars i {
 
   .has-flight .work-title {
     font-size: 30px;
+  }
+
+  /* (a world may be right behind it) */
+  .has-flight .work-head {
+    text-shadow: 0 0 16px rgba(4, 7, 14, 0.85), 0 1px 3px rgba(4, 7, 14, 0.7);
   }
 
   /* (it explains itself once, before the first world) */
@@ -3689,6 +3667,51 @@ html[data-sound="on"] .sound-bars i {
   padding: 14px;
 }
 
+/* A phone's keyboard is up (html.is-typing: app.js, setTyping): the console is the page's own
+   until it is down again, for what stands in the space would not be behind it. The same
+   frame, flat: an edge of bronze, cut at the corners, and its screen. */
+.is-typing .terminal.capsule::before,
+.is-typing .terminal.capsule::after {
+  --c: 16px;
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: linear-gradient(170deg, #c79a63, #6d4d2e 26%, #4b3521 62%, #a27845);
+  clip-path: polygon(var(--c) 0, calc(100% - var(--c)) 0, 100% var(--c), 100% calc(100% - var(--c)), calc(100% - var(--c)) 100%, var(--c) 100%, 0 calc(100% - var(--c)), 0 var(--c));
+  -webkit-mask: none;
+  mask: none;
+  opacity: 1;
+  translate: none;
+}
+
+.is-typing .terminal.capsule::after {
+  --c: 15px;
+  inset: 2px;
+  background:
+    linear-gradient(rgba(255, 190, 120, 0.05), transparent 90px),
+    repeating-linear-gradient(0deg, rgba(150, 175, 205, 0.045) 0 1px, transparent 1px 22px),
+    repeating-linear-gradient(90deg, rgba(150, 175, 205, 0.045) 0 1px, transparent 1px 22px),
+    linear-gradient(168deg, #161a23, #0c0f16 55%, #090b11);
+}
+
+.in-space.is-typing .terminal-bar {
+  border-color: var(--line);
+}
+
+.in-space.is-typing .terminal-dots i {
+  background: radial-gradient(circle at 34% 28%, #c9d3e2 0 6%, #6b788c 28%, #2a3340 62%, #0b0f16 100%);
+}
+
+.in-space.is-typing .terminal-link i {
+  background: var(--amber);
+  box-shadow: 0 0 8px var(--amber);
+}
+
 /* (the depth between its layers is the space's own now) */
 .in-space .capsule.has-depth :is(.tl-meta, .tl-span, .project-tags, .phase-row, .level-rank, .level-gate, .tl-title, .project-title, .phase-title, .level-title, .tags, .cta, .project-icon) {
   translate: none;
@@ -4194,8 +4217,37 @@ html.gate.gate-3d :is(main, .topbar) {
   box-shadow: none;
 }
 
-.in-space .is-well[aria-invalid="true"] {
-  border-color: var(--danger);
+/* (an edge of its own for a field, cut at the corners as its well is: what is wrong, and all
+   of it while a phone's keyboard is up) */
+.in-space .field .is-well[aria-invalid="true"],
+.is-typing .terminal-form .field :is(input, textarea) {
+  --edge: rgba(176, 132, 84, 0.55);
+  --fill: rgba(4, 6, 11, 0.72);
+  --tile: 12px 12px no-repeat border-box;
+  border-color: transparent;
+  border-radius: 0;
+  background:
+    linear-gradient(135deg, var(--edge) 6px, transparent 6.6px) 0 0 / var(--tile),
+    linear-gradient(225deg, var(--edge) 6px, transparent 6.6px) 100% 0 / var(--tile),
+    linear-gradient(315deg, var(--edge) 6px, transparent 6.6px) 100% 100% / var(--tile),
+    linear-gradient(45deg, var(--edge) 6px, transparent 6.6px) 0 100% / var(--tile),
+    var(--fill) border-box;
+  box-shadow: inset 0 0 0 1px var(--edge);
+  clip-path: polygon(7px 0, calc(100% - 7px) 0, 100% 7px, 100% calc(100% - 7px), calc(100% - 7px) 100%, 7px 100%, 0 calc(100% - 7px), 0 7px);
+}
+
+.in-space .field .is-well[aria-invalid="true"] {
+  --edge: var(--danger);
+  --fill: transparent;
+}
+
+.is-typing .terminal-form .field :is(input, textarea):focus {
+  --edge: var(--amber);
+  --fill: rgba(46, 30, 14, 0.72);
+}
+
+.is-typing .terminal-form .field :is(input, textarea)[aria-invalid="true"] {
+  --edge: var(--danger);
 }
 
 .in-space .layer:last-child {
@@ -4925,6 +4977,38 @@ html.gate.gate-3d :is(main, .topbar) {
 
 .scene.via-portal .scene-panel {
   animation: none;
+}
+
+/* over a world: the video stands ahead of us in the haze, and is come up to as the flight
+   slows down; what there is to read comes on by it */
+.scene.is-air .scene-panel {
+  animation: none;
+}
+
+.scene.is-air .video-frame {
+  transform-origin: 50% 58%;
+  animation: scene-near 1.05s cubic-bezier(0.17, 0.84, 0.3, 1) both;
+}
+
+.scene.is-air .detail-info > * {
+  animation: scene-read 0.5s ease 0.42s both;
+}
+
+@keyframes scene-near {
+  from {
+    opacity: 0;
+    transform: translateY(-2vh) scale(0.6);
+  }
+
+  55% {
+    opacity: 1;
+  }
+}
+
+@keyframes scene-read {
+  from {
+    opacity: 0;
+  }
 }
 
 .scene.is-closing .scene-panel {
@@ -6034,6 +6118,11 @@ html:has(.terminal-form :focus) .avatar-hit.is-dock {
   visibility: hidden;
 }
 
+/* (over a world it is seen off, behind the video, on its way to the sun) */
+html.is-detail:has(.is-air[open]) .avatar-stage:not(.is-over) {
+  transition: opacity 0.16s ease 0.08s, visibility 0s linear 0.24s;
+}
+
 /* Time tunnels: with the guide on a desktop, every story card is a tunnel it
    flies through, with a portal at each end. Rings fall away into the card at the
    way in and come back out of it at the way out, over and over, like a corridor
@@ -6222,5 +6311,177 @@ html:has(.terminal-form :focus) .avatar-hit.is-dock {
 
   .in-space .project-card {
     padding: 16px 20px 18px;
+  }
+}
+
+/* A phone in the hand: the words a size down from the things they are about, so that it is
+   the ship and its screens that fill it. (What is pressed keeps its size.) */
+@media (max-width: 640px) {
+  :root {
+    --t-label: 11px;
+    --t-note: 13px;
+    --t-text: 14px;
+    --t-lead: 14.5px;
+    --t-card: 20px;
+    --t-title: 27px;
+    --t-big: 31px;
+  }
+
+  .kicker,
+  .eyebrow {
+    font-size: 11px;
+  }
+
+  .btn {
+    padding: 0 20px;
+    font-size: 11.5px;
+  }
+
+  .nav-link {
+    font-size: 10px;
+  }
+
+  .hero-title {
+    font-size: 33px;
+  }
+
+  /* (its last line under the horizon, not on it) */
+  .on-stage .hero {
+    padding-bottom: 88px;
+  }
+
+  .legend {
+    color: var(--ink-soft);
+  }
+
+  .hero-copy {
+    line-height: 1.55;
+  }
+
+  .on-stage .hero-exec-what {
+    font-size: min(15px, 3.9vw);
+  }
+
+  .on-stage .story-title,
+  .has-flight .work-title {
+    font-size: 26px;
+  }
+
+  .on-stage :is(.tl-meta, .tl-span, .tl-item .tags li) {
+    font-size: 10.5px;
+  }
+
+  /* (on one line, the longest of them too) */
+  .on-stage .tl-meta {
+    letter-spacing: 0.01em;
+  }
+
+  .on-stage .tl-title {
+    font-size: 20px;
+  }
+
+  .on-stage .tl-desc,
+  .on-stage :is(.phase-row, .level-copy, .level-gate, .seat-answer),
+  .on-stage .beat .beat-copy {
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .has-flight .project-title {
+    font-size: 21px;
+  }
+
+  .has-flight .project-desc {
+    line-height: 1.5;
+  }
+
+  .has-flight .cta {
+    font-size: 11.5px;
+  }
+
+  .on-stage :is(.story-rail, .orbit-rail) {
+    font-size: 10.5px;
+  }
+
+  .on-stage .beat-title {
+    font-size: 24px;
+  }
+
+  .on-stage .beat-vision .beat-title {
+    font-size: 33px;
+  }
+
+  .on-stage .beat-lead {
+    font-size: 17px;
+  }
+
+  .on-stage .help {
+    font-size: 12px;
+  }
+
+  .on-stage .beat-vision .btn {
+    font-size: 10.5px;
+  }
+
+  .on-stage .proof :is(dt, dd) {
+    font-size: 10.5px;
+  }
+
+  .on-stage .proof b {
+    font-size: 16.5px;
+  }
+
+  .on-stage :is(.phase-title, .level-title) {
+    font-size: 20px;
+  }
+
+  .on-stage .layer {
+    font-size: 11.5px;
+  }
+
+  .on-stage .layer b {
+    font-size: 13.5px;
+  }
+
+  .on-stage .seat {
+    font-size: 11px;
+  }
+
+  .on-stage .seat-ask {
+    font-size: 19px;
+  }
+
+  .contact-title {
+    font-size: 33px;
+  }
+
+  .contact-copy {
+    font-size: 14px;
+    line-height: 1.55;
+  }
+
+  .terminal-body {
+    padding: 14px 10px 12px;
+    font-size: 11.5px;
+  }
+
+  .terminal-bar {
+    padding: 8px 10px 10px;
+  }
+
+  .field label {
+    font-size: 11.5px;
+  }
+}
+
+/* (under 16 px, an iPhone magnifies the page to a field that is typed in) */
+@media (hover: none) and (pointer: coarse) {
+  .field input,
+  .field textarea {
+    font-size: 16px;
+  }
+
+  .field :is(input, textarea)::placeholder {
+    font-size: 13px;
   }
 }

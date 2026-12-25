@@ -6765,7 +6765,8 @@ export async function start({ reduced = false } = {}) {
   }
 
   mqDock.addEventListener('change', () => { resize(); travelTo(section); });
-  window.addEventListener('resize', resize);
+  // (not while a phone's keyboard is up: app.js, setTyping, has it done after)
+  window.addEventListener('resize', () => { if (!document.documentElement.classList.contains('is-typing')) resize(); });
   document.addEventListener('visibilitychange', () => (document.hidden ? sleep() : wake()));
 
   // ---------------------------------------------------------------------------

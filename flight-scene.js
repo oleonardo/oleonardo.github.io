@@ -295,7 +295,7 @@ void main() {
     alb *= 1.0 + g * 1.1 * uClose * (1.0 - sea);
   }
   vec3 N = normalize(uTurn * n), V = normalize(cameraPosition - vW);
-  vec3 col = lit(alb, N, V, mix(0.78, 0.24, sea), 0.0, 1.0);
+  vec3 col = lit(alb, N, V, mix(0.78, mix(0.24, 0.58, uClose), sea), 0.0, 1.0); // (low over it the sun is a sheen on the water, no second sun)
   // the network's light on the ground under it
   col += vec3(0.05, 0.42, 0.36) * a.a * 0.020;
   gl_FragColor = vec4(col, 1.0);
@@ -378,7 +378,7 @@ void main() {
     float under = textureCube(uCl, normalize(dc + sunL * 0.018)).r * grow;
     if (uClose > 0.01) { float g = fbm3(d * 120.0); alb *= 1.0 + g * 0.8 * uClose * (1.0 - sea); cloud *= 1.0 + g * 0.5 * uClose; }
     vec3 N = normalize(uTurn * n), S = normalize(uTurn * d);
-    col = lit(alb, N, V, mix(0.80, 0.26, sea), 0.0, 1.0 - 0.75 * under);
+    col = lit(alb, N, V, mix(0.80, mix(0.26, 0.58, uClose), sea), 0.0, 1.0 - 0.75 * under);
     float nl = dot(S, uSun);
     vec3 white = vec3(0.92, 0.94, 0.97) * SUN_C * (0.06 + smoothstep(-0.06, 0.9, nl) * (0.40 + 0.30 * cl.a)) * smoothstep(-0.12, 0.10, nl);
     white *= mix(vec3(1.0, 0.55, 0.30), vec3(1.0), smoothstep(0.0, 0.40, nl));
@@ -979,10 +979,20 @@ uniform float uAspect;
 uniform float uTime;
 uniform float uRush;   // speed, smeared out from where it heads
 uniform vec2 uHead;
-uniform vec4 uFlare;   // the sun on screen, how much of it shows, a spare
+uniform vec4 uFlare;   // the sun on screen, how much of it shows, how much of its rounds on the lens
 uniform float uHeat;   // coming down through the air
 uniform vec4 uFlash;
+uniform vec4 uCloud;   // the clouds of a world, gone through: their light side, how thick about us
+uniform vec4 uShade;   // their other side; how far they have parted ahead
+uniform float uRun;    // how far of them has gone by
 uniform float uDim;
+float h31(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+float puff(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(h31(i), h31(i + vec3(1, 0, 0)), f.x), mix(h31(i + vec3(0, 1, 0)), h31(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(h31(i + vec3(0, 0, 1)), h31(i + vec3(1, 0, 1)), f.x), mix(h31(i + vec3(0, 1, 1)), h31(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
 float hash(vec2 p) { p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 vec3 ghost(vec2 p, vec2 at, float r, vec3 c) {
@@ -1010,6 +1020,7 @@ void main() {
     float k = uFlare.z;
     c += vec3(1.0, 0.58, 0.28) * exp(-abs(q.y) * 95.0) * exp(-abs(q.x) * 1.5) * 0.55 * k; // the streak of a wide lens
     c += vec3(1.0, 0.70, 0.42) * exp(-dot(q, q) * 2.2) * 0.12 * k;
+    k *= uFlare.w;
     c += ghost(vP, -s * 0.32, 0.075, vec3(0.045, 0.026, 0.012)) * k;
     c += ghost(vP, -s * 0.62, 0.15, vec3(0.012, 0.026, 0.026)) * k;
     c += ghost(vP, -s * 1.05, 0.05, vec3(0.05, 0.03, 0.014)) * k;
@@ -1021,7 +1032,28 @@ void main() {
     float n = hash(vec2(floor(a * 46.0), 1.0));
     float run = fract(n * 7.0 + uTime * (1.6 + n * 1.8));
     float streak = smoothstep(0.30, 0.0, abs(r - run * 2.3)) * step(0.35, n) * smoothstep(0.5, 0.0, abs(fract(a * 46.0) - 0.5));
-    c += vec3(1.0, 0.46, 0.14) * (streak * 0.9 * smoothstep(0.15, 0.7, r) + smoothstep(0.35, 1.7, r) * 0.85) * uHeat;
+    c += vec3(1.0, 0.46, 0.14) * (streak * 0.9 * smoothstep(0.15, 0.7, r) + smoothstep(0.45, 2.2, r) * 0.55) * uHeat;
+  }
+  if (uCloud.a > 0.003) {
+    // (laid out round where it heads, and by how many times nearer: so they come up out of
+    // the middle and go by at the sides, and whatever is changed behind them, they run on)
+    vec2 q = (vP - uHead) * vec2(uAspect, 1.0);
+    float r = length(q);
+    // (drawn out the way they go by, the more the finer)
+    vec3 p = vec3(q / (r + 0.05) * 1.9, log2(r + 0.10) * 0.62 - uRun * 0.65);
+    float big = puff(p * 1.3 + 7.0), mid = puff(p * vec3(2.9, 2.9, 2.2) + 19.0);
+    float n = big * 0.46 + mid * 0.28 + puff(p * vec3(6.7, 6.7, 3.6) + 3.0) * 0.16;
+#if TAPS > 9
+    n += puff(p * vec3(15.0, 15.0, 6.0) + 11.0) * 0.10;
+#else
+    n += 0.05;
+#endif
+    float gone = uShade.a * (1.0 - smoothstep(0.0, 1.25, r)) * 0.75;
+    float thick = smoothstep(0.0, 0.46, n + uCloud.a * 1.75 - 1.24 - gone * (1.6 - uCloud.a));
+    // (lit from ahead, and a little from above: what of it has more behind it is in the shade)
+    float lit = big - puff((p + vec3(0.0, 0.26, -0.22)) * 1.3 + 7.0);
+    float sun = smoothstep(0.0, 1.05, 0.27 + lit * 0.75 + (n - 0.5) * 1.7) * 0.85 + 0.75 * exp(-r * 2.6);
+    c = mix(c, mix(uShade.rgb, uCloud.rgb, sun), thick);
   }
   c = mix(c, uFlash.rgb, uFlash.a);
   c *= uDim;
@@ -1498,7 +1530,10 @@ export function createSpace(canvas, { low = false } = {}) {
   const last = pass(`#define TAPS ${low ? 9 : 14}\n${FINAL_FS}`, {
     uT: { value: null }, uBloom: { value: null }, uAspect: { value: 1 }, uTime: time, uRush: { value: 0 }, uHead: { value: new THREE.Vector2() },
     uFlare: { value: new THREE.Vector4() }, uHeat: { value: 0 }, uFlash: { value: new THREE.Vector4(0.95, 0.56, 0.25, 0) }, uDim: { value: 1 },
+    uCloud: { value: new THREE.Vector4() }, uShade: { value: new THREE.Vector4() }, uRun: { value: 0 },
   });
+  // what each world's are like: in the light, and in the shade
+  const CLOUDS = [[[0.50, 0.44, 0.38], [0.010, 0.040, 0.062]], [[0.95, 0.44, 0.12], [0.075, 0.022, 0.008]], [[0.66, 0.43, 0.24], [0.045, 0.024, 0.018]], [[0.62, 0.55, 0.48], [0.018, 0.045, 0.085]]];
   // ---------- the deck ----------
   // The page's screens and keys, drawn last: over the light of the figures too, with edges of
   // their own, onto a plate that is laid over the picture. And under them the shade the
@@ -1687,6 +1722,7 @@ export function createSpace(canvas, { low = false } = {}) {
     }
     flareK += (k - flareK) * (1 - Math.exp(-12 * dt));
     last.uniforms.uFlare.value.z = flareK * (1 - 0.6 * calm.value);
+    last.uniforms.uFlare.value.w = S.low ? 0 : 1;
 
     renderer.setRenderTarget(main);
     renderer.clear();
@@ -1715,6 +1751,8 @@ export function createSpace(canvas, { low = false } = {}) {
     L.uHead.value.set(S.head ? S.head.x : 0, S.head ? S.head.y : 0);
     L.uHeat.value = S.heat || 0;
     L.uFlash.value.w = S.flash || 0;
+    const K = S.cloud;
+    if (K && K.k > 0) { const [light, dark] = CLOUDS[K.i]; L.uCloud.value.set(...light, K.k); L.uShade.value.set(...dark, K.part); L.uRun.value = K.run; } else L.uCloud.value.w = 0;
     L.uDim.value = S.dim == null ? 1 : S.dim;
     draw(last, null);
   }
