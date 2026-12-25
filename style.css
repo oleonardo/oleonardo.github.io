@@ -2228,6 +2228,101 @@ html[data-sound="on"] .sound-bars i {
   display: none;
 }
 
+/* the phone as the stick: a key where there is one to lean, its sign held as it is */
+.free-hud:not(.has-tilt) .tilt-btn,
+.free-hud:not(.has-help, .is-out) .tilt-btn {
+  display: none;
+}
+
+.tilt-btn {
+  position: relative;
+  min-height: 34px;
+  padding: 0 12px 0 10px;
+  gap: 8px;
+  font-size: 0.66rem;
+  white-space: nowrap;
+}
+
+/* (a very narrow screen: its sign is enough) */
+@media (max-width: 350px) {
+  .tilt-word {
+    display: none;
+  }
+
+  .free-hud .tilt-btn {
+    padding: 0 12px;
+  }
+
+  .is-out .flight-help {
+    letter-spacing: -0.01em;
+  }
+}
+
+/* (what a finger needs) */
+.tilt-btn::before {
+  content: "";
+  position: absolute;
+  inset: -6px -8px;
+}
+
+.tilt-btn b {
+  display: inline-block;
+  min-width: 2.05em;
+  color: var(--mist);
+  font-weight: inherit;
+  text-align: left;
+}
+
+.tilt-btn[aria-pressed="true"] :is(b, .tilt-icon) {
+  color: var(--amber);
+}
+
+.tilt-icon {
+  display: inline-grid;
+  will-change: transform;
+}
+
+.tilt-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* the stick under a thumb (flight-hud.js: createThumb) */
+.thumb {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 0.22s ease;
+  pointer-events: none;
+}
+
+.thumb.is-on {
+  opacity: 1;
+}
+
+.thumb-ring,
+.thumb-knob {
+  position: absolute;
+  top: 0;
+  left: 0;
+  will-change: transform;
+}
+
+.thumb-ring {
+  border: 1px solid rgba(255, 179, 92, 0.5);
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(255, 179, 92, 0) 62%, rgba(255, 179, 92, 0.1));
+}
+
+.thumb-knob canvas {
+  position: absolute;
+  top: -29px;
+  left: -29px;
+  width: 58px;
+  height: 58px;
+}
+
 .pilot-btn .btn-icon {
   transition: transform 0.45s var(--ease-out);
 }
@@ -2273,18 +2368,21 @@ html[data-sound="on"] .sound-bars i {
 /* at a place: the way in */
 .land-btn {
   position: absolute;
+  right: 0;
   bottom: clamp(84px, 13vh, 124px);
-  left: 50%;
+  left: 0;
+  width: fit-content;
+  margin: 0 auto;
   opacity: 0;
   visibility: hidden;
-  transform: translate(-50%, 10px);
+  transform: translateY(10px);
   transition: opacity 0.3s ease, transform 0.45s var(--ease-out), visibility 0s linear 0.3s;
 }
 
 .land-btn.is-on {
   opacity: 1;
   visibility: visible;
-  transform: translate(-50%, 0);
+  transform: none;
   transition: opacity 0.3s ease, transform 0.45s var(--ease-out), visibility 0s;
 }
 
@@ -2355,6 +2453,13 @@ html[data-sound="on"] .sound-bars i {
 @media (hover: none), (pointer: coarse) {
   .flight-hint {
     display: none;
+  }
+
+  /* (a place is flown to by a tap on its mark) */
+  .mark-box::after {
+    content: "";
+    position: absolute;
+    inset: -12px;
   }
 }
 
@@ -2430,6 +2535,16 @@ html[data-sound="on"] .sound-bars i {
   .free-bar {
     top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px) + 14px);
     bottom: auto;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 9px;
+  }
+
+  /* (a phone on its side has two keys there: next to each other) */
+  .has-key .free-bar {
+    flex-direction: row;
+    align-items: center;
+    gap: 24px;
   }
 
   .free-bar .flight-help {
@@ -2443,6 +2558,11 @@ html[data-sound="on"] .sound-bars i {
     padding: 3px 9px 2px;
     background: rgba(4, 7, 14, 0.5);
     clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+  }
+
+  /* (past the start, where there is the key for the phone itself, that is enough) */
+  .is-game .has-tilt:not(.at-start, .is-out) .flight-help {
+    display: none;
   }
 
   .is-out .free-bar .flight-help,

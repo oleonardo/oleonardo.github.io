@@ -1106,7 +1106,7 @@
     const now = performance.now();
     if (now - coverT < 200) return cover;
     coverT = now;
-    const key = $('.has-key .pilot-btn') || $(touches.matches ? '.flight-help' : '.free-hud:not(.at-start) .flight-help');
+    const key = $('.has-key .pilot-btn') || $(touches.matches ? '.has-help .free-bar' : '.free-hud:not(.at-start) .flight-help');
     if (!key || s.roam) return (cover = false);
     const r = key.getBoundingClientRect();
     if (!r.width) return (cover = false);

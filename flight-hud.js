@@ -387,3 +387,51 @@ export function createRec({ space, spots }) {
   }
   return { paint, drop() { for (const el of spots) el.classList.remove('is-thing'); for (const c of made) c.remove(); } };
 }
+
+// The stick under a thumb: a ring where it came down, and a lamp that goes with it. The lamp
+// is drawn once, as those over the videos are, and the page moves it from there.
+export function createThumb({ space, root }) {
+  const { kit, renderer } = space, SIDE = 58;
+  const el = document.createElement('div'), cv = document.createElement('canvas');
+  el.className = 'thumb';
+  el.setAttribute('aria-hidden', 'true');
+  el.innerHTML = '<i class="thumb-ring"></i><i class="thumb-knob"></i>';
+  const [ring, knob] = el.children;
+  root.append(el);
+  let bits = null, done = false, on = false;
+  kit.load('bits').then((B) => { bits = B; }).catch((e) => console.warn('[space] thumb', e));
+  return {
+    paint() {
+      if (done || !bits) return;
+      done = true;
+      const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(10, 1, 10, 3000), n = Math.round(SIDE * Math.min(3, window.devicePixelRatio || 1));
+      cam.fov = (Math.atan(SIDE / 2 / 220) * 360) / Math.PI;
+      cam.position.set(0, 0, 220);
+      cam.updateProjectionMatrix();
+      const m = new THREE.Mesh(bits.nodes.find((x) => x.name === 'bulb').geo, kit.hull(bits.k, { uHalf: { value: new THREE.Vector2(24, 24) }, uBase: { value: new THREE.Vector2(0.5, 0.5) }, uUnit: { value: 48 } }, { SLATE: 1 }));
+      m.scale.setScalar(bits.k);
+      m.frustumCulled = false;
+      m.rotation.set(-0.3, 0.3, 0);
+      scene.add(m);
+      const U = m.material.uniforms;
+      U.uLampP.value[0].set(-50, 60, 100, 220);
+      U.uLampC.value[0].set(1.5, 1.32, 1.12).multiplyScalar(1.8);
+      U.uLit.value = 0.8;
+      U.uHot.value = 0.3;
+      space.strip(scene, cam, n, n);
+      cv.width = cv.height = n;
+      cv.getContext('2d').drawImage(renderer.domElement, 0, 0, n, n, 0, 0, n, n);
+      knob.append(cv);
+      m.material.dispose();
+    },
+    // H: the finger, and where the ring is { x0, y0 }; r: how large that is (px); x, y: the
+    // stick, -1..1
+    at(H, r, x, y) {
+      if (!!H !== on) { on = !!H; el.classList.toggle('is-on', on); }
+      if (!H) return;
+      ring.style.width = ring.style.height = `${2 * r}px`;
+      ring.style.transform = `translate3d(${H.x0.toFixed(1)}px, ${H.y0.toFixed(1)}px, 0) translate(-50%, -50%) perspective(420px) rotateX(${(y * 26).toFixed(1)}deg) rotateY(${(x * 26).toFixed(1)}deg)`;
+      knob.style.transform = `translate3d(${(H.x0 + H.dx).toFixed(1)}px, ${(H.y0 + H.dy).toFixed(1)}px, 0)`;
+    },
+  };
+}

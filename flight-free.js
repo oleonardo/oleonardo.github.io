@@ -103,12 +103,108 @@ export function upThere(p, out) {
 }
 
 // ---------------------------------------------------------------------------
+// The phone itself as the stick: leant to a side it turns, its top drawn nearer it climbs,
+// from however it was held when it took off. Which way is up, as the phone feels it, is nearly
+// all there is to know: a lean to the side and a turn of it like a wheel come to the same.
+// (Held upright it feels no lean to the side: there it is which way it faces that tells.)
+// ---------------------------------------------------------------------------
+const damp = (k, dt) => 1 - Math.exp(-k * dt);
+export function createTilt() {
+  const RAD = Math.PI / 180, ROLL = 0.42, TIP = 0.34, DEAD = 0.09; // (all the way, in rad; and how much of that is nothing yet)
+  const E = window.DeviceOrientationEvent;
+  const raw = { roll: 0, tip: 0, face: 0, up: 0 }, at = { roll: 0, tip: 0, turn: 0 }, rest = { roll: 0, tip: 0, face: 0 }, last = { roll: 0, tip: 0 };
+  let n = 0, heard = null, lock = null;
+  const T = {
+    can: !!E, on: false, flying: false,
+    x: 0, y: 0, // where the stick is, -1..1
+    still: 0, off: 0, // for how long it hasn't stirred, or is far from how it was held (s)
+    get idle() { return T.still > 3 || T.off > 0.7; }, // (laid down, put away: nobody is flying)
+    // Asked for, by a tap (an iPhone wants one to ask its owner): 'ok', 'no', or 'none', where
+    // the phone doesn't tell.
+    async start() {
+      if (!T.can) return 'none';
+      try { if (E.requestPermission && (await E.requestPermission()) !== 'granted') return 'no'; } catch (e) { return 'no'; }
+      const told = new Promise((res) => { heard = res; setTimeout(() => res(false), 1500); });
+      listen(true);
+      const ok = await told;
+      heard = null;
+      T.on = ok;
+      if (!ok) { T.can = false; listen(false); return 'none'; }
+      T.fly(T.flying);
+      return 'ok';
+    },
+    stop() { T.on = false; T.x = T.y = 0; listen(false); awake(false); },
+    // off the ground, and back: how it is held at that moment is straight on
+    fly(on) {
+      T.flying = on;
+      if (!T.on) return;
+      T.zero();
+      listen(on);
+      awake(on);
+    },
+    zero() { n = 0; T.x = T.y = T.still = T.off = 0; },
+    step(dt) {
+      const k = damp(13, dt);
+      at.roll += (raw.roll - at.roll) * k;
+      at.tip += (raw.tip - at.tip) * k;
+      const f = raw.face - rest.face, faced = Math.atan2(Math.sin(f), Math.cos(f));
+      at.turn += (-0.8 * raw.up * raw.up * faced - at.turn) * k;
+      if (Math.abs(raw.roll - last.roll) + Math.abs(raw.tip - last.tip) > 0.004) { Object.assign(last, raw); T.still = 0; } else T.still += dt;
+      if (n < 6) { T.x = T.y = 0; return; }
+      const r = at.roll - rest.roll, t = at.tip - rest.tip;
+      T.off = Math.max(Math.abs(r), Math.abs(t)) > 0.75 ? T.off + dt : 0;
+      T.x = bend((r + at.turn) / ROLL);
+      T.y = bend(t / TIP);
+      // (nobody holds it quite the same for long: what is straight on goes after them, slowly)
+      rest.roll += clampTo(r, 0.2) * damp(0.03, dt);
+      rest.tip += clampTo(t, 0.2) * damp(0.05, dt);
+      rest.face += raw.up < 0.02 ? f : clampTo(faced, 0.4) * damp(0.1, dt); // (who turns round in their chair)
+    },
+  };
+  const clampTo = (x, a) => Math.min(a, Math.max(-a, x));
+  const bend = (d) => { const k = Math.min(1, Math.abs(d)); if (k < DEAD) return 0; const u = (k - DEAD) / (1 - DEAD); return Math.sign(d) * (0.5 * u + 0.5 * u * u * u); };
+  function read(e) {
+    if (e.beta === null || e.gamma === null || e.beta === undefined) return;
+    const c = (e.alpha || 0) * RAD, b = e.beta * RAD, g = e.gamma * RAD, s = ((screen.orientation && screen.orientation.angle) || window.orientation || 0) * RAD;
+    // (up, by the phone's own sides; and by the screen's, however that is turned on it)
+    const x = -Math.cos(b) * Math.sin(g), y = Math.sin(b), z = Math.cos(b) * Math.cos(g);
+    raw.roll = Math.asin(clampTo(y * Math.sin(s) - x * Math.cos(s), 1));
+    raw.tip = Math.atan2(x * Math.sin(s) + y * Math.cos(s), z);
+    raw.face = Math.atan2(Math.cos(c) * Math.sin(g) + Math.sin(c) * Math.sin(b) * Math.cos(g), Math.sin(c) * Math.sin(g) - Math.cos(c) * Math.sin(b) * Math.cos(g));
+    raw.up = ramp(Math.sqrt(Math.max(0, 1 - z * z)), 0.5, 0.95);
+    if (n < 6) {
+      n++;
+      rest.roll = n === 1 ? raw.roll : rest.roll + (raw.roll - rest.roll) / n;
+      rest.tip = n === 1 ? raw.tip : rest.tip + (raw.tip - rest.tip) / n;
+      rest.face = raw.face;
+      Object.assign(at, { roll: rest.roll, tip: rest.tip, turn: 0 });
+    }
+    if (heard) heard(true);
+  }
+  function listen(on) {
+    window.removeEventListener('deviceorientation', read);
+    if (on) window.addEventListener('deviceorientation', read);
+  }
+  // (nobody touches it meanwhile: the screen is not to go out)
+  async function awake(on) {
+    try {
+      if (!on) { if (lock) lock.release(); lock = null; return; }
+      if (lock || !navigator.wakeLock) return;
+      lock = await navigator.wakeLock.request('screen');
+      if (!T.on || !T.flying) awake(false);
+    } catch (e) { lock = null; }
+  }
+  return T;
+}
+
+// ---------------------------------------------------------------------------
 // The controls
 // ---------------------------------------------------------------------------
 // What there is to do, in a line; the key that takes it off and lands it, where the page needs
-// one; and the way into the place it has got to. They are over the page, out of the way of
-// what is on it, the same wherever that is.
-export function createControls({ hear, onKey, onNear }) {
+// one; on a phone, the key that makes a stick of the phone itself; and the way into the place
+// it has got to. They are over the page, out of the way of what is on it, the same wherever
+// that is.
+export function createControls({ hear, onKey, onNear, onTilt }) {
   const make = (tag, cls, html = '', attrs = {}) => {
     const n = document.createElement(tag);
     n.className = cls;
@@ -120,16 +216,19 @@ export function createControls({ hear, onKey, onNear }) {
   const bar = make('div', 'free-bar');
   const help = make('p', 'flight-help mono', '', { 'aria-hidden': 'true' });
   const key = make('button', 'btn btn-ghost pilot-btn', '<svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 13.5 14 8 11 2.5 14z" fill="currentColor"/></svg><span>Pilotar</span>', { type: 'button', 'aria-pressed': 'false', 'aria-label': 'Pilotar o guia pelo espaço' });
+  const tilt = make('button', 'btn btn-ghost tilt-btn', '<span class="tilt-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><rect x="4.5" y="1.5" width="7" height="13" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7 12.4h2" stroke="currentColor" stroke-width="1.2"/></svg></span><span class="tilt-word">Voar inclinando</span>', { type: 'button', 'aria-pressed': 'false', 'aria-label': 'Pilotar inclinando o celular' });
   const near = make('button', 'btn btn-amber land-btn', '<span></span>', { type: 'button', tabindex: '-1' });
   const live = make('p', 'sr-only', '', { role: 'status' });
-  bar.append(help, key);
+  bar.append(help, key, tilt);
   root.append(bar, near, live);
   document.body.append(root);
   hear(key, 'click', onKey);
   hear(near, 'click', onNear);
-  let was = '', at = null;
+  hear(tilt, 'click', onTilt);
+  const [icon, word] = tilt.children;
+  let was = '', at = null, said = '';
   return {
-    root, bar, help, key, near, live,
+    root, bar, help, key, near, live, tilt,
     flying(on) {
       root.classList.toggle('is-out', on);
       key.setAttribute('aria-pressed', String(on));
@@ -150,6 +249,20 @@ export function createControls({ hear, onKey, onNear }) {
     // whether there is a key to take off with (a game needs none: whatever is done does)
     keyed: true,
     keep(on) { if (on === this.keyed) return; this.keyed = on; root.classList.toggle('has-key', on); },
+    // whether there is a phone here to fly with; whether it is flown with; and how it is held,
+    // which its sign on the key shows
+    leans: false,
+    lean(on) { if (on === this.leans) return; this.leans = on; root.classList.toggle('has-tilt', on); },
+    // (on the ground it is a way to take off; in the air, on or off)
+    tilting(on, air) {
+      const w = air ? `Inclinar: <b>${on ? 'ON' : 'OFF'}</b>` : 'Voar inclinando';
+      if (w === said) return;
+      said = w;
+      word.innerHTML = w;
+      tilt.setAttribute('aria-pressed', String(on && air));
+      if (!on || !air) icon.style.transform = '';
+    },
+    held(x, y) { icon.style.transform = `perspective(48px) rotateX(${(-y * 48).toFixed(1)}deg) rotateZ(${(x * 42).toFixed(1)}deg)`; },
     drop() { root.remove(); },
   };
 }

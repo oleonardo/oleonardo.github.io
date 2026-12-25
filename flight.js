@@ -16,12 +16,17 @@
 // till the visitor takes the stick. Flying into a world, or asking for it once there, is
 // going in. (Where the page runs on, with nothing pinned, the scroll is the page's, and the
 // key "Pilotar" takes off.)
+//
+// On a phone it is lighter in the hand: the stick is where the thumb comes down, it slows
+// into its turns, its nose is drawn to the place ahead, and let go of it glides on there and
+// lands. Or the phone itself is the stick ("Inclinar": flight-free.js, createTilt), and a
+// finger held down is more of it.
 import * as THREE from 'three';
 import { createSpace } from './flight-scene.js';
 import { createVoyage, WORLDS, GATE, SUN, START, HOME, GOV } from './flight-map.js';
-import { createChart, createControls, wholeRoad, ringsOf, upThere, behind, SOLID } from './flight-free.js';
+import { createChart, createControls, createTilt, wholeRoad, ringsOf, upThere, behind, SOLID } from './flight-free.js';
 import { createObjects } from './flight-objects.js';
-import { createPanel, createPlay, createRec } from './flight-hud.js';
+import { createPanel, createPlay, createRec, createThumb } from './flight-hud.js';
 
 const V3 = THREE.Vector3;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -45,7 +50,12 @@ const FLY = {
   far: 3.6, // out in the open, that much faster than near anything
   stray: 1100, // this far off the road it is brought back
   wait: 0.55, // out of the timeline, before it sets off (s)
+  // by thumb, or by the leaning of the phone (let: let go of, how long till it lands, s)
+  soft: { cruise: 112, boost: 250, turn: 0.95, climb: 0.66, far: 2.4, let: 2.4 },
 };
+const STICK = 78; // the thumb's: from its middle to the rim (px)
+// (a little of it does little: it is steered finely, and turns hard only at the rim)
+const bend = (k) => 0.36 * k + 0.64 * k * k * k;
 
 // places: what the page has, by its areas: see flight-free.js, createChart
 export async function start({ stage, canvas, places = [], low = false, reducedData = false }) {
@@ -310,15 +320,19 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
 
   // ---------- by hand ----------
   const key = { left: 0, right: 0, up: 0, down: 0, go: 0, brake: 0, boost: 0 };
-  let hold = null; // the pointer held down: { x, y, id }
+  let hold = null; // the pointer held down: { x, y, id }; a finger: { touch, x0, y0: where its stick is }
+  let soft = false; // flown by touch
+  const stick = { x: 0, y: 0 };
+  const tilt = createTilt();
   // (game: it is one, here; long: the place the page is at is longer than the screen, and
   // has its own scroll)
   let game = false, long = false;
   let course = null; // to the next place, by itself: { to, dir, pts, k: the one it heads for, t }
   let road = [START.p, ...WORLDS.map((w) => w.c), GATE.c];
   // (k, page: how far it is the flight's, and the page gone; here: the place the page is at;
-  // near: the one it has come to; start: the one it set off from, till it has left that)
-  const out = { k: 0, page: 0, t: 0, d: 0, side: 0, idle: 0, moved: false, here: null, near: null, start: null, dock: 0, sync: 0, pulled: false, from: 0, calm: 0 };
+  // near: the one it has come to; start: the one it set off from, till it has left that; face:
+  // the world it set off in front of)
+  const out = { k: 0, page: 0, t: 0, d: 0, side: 0, idle: 0, moved: false, here: null, near: null, start: null, dock: 0, sync: 0, pulled: false, from: 0, calm: 0, face: -1 };
   const abroad = () => mode === 'hand' || mode === 'home';
   const roams = () => mode === 'hand' || (mode === 'home' && !landing.late);
   // Off, from wherever the page is: the view as it is, and the guide where it stands in it.
@@ -346,11 +360,13 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     leg = null;
     landing = null;
     course = null;
-    Object.assign(out, { t: 0, idle: 0, moved: false, pulled: false, sync: 0, side: 0, here: null, from: with1 ? 1 : 0 });
+    Object.assign(out, { t: 0, idle: 0, moved: false, pulled: false, sync: 0, side: 0, here: null, from: with1 ? 1 : 0, face: with1 ? near : -1 });
     chart.settle();
     out.start = chart.nearest(ship.p);
     out.dock = chart.places.indexOf(out.start);
-    if (coarse.matches) stickOut(true);
+    soft = coarse.matches;
+    if (soft) stickOut(true);
+    tilt.fly(true);
     if (!with1) sfx('takeoff', { gain: 0.6 });
     controls.flying(true);
     if (api.onFree) api.onFree(true);
@@ -393,6 +409,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     out.near = out.here = null;
     out.calm = 0.3; // (the page is on its way there)
     if (pilot) stickOut(false);
+    tilt.fly(false);
     controls.flying(false);
     controls.offer(null);
     if (api.onFree) api.onFree(false);
@@ -513,11 +530,34 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     const z = h > 1 ? clamp((BODY * view.h) / 2 / th / h, 3, 30) : 12;
     return o.set(((x / view.w) * 2 - 1) * ta * z, (1 - (y / view.h) * 2) * th * z, -z).applyQuaternion(lens.q).add(lens.p);
   }
+  // The stick under a thumb: from where that came down, as far as there is room for it. Drawn
+  // past its rim, it goes along, so that back is back at once.
+  function thumb(H) {
+    const dx = H.x - H.x0, dy = H.y - H.y0;
+    let u = dx / clamp(dx > 0 ? view.w - 10 - H.x0 : H.x0 - 10, 40, STICK), v = dy / clamp(dy > 0 ? view.h - 10 - H.y0 : H.y0 - 10, 40, STICK);
+    const L = Math.hypot(u, v), l = Math.min(1, L), k = l < 0.1 ? 0 : bend((l - 0.1) / 0.9) / L;
+    if (L > 1) { H.x0 += dx * (1 - 1 / L); H.y0 += dy * (1 - 1 / L); }
+    H.dx = H.x - H.x0;
+    H.dy = H.y - H.y0;
+    stick.x = u * k;
+    stick.y = -v * k;
+  }
   function stepHand(dt) {
     out.t += dt;
     reframe(upThere(ship.p, upN));
     let mx = key.right - key.left, my = key.up - key.down, go = key.go || key.boost || mx || my ? 1 : 0;
-    if (hold) {
+    if (tilt.on) {
+      // (on its way by itself, it is leant in earnest that takes it over; laid down, nobody
+      // is flying)
+      tilt.step(dt);
+      controls.held(tilt.x, tilt.y);
+      if (!tilt.idle && (!course || Math.hypot(tilt.x, tilt.y) > 0.4 || (hold && !hold.took))) { mx += tilt.x; my += tilt.y; go = 1; }
+    } else if (hold && hold.touch) {
+      thumb(hold);
+      mx += stick.x;
+      my += stick.y;
+      go = 1;
+    } else if (hold) {
       const r = Math.min(view.w, view.h) * 0.46;
       mx += clamp((hold.x - view.w / 2) / r, -1, 1);
       my -= clamp((hold.y - view.h * 0.5) / r, -1, 1);
@@ -529,14 +569,17 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (course && (go || key.brake)) { course = null; say(); }
     if (course) { go = 1; course.t += dt; }
     boostT = Math.max(0, boostT - dt);
-    const fast = key.boost || boostT > 0;
+    const fast = key.boost || boostT > 0 || (tilt.on && hold && !hold.took);
+    // (by touch: how; let go of, it glides on a while; how hard it is turned)
+    const G = soft && !course ? FLY.soft : FLY, glides = soft && !go && !course && !key.brake && out.moved && out.idle < G.let, hard = Math.min(1, Math.hypot(mx, my));
     if (go) { out.moved = true; out.idle = 0; } else out.idle += dt;
     // (the farther from everything the faster: the way between the areas is a long one)
     let clear = out.d;
     for (const S of SOLID) clear = Math.min(clear, a.subVectors(ship.p, S.c).length() - S.r);
-    const open = mix(1, FLY.far, ramp(clear, 190, 620));
-    let want = key.brake ? 0 : go ? (fast ? FLY.boost : course ? FLY.drive : FLY.cruise) * open : 0;
-    let yv = mx * FLY.turn, pv = my * FLY.climb;
+    const open = mix(1, G.far || FLY.far, ramp(clear, 190, 620));
+    let want = key.brake ? 0 : go || glides ? (fast ? G.boost : course ? FLY.drive : G.cruise) * open : 0;
+    if (soft && !course) want *= mix(1, 0.5, hard) * (glides ? 0.8 : 1) * mix(0.75, 1, ramp(out.d, 20, 180)) * (out.face >= 0 ? mix(0.3, 1, ramp(out.t, 1, 5)) : 1); // (time to turn from the world in front)
+    let yv = mx * G.turn, pv = my * G.climb;
     if (course) {
       const C = course, end = C.pts[C.pts.length - 1], rest = ship.p.distanceTo(end);
       if (C.late ? Math.abs(s - C.to.s) < 0.05 || C.t > 4 : rest < 34 + ship.speed * 0.4 || C.t > 16) { land(C.to); return; }
@@ -547,16 +590,27 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       pv = clamp(dp * 3, -1.8, 1.8);
       want = Math.min(want * mix(1, 1.6, ramp(rest, 420, 1100)), 70 + rest * 1.3) * mix(1, 0.3, ramp(Math.hypot(dy, dp), 0.45, 1.5));
     }
-    ship.speed += (want - ship.speed) * damp(want > ship.speed ? 1.9 : key.brake ? 3 : 1.2, dt);
+    ship.speed += (want - ship.speed) * damp(want > ship.speed ? 1.9 : key.brake ? 3 : soft && !course ? 2.2 : 1.2, dt);
 
     // The nose: where the stick says; left alone, it levels on whatever it is heading for.
     aim(ship.yaw, ship.pitch, F);
     let to = null, best = 0.8;
     if (!course) for (const o of heads) {
-      const k = a.subVectors(o.c, ship.p).normalize().dot(F);
-      if (k > best) { best = k; to = o; }
+      if (soft && (o === out.start || (o.world && o.i === out.face && out.t < 6))) continue;
+      const d = a.subVectors(o.c, ship.p).length(), k = a.divideScalar(d).dot(F), as = soft && k > 0.8 ? Math.max(0.8, k - 0.12 * Math.min(1, d / 3000)) : k; // (of two in line, the nearer)
+      if (as > best) { best = as; to = o; }
     }
-    if (to && go) {
+    if (soft && !course) {
+      // (the less it is steered the more it is drawn to the place ahead)
+      const w = 1 - ramp(hard, 0.12, 0.6);
+      if (to && (go || glides)) {
+        a.subVectors(to.c, ship.p);
+        yv += clamp(wrapPi(yawOf(a) - ship.yaw) * 1.6, -0.6, 0.6) * w;
+        pv += clamp((pitchOf(a) - ship.pitch) * 1.6, -0.5, 0.5) * w;
+      } else pv -= ship.pitch * 0.6 * w;
+      // (let go of: on to the place ahead, or, if that is a long way off, to the nearest)
+      if (out.moved && !go && !glides) { const by = chart.nearest(ship.p, out.here); if (to === GATE) to = chart.at(6); land(out.near || (to && to.d < 300 + 2.5 * by.d ? to : by)); return; }
+    } else if (to && go) {
       a.subVectors(to.c, ship.p);
       if (!my) pv += clamp((pitchOf(a) - ship.pitch) * 1.3, -0.5, 0.5);
       if (!mx && best > 0.955) yv += clamp(wrapPi(yawOf(a) - ship.yaw) * 1.1, -0.35, 0.35);
@@ -577,8 +631,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       pv = mix(pv, clamp((pitchOf(a) - ship.pitch) * 1.6, -1.2, 1.2), stray);
     }
     lost = stray > 0.3;
-    ship.yawV += (yv - ship.yawV) * damp(5.5, dt);
-    ship.pitchV += (pv - ship.pitchV) * damp(5.5, dt);
+    ship.yawV += (yv - ship.yawV) * damp(soft ? 7 : 5.5, dt);
+    ship.pitchV += (pv - ship.pitchV) * damp(soft ? 7 : 5.5, dt);
     ship.yaw = wrapPi(ship.yaw + ship.yawV * dt);
     ship.pitch += ship.pitchV * dt;
     if (Math.abs(ship.pitch) > 1.1) ship.pitch += (Math.sign(ship.pitch) * 1.1 - ship.pitch) * damp(6, dt);
@@ -620,7 +674,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (o && out.moved && out.idle > (o === out.start ? 6 : o.world ? 3.2 : 1.5)) { land(o); return; }
     if (o && !o.world && !course) {
       const d = a.subVectors(o.c, ship.p).length(), keep = o.r * 0.6;
-      if (o !== out.start && out.t > 1.2 && d < o.r * 0.9 + 10 && ship.speed > 35 && a.dot(F) > 0.45 * d) { land(o); return; }
+      if (o !== out.start && out.t > 1.2 && d < (soft ? o.r * 1.1 + 22 : o.r * 0.9 + 10) && ship.speed > 35 && a.dot(F) > 0.45 * d) { land(o); return; }
       if (d < keep) {
         a.divideScalar(-d);
         ship.p.copy(o.c).addScaledVector(a, keep);
@@ -634,8 +688,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       a.normalize();
       ship.p.copy(o.p).addScaledVector(a, need + 0.2);
       ship.v.addScaledVector(a, -1.6 * Math.min(0, ship.v.dot(a)));
-      ship.speed *= 0.35;
-      shake = 1;
+      ship.speed *= soft ? 0.7 : 0.35;
+      shake = soft ? 0.5 : 1;
       guide.bump = 1;
       boostT = 0;
       sfx('land');
@@ -645,8 +699,9 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     cam.yaw += wrapPi(ship.yaw - cam.yaw) * damp(3.3, dt);
     cam.pitch += (ship.pitch - cam.pitch) * damp(3.3, dt);
     ease(mix(12, 15.5, k), clamp(ship.yawV * 0.12, -0.2, 0.2), (view.tall ? -0.06 : -0.12) + ship.pitchV * 0.1, e0, dt);
-    cam.fov += (view.fov + 18 * k - cam.fov) * damp(3.5, dt);
-    ship.thrust += ((go ? (fast ? 1.4 : 0.95) : 0.4) - ship.thrust) * damp(6, dt);
+    // (a narrow screen sees more to its sides then)
+    cam.fov += (view.fov + (soft && view.tall ? 8 : 0) + 18 * k - cam.fov) * damp(3.5, dt);
+    ship.thrust += ((go || glides ? (fast ? 1.4 : 0.95) : 0.4) - ship.thrust) * damp(6, dt);
   }
   let lost = false;
 
@@ -708,13 +763,15 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       return { pts, back: [...pts.slice(0, -1).reverse(), at(i)] };
     });
   }
+  // (flown through)
+  function push() { boostT = 1.1; ship.speed = Math.max(ship.speed, (soft ? FLY.soft : FLY).boost * 0.8); sfx('jet-burst', { gain: 0.5 }); }
   function stepHoops() {
     hoops.forEach((h, i) => {
       a.subVectors(ship.p, h.p);
       const side = a.dot(h.dir);
       if (h.side * side < 0 && Math.abs(side) < 60 && a.addScaledVector(h.dir, -side).length() < h.r * 1.05) {
         space.lightHoop(i);
-        if (mode === 'hand') { boostT = 1.1; ship.speed = Math.max(ship.speed, FLY.boost * 0.8); sfx('jet-burst', { gain: 0.5 }); }
+        if (mode === 'hand') push();
       }
       h.side = side;
     });
@@ -723,7 +780,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     for (const h of rings) {
       a.subVectors(ship.p, h.p);
       const side = a.dot(h.dir);
-      if (h.side * side < 0 && Math.abs(side) < 60 && a.addScaledVector(h.dir, -side).length() < h.r * 1.05) { boostT = 1.1; ship.speed = Math.max(ship.speed, FLY.boost * 0.8); sfx('jet-burst', { gain: 0.5 }); }
+      if (h.side * side < 0 && Math.abs(side) < 60 && a.addScaledVector(h.dir, -side).length() < h.r * 1.05) push();
       h.side = side;
     }
   }
@@ -1230,12 +1287,13 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // (stacked, the page's text runs over all of it: held down there)
     const under = abroad() ? 1 : O.stacked ? 1 - 0.42 * smooth((s - 5.6) / 0.4) - 0.12 * looking - (s > 10 && s < 11 ? 0.16 * Math.sin(Math.PI * (s - 10)) : 0) : O.tall ? 1 - 0.42 * smooth((s - 10.3) / 0.6) : 1;
     veil += ((O.aside ? 0.5 : 1) * under - veil) * damp(4, idle);
-    objects.step(idle, { s, b: s > 10 ? 4 : clamp(s - 6, 0, 4), phase: O.phase, layer: O.layer, road: O.road, seat: O.seat, shift: O.shift, aside: O.aside, page: O.page * (1 - out.page), fade: O.page, free: roams(), keys: controls.on && controls.keyed ? 1 : 0, help: controls.on && helps ? 1 : 0, offer: controls.on && controls.offered ? 1 : 0, marks: mode === 'hand' || (s > 4.5 && s < 5.4 && stage.matches('.is-live.is-pinned')), near: shown && stage.classList.contains('has-near') && warp < 0.02 && mode !== 'inside' && mode !== 'dive' ? near : -1, lens, guide: guideAt() });
+    objects.step(idle, { s, b: s > 10 ? 4 : clamp(s - 6, 0, 4), phase: O.phase, layer: O.layer, road: O.road, seat: O.seat, shift: O.shift, aside: O.aside, page: O.page * (1 - out.page), fade: O.page, free: roams(), keys: controls.on && (controls.keyed || controls.leans) ? 1 : 0, help: controls.on && helps ? 1 : 0, offer: controls.on && controls.offered ? 1 : 0, marks: mode === 'hand' || (s > 4.5 && s < 5.4 && stage.matches('.is-live.is-pinned')), near: shown && stage.classList.contains('has-near') && warp < 0.02 && mode !== 'inside' && mode !== 'dive' ? near : -1, lens, guide: guideAt() });
     panel.step(idle);
     panel.paint();
     playKey.step(idle);
     playKey.paint();
     recLamp.paint();
+    if (thumbs) { thumbs.paint(); thumbs.at(mode === 'hand' && !tilt.on && hold && hold.touch && hold.dx !== undefined ? hold : null, STICK, stick.x, stick.y); }
     space.render({
       cam: lens, vel: cam.v, rush: Math.min(rush, 2.2), heat, flash, dim: dim * veil * Math.pow(1 - 0.94 * smooth(cut.k), 1.5), head: head2, warp: Math.max(cross, cut.k),
       open: (mode === 'dive' || mode === 'inside') && show.i === 1 ? 1 : near === 1 ? 0.25 : 0,
@@ -1385,7 +1443,17 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       if (!takeOff()) stickOut(false);
     },
     onNear() { if (controls.offered) land(controls.offered); },
+    // The phone as the stick, from there on; and not any more.
+    async onTilt(e) {
+      if (e.detail) controls.tilt.blur(); // (tapped, it does not keep the keyboard)
+      if (tilt.on) { if (mode === 'hand') tilt.stop(); else takeOff(); say(); return; }
+      const how = await tilt.start();
+      if (how !== 'ok') { note = { t: how === 'no' ? 'Sem acesso ao movimento: guie com o dedo' : 'Este aparelho não informa a inclinação', till: clock + 5 }; controls.live.textContent = note.t; say(); return; }
+      if (mode !== 'hand') takeOff();
+      say();
+    },
   });
+  let note = null; // (something else to say for a moment: { t, till })
   const { help, live } = controls;
   layer.append(marks, sight, portal);
   objects.mark({ marked, sight, root: layer });
@@ -1393,14 +1461,14 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   const bar = make('div', 'flight-bar');
   bar.append(route);
   stage.append(bar);
-  const deckEl = stage.querySelector('.deck'), keepOff = [stage.querySelector('.work-head'), deckEl, route, help, controls.key, controls.near];
+  const deckEl = stage.querySelector('.deck'), keepOff = [stage.querySelector('.work-head'), deckEl, route, help, controls.key, controls.tilt, controls.near];
   nodes.forEach((n) => {
     const cta = n.querySelector('.cta');
     n.ctaWas = cta.textContent;
     cta.textContent = 'Entrar no mundo';
     cta.after(make('span', 'flight-hint', 'ou <kbd>E</kbd>', { 'aria-hidden': 'true' }));
   });
-  const coarse = matchMedia('(hover: none), (pointer: coarse)');
+  const coarse = matchMedia('(hover: none), (pointer: coarse)'), thumbs = coarse.matches ? createThumb({ space, root: controls.root }) : null;
   // a world asked for: there already, in; or on its way
   function ask(i) {
     if (mode === 'dive' || mode === 'inside' || mode === 'rise') return;
@@ -1439,16 +1507,19 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   function say() {
     const touch = coarse.matches, over2 = api.pinned && s > 4.5 && s < 5.04;
     const WASD = '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>';
-    const t = mode === 'hand'
+    if (note && clock > note.till) note = null;
+    const t = note ? note.t : mode === 'hand'
       ? lost ? 'Longe demais: voltando para a rota'
-        : course ? `Rota: ${course.to.name} · ${touch ? 'arraste para pilotar' : 'role para acelerar'}`
-          : touch ? 'Arraste para voar · chegue perto para pousar' : `${WASD} ou segure o mouse · <kbd>Shift</kbd> turbo · role ${game ? 'para a próxima parada' : 'a página para pousar'}`
+        : course ? `Rota: ${course.to.name} · ${touch ? (tilt.on ? 'incline para pilotar' : 'arraste para pilotar') : 'role para acelerar'}`
+          : touch ? (tilt.on ? 'Incline para guiar · segure a tela: turbo' : 'Arraste para guiar · solte e ele pousa') : `${WASD} ou segure o mouse · <kbd>Shift</kbd> turbo · role ${game ? 'para a próxima parada' : 'a página para pousar'}`
       : mode === 'home' ? (landing.name ? `Pousando: ${landing.name}` : 'Voltando para a página')
         : touch ? (game ? 'Segure a tela para pilotar' : 'Toque num mundo para voar até ele') : game && !over2 && s >= 0.3 ? `${WASD} para pilotar` : `Segure o mouse ou use ${WASD} para pilotar`;
     // (how it is done is said in full at the start, over the projects and to who is flying;
     // over an area with text of its own, in short)
     const h = mode === 'hand' || mode === 'home' || over2 || (touch ? game && s < 4.98 : game || (!O_stacked && s < 0.3));
     controls.keep(!game);
+    controls.lean(touch && tilt.can && (game || mode === 'hand'));
+    controls.tilting(tilt.on, mode === 'hand');
     if (h !== helps) { helps = h; controls.root.classList.toggle('has-help', h); }
     const first1 = s < 0.6 && !abroad();
     if (first1 !== starts) { starts = first1; controls.root.classList.toggle('at-start', first1); }
@@ -1614,6 +1685,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   });
   hear(window, 'keyup', (e) => { const k = KEYS[e.code]; if (k) key[k] = 0; });
   hear(window, 'blur', freeHands);
+  hear(window, 'orientationchange', () => tilt.zero());
   let press = null, held = false; // (held: the press under way was a hold, no click)
   // (what has a use of its own, and, till it is in the air, whatever there is to read)
   const USES = 'a, button:not(.mark, .avatar-hit), .project-card, dialog, .sound-gate', FORMS = `${USES}, input, textarea, select, label, .terminal, .seat-panel, .topbar`, READS = `${USES}, .avatar-hit, input, textarea, select, label, form, .tl-card, .terminal, .seat-panel, .phase, .layer, .level, .proof, p, h1, h2, h3, h4, .topbar, .footer`;
@@ -1623,7 +1695,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // (on a world's marker too: held, it is the stick; clicked, it is that world)
     if (!e.target.closest || e.target.closest(mode === 'hand' ? USES : game ? FORMS : READS)) return;
     held = false;
-    press = { x: e.clientX, y: e.clientY, id: e.pointerId, t: performance.now(), rest: touch && !pilot, off: false };
+    press = { x: e.clientX, y: e.clientY, id: e.pointerId, t: performance.now(), rest: touch && !pilot, off: false, touch, far: 0 };
     // (a click is not a hold: it takes a moment, or a move. Nor is a flick, app.js: from rest
     // a finger has to stay)
     press.timer = setTimeout(grab, pilot ? 0 : touch ? 240 : 130);
@@ -1631,7 +1703,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   function grab() {
     if (!press || !free()) return;
     clearTimeout(press.timer);
-    hold = press;
+    hold = Object.assign(press, { x0: press.x, y0: press.y, took: mode !== 'hand' });
     held = true;
     press = null;
     if (!takeOff()) { hold = null; return; }
@@ -1640,7 +1712,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // (a hold on the page marks no text)
   hear(document, 'selectstart', (e) => { if (press || hold) e.preventDefault(); });
   hear(window, 'pointermove', (e) => {
-    if (hold && e.pointerId === hold.id) { hold.x = e.clientX; hold.y = e.clientY; } else if (press && e.pointerId === press.id) {
+    if (hold && e.pointerId === hold.id) { hold.far = Math.max(hold.far, Math.hypot(e.clientX - hold.x0, e.clientY - hold.y0)); hold.x = e.clientX; hold.y = e.clientY; } else if (press && e.pointerId === press.id) {
       const far = Math.hypot(e.clientX - press.x, e.clientY - press.y) > 6;
       press.x = e.clientX;
       press.y = e.clientY;
@@ -1654,7 +1726,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   if (coarse.matches) document.addEventListener('touchmove', (e) => { if (hold && e.cancelable) e.preventDefault(); }, { passive: false });
   const drop = (e) => {
     if (press && e.pointerId === press.id) { clearTimeout(press.timer); press = null; }
-    if (hold && e.pointerId === hold.id) { hold = null; document.documentElement.classList.remove('is-held'); }
+    // (a finger that only taps, in the air: on a place's mark, that is where it is to fly)
+    if (hold && e.pointerId === hold.id) { if (hold.touch && !hold.took && hold.far < 10 && performance.now() - hold.t < 280) held = false; hold = null; document.documentElement.classList.remove('is-held'); }
   };
   hear(window, 'pointerup', drop);
   hear(window, 'pointercancel', drop);
@@ -1683,6 +1756,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       recLamp.drop();
       if (abroad() && api.onFree) api.onFree(false);
       document.documentElement.classList.remove('is-pilot', 'is-held');
+      tilt.stop();
       controls.drop();
       for (const n of [layer, bar]) n.remove();
       for (const n of nodes) { n.classList.remove('is-active'); n.querySelector('.cta').textContent = n.ctaWas; const h = n.querySelector('.flight-hint'); if (h) h.remove(); }
@@ -1698,7 +1772,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     furnish(dom) { objects.furnish(dom); objects.lay(); }, relay: objects.lay, letGo: objects.free, send: objects.send,
     // the pad on the screen: { x, y } and how large it is to what it was at rest
     pad() { const T = objects.things.find((q) => q.name === 'pad'); if (!T.o) return null; project(T.top, a); return { x: (a.x * 0.5 + 0.5) * view.w, y: (0.5 - a.y * 0.5) * view.h, z: a.z, d: T.d }; },
-    dbg: { aimAt(p) { a.subVectors(p, ship.p); ship.yaw = cam.yaw = yawOf(a); ship.pitch = cam.pitch = pitchOf(a); }, E, out, chart, marked, controls, takeOff, land, voyageAt, get landing() { return landing; }, objects, ship, cam, lens, cut, voyage, space, key, quality, view, slot, get leg() { return leg; }, get course() { return course; }, get ways() { return ways; }, get clock() { return clock; } },
+    dbg: { tilt, stick, get hold() { return hold; }, aimAt(p) { a.subVectors(p, ship.p); ship.yaw = cam.yaw = yawOf(a); ship.pitch = cam.pitch = pitchOf(a); }, E, out, chart, marked, controls, takeOff, land, voyageAt, get landing() { return landing; }, objects, ship, cam, lens, cut, voyage, space, key, quality, view, slot, get leg() { return leg; }, get course() { return course; }, get ways() { return ways; }, get clock() { return clock; } },
   };
   guide.sun = SUN;
   resize(window.innerWidth, window.innerHeight);
