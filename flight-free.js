@@ -105,9 +105,9 @@ export function upThere(p, out) {
 // ---------------------------------------------------------------------------
 // The controls
 // ---------------------------------------------------------------------------
-// The key that takes it off and lands it, what else there is to do in a line beside it, and
-// the way into the place it has got to. They are over the page, out of the way of what is on
-// it, the same wherever that is.
+// What there is to do, in a line; the key that takes it off and lands it, where the page needs
+// one; and the way into the place it has got to. They are over the page, out of the way of
+// what is on it, the same wherever that is.
 export function createControls({ hear, onKey, onNear }) {
   const make = (tag, cls, html = '', attrs = {}) => {
     const n = document.createElement(tag);
@@ -116,7 +116,7 @@ export function createControls({ hear, onKey, onNear }) {
     for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
     return n;
   };
-  const root = make('div', 'free-hud');
+  const root = make('div', 'free-hud has-key');
   const bar = make('div', 'free-bar');
   const help = make('p', 'flight-help mono', '', { 'aria-hidden': 'true' });
   const key = make('button', 'btn btn-ghost pilot-btn', '<svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 13.5 14 8 11 2.5 14z" fill="currentColor"/></svg><span>Pilotar</span>', { type: 'button', 'aria-pressed': 'false', 'aria-label': 'Pilotar o guia pelo espaço' });
@@ -147,6 +147,9 @@ export function createControls({ hear, onKey, onNear }) {
       near.tabIndex = o ? 0 : -1;
     },
     get offered() { return at; },
+    // whether there is a key to take off with (a game needs none: whatever is done does)
+    keyed: true,
+    keep(on) { if (on === this.keyed) return; this.keyed = on; root.classList.toggle('has-key', on); },
     drop() { root.remove(); },
   };
 }

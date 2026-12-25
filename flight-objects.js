@@ -1299,7 +1299,7 @@ export function createObjects({ space, voyage, view, low }) {
     // (the last beat goes up with the page, as it is)
     const beat = (i) => (C) => (going || C.s > 5.5 && C.s < 11.2 ? (going ? 1 : 1 - ramp(Math.abs(C.b - i), 0.1, 0.6)) : 0);
     Object.assign(spots, { hero: (C) => ((going || C.s < 0.97) && !C.aside && !(door && door.D.open()) ? 1 : 0), vision: beat(0), seat: beat(4), contact: (C) => (going || C.s > 10.05 ? 1 : 0), story: (C) => (C.s > 0.02 && C.s < 4.9 ? 1 : 0), years: (C) => (going && !C.aside ? 1 : 0), orbit: (C) => (C.s > 5.55 && C.s < 11.2 ? 1 : 0) });
-    spots.work = (C) => (C.s > 4.6 && C.s < 5.36 && groups.work.matches('.is-live.is-pinned:not(.is-away)') ? 1 - ramp(C.s - 5, 0.02, 0.34) : 0);
+    spots.work = (C) => (C.s > 4.6 && C.s < 5.36 && groups.work.matches('.is-live.is-pinned:not(.is-away)') && !(C.free && view.tall) ? 1 - ramp(C.s - 5, 0.02, 0.34) : 0); // (on a phone their row is the help's, in the air)
     groups.work = dom.work;
     // (and the ship's own: to fly it, to come down; they go with no part of the page)
     Object.assign(spots, { ship: (C) => C.keys, help: (C) => C.help, offer: (C) => C.offer });
@@ -1379,6 +1379,7 @@ export function createObjects({ space, voyage, view, low }) {
         stand(S, B[S.beat], b.x + b.w / 2, b.y + b.h / 2, b.w + pad, b.h + pad, S.kind === 'level' ? 38 : 32, side, S.kind === 'seat' ? 0 : -0.03);
         S.home = S.p.clone();
         S.q0 = S.q.clone();
+        S.px0 = S.px;
       }
     }
     layLoop();
@@ -1600,7 +1601,12 @@ export function createObjects({ space, voyage, view, low }) {
           const k = ramp(s - 10, 0, 0.05);
           if (k < 1) { S.p.lerpVectors(va.copy(S.home), vb.copy(S.p), k); S.q.copy(qa.copy(S.q0).slerp(S.q, k)); }
           stirred = clock.value;
-        } else { S.p.copy(S.home); S.q.copy(S.q0); }
+        } else {
+          S.p.copy(S.home);
+          S.q.copy(S.q0);
+          // (and its own size again: the lens it was last seen by may have been wider)
+          if (S.px !== S.px0) { S.px = S.px0; S.U.uUnit.value = S.unit * S.px; S.U.uHalf.value.set((S.w / 2) * S.px, (S.h / 2) * S.px); }
+        }
       }
       text = on;
       if (S.kind === 'phase') hot = C.phase === S.i ? 1 : C.phase > S.i ? 0.3 : 0;

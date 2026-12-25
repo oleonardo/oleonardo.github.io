@@ -76,7 +76,7 @@
   --t-big: clamp(36px, 4.1vw, 62px); /* a screen of its own */
 
   --gutter: max(clamp(16px, 4vw, 48px), env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
-  --topbar-h: 68px;
+  --topbar-h: 60px;
   --radius: 14px;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 
@@ -234,10 +234,10 @@ html.is-locked .topbar {
 }
 
 /* ---------- the ship's panel ----------
-   The menu is the cockpit's: three modules cut at an angle hang from the top edge, with
-   the sky between them. On the left, who flies; in the middle, the route: the five
-   sections are its sectors, and the guide's helmet flies along it as the page scrolls; on
-   the right, the flight's readings and the sound key. app.js (the panel) moves it. */
+   The menu is the ship's, drawn on the sky itself: a mark at the left; in the middle the
+   route, a hairline with a stone for each of the five sections, along which the guide's
+   helmet flies as the page goes; at the right the bars of the sound. No plates, no frames.
+   app.js (the panel) moves it. */
 @property --hud {
   syntax: "<color>";
   inherits: true;
@@ -257,99 +257,38 @@ html.is-locked .topbar {
   align-items: start;
   gap: clamp(4px, 1vw, 16px);
   padding-top: env(safe-area-inset-top, 0px);
-  pointer-events: none; /* (the sky between the modules is the page's) */
+  pointer-events: none; /* (the sky between them is the page's) */
 }
 
 .topbar > * {
   pointer-events: auto;
 }
 
-/* what scrolls up behind the panel goes out before it gets between the modules */
+/* what is behind it goes out toward the top edge: enough to read by, over a sunrise too */
 .topbar::before {
   content: "";
   position: absolute;
   inset: 0 0 -20px;
   z-index: -2;
   pointer-events: none;
-  background: linear-gradient(to bottom, rgba(5, 8, 16, 0.96), rgba(5, 8, 16, 0.9) 62%, rgba(5, 8, 16, 0));
+  background: linear-gradient(to bottom, rgba(4, 7, 14, 0.78), rgba(4, 7, 14, 0.5) 52%, rgba(4, 7, 14, 0));
 }
 
-@supports (animation-timeline: scroll()) {
-  .topbar::before {
-    animation: bar-solid linear both;
-    animation-timeline: scroll(root block);
-    animation-range: 0 55vh;
-  }
-}
-
-@keyframes bar-solid {
-  from {
-    opacity: 0;
-  }
-}
-
-/* the frame they hang from: a ruled edge, right across */
-.topbar::after {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto;
-  z-index: -1;
-  height: 5px;
-  pointer-events: none;
-  background: repeating-linear-gradient(90deg, var(--hud) 0 1px, transparent 1px 14px);
-  opacity: 0.32;
-}
-
-/* a module: a plate of dark glass and, a hair wider under it, the light along its edges */
 .hud-pod {
   position: relative;
-  isolation: isolate;
-  height: calc(var(--topbar-h) - 12px);
-}
-
-.hud-pod::before,
-.hud-pod::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  clip-path: var(--cut);
-  pointer-events: none;
-}
-
-.hud-pod::before {
-  background: linear-gradient(to bottom, transparent, var(--hud));
-  opacity: 0.62;
-}
-
-.hud-pod::after {
-  inset: 0 1.2px 1.2px;
-  background:
-    repeating-linear-gradient(to bottom, rgba(147, 161, 181, 0.05) 0 1px, transparent 1px 3px),
-    linear-gradient(to bottom, rgba(5, 8, 16, 0.94), rgba(12, 24, 38, 0.94));
+  height: var(--topbar-h);
 }
 
 .hud-left {
-  --cut: polygon(0 0, 100% 0, calc(100% - 24px) 100%, 0 100%);
   justify-self: start;
-  padding: 0 38px 0 max(var(--gutter), env(safe-area-inset-left, 0px));
-}
-
-.hud-left::after {
-  inset: 0 1.2px 1.2px 0;
+  padding: 0 20px 0 max(var(--gutter), env(safe-area-inset-left, 0px));
 }
 
 .hud-right {
-  --cut: polygon(0 0, 100% 0, 100% 100%, 24px 100%);
   justify-self: end;
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 0 max(var(--gutter), env(safe-area-inset-right, 0px)) 0 38px;
-}
-
-.hud-right::after {
-  inset: 0 0 1.2px 1.2px;
+  padding: 0 max(var(--gutter), env(safe-area-inset-right, 0px)) 0 20px;
 }
 
 .brand {
@@ -362,7 +301,7 @@ html.is-locked .topbar {
 
 .brand-mark {
   flex: 0 0 auto;
-  width: 60px;
+  width: 54px;
   height: auto;
 }
 
@@ -379,36 +318,12 @@ html.is-locked .topbar {
   fill: var(--agent);
 }
 
-.hud-pilot {
-  padding-left: 14px;
-  border-left: 1px solid var(--line-strong);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1.35;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.hud-pilot small {
-  display: block;
-  color: var(--mist);
-  font-size: 10.5px;
-}
-
 /* the route */
 .nav {
   display: flex;
   gap: clamp(20px, 2.6vw, 42px);
   height: var(--topbar-h);
-  padding: 0 46px;
-}
-
-.hud-route {
-  --cut: polygon(0 0, 100% 0, calc(100% - 20px) calc(100% - 11px), calc(100% - 38px) 100%, 38px 100%, 20px calc(100% - 11px));
-}
-
-.hud-route::before {
-  opacity: 0.9;
+  padding: 0 24px;
 }
 
 .route {
@@ -417,47 +332,42 @@ html.is-locked .topbar {
   pointer-events: none;
 }
 
-/* the way still to go is dashed, the way flown is lit; between Projetos and AI Governada
-   it is a jump */
+/* the way flown is lit; between Projetos and AI Governada it is a jump, in dots */
 .route::before,
 .route-gone,
 .route-jump {
   position: absolute;
-  top: 30px;
-  left: var(--from, 46px);
-  width: calc(var(--to, 100% - 46px) - var(--from, 46px));
-  height: 2px;
+  top: 29px;
+  left: var(--from, 24px);
+  width: calc(var(--to, 100% - 24px) - var(--from, 24px));
+  height: 1px;
 }
 
 .route::before {
   content: "";
-  background: repeating-linear-gradient(90deg, rgba(147, 161, 181, 0.55) 0 3px, transparent 3px 8px);
+  background: rgba(168, 186, 212, 0.36);
 }
 
 .route-gone {
   background: linear-gradient(90deg, rgba(255, 179, 92, 0.35), var(--hud));
-  box-shadow: 0 0 10px var(--hud);
   transform: scaleX(0);
   transform-origin: left;
 }
 
 .route-jump {
-  top: 28px;
   left: var(--jump-a, 0);
   width: calc(var(--jump-b, 0px) - var(--jump-a, 0px));
-  height: 6px;
-  background: repeating-linear-gradient(90deg, var(--amber) 0 5px, #0a1320 5px 10px);
-  transform: skewX(-32deg);
+  background: repeating-linear-gradient(90deg, transparent 0 4px, #060a13 4px 7px);
 }
 
 /* the guide's helmet, on its way */
 .route-ship {
   position: absolute;
-  top: 5px;
+  top: 4px;
   left: 0;
-  width: 24px;
-  height: 20px;
-  margin-left: -12px;
+  width: 22px;
+  height: 18.5px;
+  margin-left: -11px;
   filter: drop-shadow(0 0 5px rgba(255, 179, 92, 0.55));
   will-change: transform;
 }
@@ -484,11 +394,11 @@ html.is-locked .topbar {
   position: relative;
   display: grid;
   grid-template-rows: 11px auto;
-  row-gap: 5px;
+  row-gap: 4px;
   justify-items: center;
   align-content: start;
   height: 100%;
-  padding: 25.5px 4px 0;
+  padding: 24px 4px 0;
   font-family: var(--font-mono);
   font-size: 11.5px;
   font-weight: 500;
@@ -496,6 +406,7 @@ html.is-locked .topbar {
   line-height: 18px;
   text-transform: uppercase;
   text-decoration: none;
+  text-shadow: 0 0 10px rgba(4, 7, 14, 0.9), 0 1px 2px rgba(4, 7, 14, 0.8);
   color: var(--mist);
   white-space: nowrap;
   transition: color 0.25s ease;
@@ -529,52 +440,15 @@ html.is-locked .topbar {
 .nav-link[aria-current="true"] .nav-node {
   border-color: var(--foam);
   background: var(--hud);
-  box-shadow: 0 0 0 3px rgba(5, 8, 16, 0.9), 0 0 0 4.5px var(--hud), 0 0 16px 3px var(--hud);
+  box-shadow: 0 0 14px 2px var(--hud);
 }
 
-/* (and its name: the target the brackets close on) */
 .nav-name {
-  position: relative;
   padding: 0 9px;
-}
-
-.nav-name::before,
-.nav-name::after {
-  content: "";
-  position: absolute;
-  top: 1px;
-  bottom: 1px;
-  width: 5px;
-  border: 1.5px solid var(--hud);
-  opacity: 0;
-  transition: opacity 0.2s ease, transform 0.45s var(--ease-out);
-}
-
-.nav-name::before {
-  left: 0;
-  border-right: 0;
-  transform: translateX(-9px);
-}
-
-.nav-name::after {
-  right: 0;
-  border-left: 0;
-  transform: translateX(9px);
 }
 
 .nav-link:is(:hover, :focus-visible, [aria-current="true"]) {
   color: var(--foam);
-}
-
-.nav-link:is(:hover, :focus-visible, [aria-current="true"]) .nav-name::before,
-.nav-link:is(:hover, :focus-visible, [aria-current="true"]) .nav-name::after {
-  opacity: 1;
-  transform: none;
-}
-
-.nav-link:hover:not([aria-current="true"]) .nav-name::before,
-.nav-link:hover:not([aria-current="true"]) .nav-name::after {
-  opacity: 0.6;
 }
 
 /* (how far off it is: read out under the panel while it is aimed at) */
@@ -615,54 +489,6 @@ html.is-locked .topbar {
     opacity: 1;
     transform: translate(-50%, 0);
   }
-}
-
-/* the readings: what it is doing, how far it has come, how fast it goes */
-.status {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 6px 14px;
-  align-items: baseline;
-  width: 160px;
-  margin: 0;
-  color: var(--mist);
-  font-size: 10.5px;
-  line-height: 1.2;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.hud-state {
-  color: var(--hud);
-}
-
-.hud-km {
-  text-transform: none;
-}
-
-.hud-km b {
-  color: var(--foam);
-  font-size: 12.5px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-
-.hud-vel {
-  position: relative;
-  grid-column: 1 / -1;
-  height: 7px;
-  background: repeating-linear-gradient(90deg, rgba(147, 161, 181, 0.3) 0 4px, transparent 4px 7px);
-  transform: skewX(-24deg);
-}
-
-.hud-vel i {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, var(--amber) 55%, #ff7a4d);
-  -webkit-mask: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 7px);
-  mask: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 7px);
-  clip-path: inset(0 93% 0 0);
 }
 
 @keyframes beacon {
@@ -711,10 +537,11 @@ html[data-sound="on"] .sound-toggle {
   color: var(--foam);
 }
 
-/* (as wide as its longest word, so the bar holds still from one state to the next) */
+/* (as wide as "OFF", from the left: the bars hold still from one state to the next) */
 .sound-state {
   display: inline-block;
-  min-width: 4.08em;
+  min-width: 2.05em;
+  text-align: left;
   font-weight: inherit;
   color: var(--foam);
 }
@@ -739,7 +566,7 @@ html[data-sound="on"] .sound-state {
   border-radius: 1px;
   background: currentColor;
   transform: scaleY(0.25);
-  transform-origin: 50% 100%;
+  transform-origin: 50% 50%; /* (out from the middle, in line with the word beside them) */
   transition: transform 0.4s var(--ease-out), background-color 0.25s ease;
 }
 
@@ -2355,8 +2182,8 @@ html[data-sound="on"] .sound-bars i {
 }
 
 /* ---------- flown by hand, from any area ----------
-   The key that takes the guide off and lands it is the ship's: the same one in the corner of
-   every area, with how to fly beside it wherever there is nothing else to read. In the air
+   How to fly is in the corner of every area, in a line. (Where the page keeps its own scroll
+   there is a key there too, that takes the guide off and lands it.) In the air
    the page is out of sight, all but what stands in the space itself (its cards, the case of
    the world in front), and all of the screen is the stick. (flight-free.js, flight.js) */
 .free-hud {
@@ -2395,6 +2222,10 @@ html[data-sound="on"] .sound-bars i {
 
 .free-hud .btn {
   pointer-events: auto;
+}
+
+.free-hud:not(.has-key) .pilot-btn {
+  display: none;
 }
 
 .pilot-btn .btn-icon {
@@ -2483,13 +2314,39 @@ html[data-sound="on"] .sound-bars i {
   cursor: grabbing !important;
 }
 
+/* (on a short phone the guide stands beside the last key of the start, not over it) */
+@media (max-width: 640px) and (max-height: 760px) {
+  .has-flight.on-stage .hero-exec {
+    max-width: calc(100% - 98px);
+    white-space: normal;
+  }
+
+  .has-flight.on-stage .hero-exec-what {
+    line-height: 1.25;
+    text-wrap: balance;
+  }
+}
+
+/* (gone before it is behind the menu: app.js, fadeUnder) */
+.is-cut {
+  -webkit-mask-image: linear-gradient(to bottom, transparent var(--cut), #000 calc(var(--cut) + 26px));
+  mask-image: linear-gradient(to bottom, transparent var(--cut), #000 calc(var(--cut) + 26px));
+}
+
+/* (a game, on a touch screen: a finger flies, or flicks on to the next place) */
+.is-stick:not(.is-locked),
+.is-stick:not(.is-locked) body {
+  overscroll-behavior: none;
+  touch-action: pinch-zoom;
+}
+
 .is-pilot,
 .is-pilot body {
   overscroll-behavior: none;
   touch-action: none;
 }
 
-:is(.is-pilot, .is-held) body {
+:is(.is-pilot, .is-held, .is-stick:not(.is-locked)) body {
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
@@ -2579,7 +2436,17 @@ html[data-sound="on"] .sound-bars i {
     display: none;
   }
 
-  .is-out .free-bar .flight-help {
+  /* (in the game there is no key: a line there says what a finger held down does) */
+  .is-game .free-bar .flight-help {
+    position: static;
+    display: block;
+    padding: 3px 9px 2px;
+    background: rgba(4, 7, 14, 0.5);
+    clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+  }
+
+  .is-out .free-bar .flight-help,
+  .is-game .is-out .free-bar .flight-help {
     position: fixed;
     right: var(--gutter);
     bottom: max(18px, env(safe-area-inset-bottom, 0px));
@@ -4066,29 +3933,12 @@ html[data-sound="on"] .sound-bars i {
   opacity: 1;
 }
 
-.has-panel .topbar::after,
-.has-panel .hud-pod::before,
-.has-panel .hud-pod::after,
 .has-panel .route,
-.has-panel .hud-vel,
 .has-panel .brand-mark,
 .has-panel .sound-toggle .sound-bars i,
-.has-panel .nav-link .nav-name::before,
-.has-panel .nav-link .nav-name::after,
 .has-panel .nav-node {
   opacity: 0;
   animation: none;
-}
-
-/* (a key has a housing round it: clear of the gauge) */
-@media (min-width: 641px) {
-  .has-flight .sound-toggle {
-    margin-left: 2px;
-  }
-
-  .has-flight .sound-toggle .sound-bars {
-    margin-right: 5px;
-  }
 }
 
 html.gate .hud-3d {
@@ -5687,29 +5537,10 @@ html.gate :is(.hud-pod, .nav-link, .eyebrow, .hero-actions, .legend, .scroll-cue
 /* ==========================================================================
    RESPONSIVE
    ========================================================================== */
-@media (max-width: 1540px) {
-  .hud-pilot,
-  .hud-km {
-    display: none;
-  }
-
-  .status {
-    width: 104px;
-  }
-}
-
 @media (max-width: 1240px) {
-  .status {
-    display: none;
-  }
-
   .nav {
     gap: 18px;
-    padding: 0 40px;
-  }
-
-  .hud-right {
-    padding-left: 34px;
+    padding: 0 16px;
   }
 }
 
@@ -5723,7 +5554,7 @@ html.gate :is(.hud-pod, .nav-link, .eyebrow, .hero-actions, .legend, .scroll-cue
   .nav {
     justify-content: space-between;
     gap: 0;
-    padding: 0 30px;
+    padding: 0 10px;
   }
 
   .nav-more {
@@ -5735,11 +5566,11 @@ html.gate :is(.hud-pod, .nav-link, .eyebrow, .hero-actions, .legend, .scroll-cue
   }
 
   .hud-left {
-    padding-right: 26px;
+    padding-right: 10px;
   }
 
   .hud-right {
-    padding: 0 0 0 20px;
+    padding: 0;
   }
 
   .sound-toggle {
@@ -5789,61 +5620,41 @@ html.gate :is(.hud-pod, .nav-link, .eyebrow, .hero-actions, .legend, .scroll-cue
 
 @media (max-width: 640px) {
   :root {
-    --topbar-h: 60px;
+    --topbar-h: 54px;
   }
 
   .topbar {
     gap: 2px;
   }
 
-  .hud-pod {
-    height: calc(var(--topbar-h) - 8px);
-  }
-
   .hud-left {
-    --cut: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
-    padding: 0 18px 0 14px;
+    padding: 0 8px 0 14px;
   }
 
-  .hud-right {
-    --cut: polygon(0 0, 100% 0, 100% 100%, 12px 100%);
-    padding-left: 12px;
-  }
-
-  /* (the whole of its pod answers to a finger) */
   .sound-toggle {
-    margin-left: -12px;
-    padding-left: 12px;
-    padding-right: 14px;
+    min-width: 44px;
+    padding: 0 16px 0 12px;
   }
 
   .brand-mark {
-    width: 44px;
+    width: 42px;
   }
 
   .nav {
-    height: var(--topbar-h);
-    padding: 0 13px;
-  }
-
-  .hud-route {
-    --cut: polygon(0 0, 100% 0, calc(100% - 7px) calc(100% - 7px), calc(100% - 16px) 100%, 16px 100%, 7px calc(100% - 7px));
+    padding: 0 6px;
   }
 
   .route::before,
-  .route-gone {
-    top: 26px;
-  }
-
+  .route-gone,
   .route-jump {
-    top: 24px;
+    top: 25px;
   }
 
   .route-ship {
-    top: 3px;
-    width: 21px;
-    height: 17.5px;
-    margin-left: -10.5px;
+    top: 0;
+    width: 19px;
+    height: 16px;
+    margin-left: -9.5px;
   }
 
   .ship-flame {
@@ -5853,23 +5664,14 @@ html.gate :is(.hud-pod, .nav-link, .eyebrow, .hero-actions, .legend, .scroll-cue
   }
 
   .nav-link {
-    row-gap: 3px;
-    padding: 21.5px 0 0;
+    row-gap: 2px;
+    padding: 20px 0 0;
     font-size: 10.5px;
     letter-spacing: 0.02em;
   }
 
-  /* (no room for its brackets beside it: they stand off it) */
   .nav-name {
     padding: 0 1px;
-  }
-
-  .nav-name::before {
-    left: -5px;
-  }
-
-  .nav-name::after {
-    right: -5px;
   }
 
   .nav-link[data-nav="inicio"] {
@@ -5936,37 +5738,28 @@ html.gate :is(.hud-pod, .nav-link, .eyebrow, .hero-actions, .legend, .scroll-cue
   }
 }
 
-/* Narrow phones: the modules close in on their marks. */
+/* Narrow phones: closed in on their marks. */
 @media (max-width: 374px) {
   .hud-left {
-    padding: 0 13px 0 9px;
+    padding: 0 6px 0 10px;
   }
 
   .brand-mark {
     width: 38px;
   }
 
-  .hud-right {
-    padding-left: 7px;
-  }
-
   .sound-toggle {
-    padding-right: 9px;
+    min-width: 40px;
+    padding: 0 11px 0 9px;
   }
 
   .nav {
-    padding: 0 12px;
+    padding: 0 4px;
   }
 
   .nav-link {
     font-size: 10px;
     letter-spacing: -0.01em;
-  }
-
-  /* (no room for the brackets at all: the lit mark says it) */
-  .nav-name::before,
-  .nav-name::after {
-    display: none;
   }
 }
 

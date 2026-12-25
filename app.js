@@ -290,16 +290,15 @@
   // The ship's panel (the menu). The five sections are sectors on a route, and the
   // guide's helmet flies along it: over a sector's mark as its section begins, on toward
   // the next as it is read through. It chases the scroll the way the guide does, leaning
-  // and burning by how fast it goes; the readings beside it say the same in words. It
-  // runs only while something moves.
+  // and burning by how fast it goes. It runs only while something moves.
   // -------------------------------------------------------------------------
   const panel = (() => {
     const route = $('#hud-route'), ship = $('.route-ship'), flame = $('.ship-flame'), gone = $('.route-gone');
     if (!el.bar || !route || !ship) return { measure() {}, wake() {} };
-    const vel = $('#hud-vel'), km = $('#hud-km'), word = $('#hud-state'), box = $('.route');
+    const box = $('.route');
     const FAR = 6000; // (the whole way, km)
     const P = { xs: [], ys: [], max: 1, from: 0, to: 1, x: NaN, y: 0, v: 0, face: 1, raf: 0, last: 0 };
-    const shown = { km: -1, word: '', past: -1 };
+    const shown = { past: -1 };
     const tags = el.navLinks.map((a, i) => {
       a.style.setProperty('--i', i);
       const t = document.createElement('span');
@@ -327,12 +326,6 @@
       ship.style.transform = `translate3d(${P.x.toFixed(2)}px,0,0) rotate(${lean.toFixed(1)}deg) scaleX(${P.face})`;
       flame.style.transform = `scaleX(${(0.12 + 0.88 * level).toFixed(3)})`;
       gone.style.transform = `scaleX(${clamp01((P.x - P.from) / Math.max(1, P.to - P.from)).toFixed(4)})`;
-      vel.style.clipPath = `inset(0 ${(93 - 93 * level).toFixed(1)}% 0 0)`;
-      const at = Math.round((clamp01(P.y / P.max)) * FAR);
-      if (at !== shown.km) km.textContent = (shown.km = at).toLocaleString('pt-BR');
-      const warp = orbitState.rush > 0.12;
-      const say = warp ? 'Hiperespaço' : s.roam ? 'Voo livre' : level > 0.04 ? 'Em voo' : 'Pairando';
-      if (say !== shown.word) word.textContent = shown.word = say;
       const past = P.xs.filter((x) => x <= P.x + 1).length;
       if (past !== shown.past) {
         shown.past = past;
@@ -395,6 +388,9 @@
     snap: false, // (the next moment is there at once, not eased to)
     roam: false, // flown by hand: the page is out of sight, and follows (see startFlight)
     left: 0, // (and where it was left)
+    glide: null, // the page on its way from one of its stops to another: { from, to, T, t, i, dir }
+    scrolled: 0, // when it last moved
+    focusTo: null, // (the section a link goes to, for the keyboard: once it is there)
     jump: null,
     morph: 0,
     detail: false,
@@ -534,6 +530,7 @@
   // Everything scroll-driven, computed from cached layout numbers.
   function update(dt) {
     stepJump(dt);
+    stepGlide(dt);
     const L = layout;
     const y = s.scrollY;
     const vh = L.vh;
@@ -771,6 +768,7 @@
   }
 
   function scrollToBeat(i) {
+    if (flyTo('ai-governada', i)) return;
     if (!layout.pins) {
       el.beats[i].scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
       return;
@@ -833,7 +831,14 @@
     if (s.roam) {
       e.preventDefault();
       if (location.hash !== `#${id}`) history.pushState(null, '', `#${id}`);
+      s.focusTo = $(`#${id}`);
       flight.visit(PLACES[id].s);
+      return;
+    }
+    if (flyTo(id, 0)) {
+      e.preventDefault();
+      if (location.hash !== `#${id}`) history.pushState(null, '', `#${id}`);
+      if (s.roam) s.focusTo = $(`#${id}`);
       return;
     }
     // (the next one along is flown to, by the scroll itself)
@@ -857,6 +862,144 @@
   }
 
   // -------------------------------------------------------------------------
+  // The game: with the space up and the page's areas pinned, the page doesn't scroll by. It
+  // is at one of its stops (its stations, and the parts of the longer ones), and what says
+  // "on" or "back" (the wheel, a flick, the space bar) goes to the next: within a place, by
+  // itself; to another, the guide flies there (flight.js: drive). What is longer than the
+  // screen, the contact on a phone, keeps its own scroll.
+  // -------------------------------------------------------------------------
+  const games = () => !!flight && layout.pins;
+  const busy = () => s.detail || s.welcome || doc.classList.contains('is-locked') || gateUp();
+  const touches = matchMedia('(hover: none), (pointer: coarse)');
+  let spots = null;
+  // every stop, in order: { k: its station, y: the scroll that has it }
+  function stops() {
+    spots = spots || stations();
+    const list = [];
+    spots.forEach((o, k) => {
+      list.push({ k, y: o.top() });
+      if (o.id !== 'ai-governada') return;
+      const part = { 1: [3, (j) => (j + 0.5) / 3], 2: [5, (j) => 0.06 + 0.215 * j], 3: [4, (j) => j * (STOP + LEG) + STOP * 0.5] }[o.i];
+      if (part) for (let j = 1; j < part[0]; j++) list.push({ k, y: Math.round(orbitTop(o.i, part[1](j))) });
+    });
+    return list;
+  }
+  // (the scroll of the place it is at: from, to)
+  function ends(y = window.scrollY) {
+    const L = layout;
+    if (y < L.story.top - L.vh * 0.5) return [0, Math.max(0, L.story.top - L.vh)];
+    if (y > L.contact.top - L.vh * 0.5) return [L.contact.top, Math.max(L.contact.top, doc.scrollHeight - L.vh)];
+    return [y, y];
+  }
+  const long = () => { const [a, b] = ends(); return b - a > 24; };
+  const room = (dir) => { const y = window.scrollY, [a, b] = ends(y); return dir > 0 ? b - y > 2 : y - a > 2; };
+  function stopNow(list) {
+    const y = window.scrollY, last = list.length - 1;
+    if (y >= layout.contact.top - 4) return last;
+    if (y <= ends(0)[1]) return 0;
+    let best = 0;
+    list.forEach((o, i) => { if (Math.abs(o.y - y) < Math.abs(list[best].y - y)) best = i; });
+    return best;
+  }
+  function glide(y, T, i = -1, dir = 0) {
+    s.glide = { from: window.scrollY, to: y, T, t: 0, i, dir };
+    markInput();
+    wake();
+  }
+  function stepGlide(dt) {
+    const G = s.glide;
+    if (!G) return;
+    if (s.roam || s.jump) { s.glide = null; return; }
+    G.t = Math.min(1, G.t + Math.min(dt, 0.05) / G.T);
+    window.scrollTo({ top: G.from + (G.to - G.from) * G.t * G.t * (3 - 2 * G.t), behavior: 'instant' });
+    s.scrollY = window.scrollY;
+    if (G.t >= 1) s.glide = null;
+  }
+  function onward(dir) {
+    if (s.jump) return;
+    if (s.roam) { flight.drive(dir); return; }
+    const list = stops(), at = s.glide && s.glide.i >= 0 ? s.glide.i : stopNow(list), next = list[at + dir];
+    if (!next) return;
+    if (next.k === list[at].k) glide(next.y, 0.5, at + dir, dir);
+    // (it may not be free to: landing still, at the start. Then the page goes there by itself)
+    else if (!flight.drive(dir, list[at].k)) glide(next.y, 2.4, at + dir, dir);
+  }
+  // to a place of an area, by its order there
+  function flyTo(id, i) {
+    if (!games() || s.roam || s.jump || busy()) return false;
+    const list = stops(), k = spots.findIndex((o) => o.id === id && o.i === i);
+    if (k < 0) return false;
+    if (list[stopNow(list)].k === k) { glide(list.find((o) => o.k === k).y, 0.6); return true; }
+    if (id === 'projetos' && flight.pinned) { flight.ask(i); return true; }
+    return flight.go(k);
+  }
+  // A key of the menu pressed with the mouse does not keep the keyboard: that is the ship's.
+  el.bar.addEventListener('click', (e) => {
+    const n = e.detail && games() && e.target.closest('a, button');
+    if (n && n === document.activeElement) n.blur();
+  });
+  // The wheel. What is left of a push on a trackpad runs down by itself: only a new push, or a
+  // wheel that is kept turning, is another.
+  const spin = { sum: 0, at: 0, dir: 0, low: 1e9, done: 0, held: false };
+  window.addEventListener('wheel', (e) => {
+    if (!games() || e.ctrlKey || e.defaultPrevented || busy()) return;
+    const d = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? layout.vh : 1) : 0, dir = Math.sign(d), size = Math.abs(d);
+    if (!s.roam && !s.glide && !s.jump && dir && room(dir)) return;
+    e.preventDefault();
+    if (!dir) return;
+    const now = performance.now(), W = spin;
+    if (now - W.at > 180 || dir !== W.dir) Object.assign(W, { sum: 0, low: 1e9, held: false, dir });
+    W.at = now;
+    W.sum += size;
+    const again = (now - W.done > 420 && size > W.low * 1.7 + 6) || (now - W.done > 600 && size >= 60);
+    W.low = Math.min(W.low, size);
+    if (W.held ? !again : W.sum < 36) return;
+    Object.assign(W, { held: true, done: now, low: size, sum: 0 });
+    onward(dir);
+  }, { passive: false });
+  // A flick of a finger. (Held down, it is the stick: flight.js)
+  let flick = null, fingers = 0;
+  document.addEventListener('pointerdown', (e) => {
+    flick = e.pointerType !== 'mouse' && e.isPrimary && games() && !s.roam && !busy() && !long() && !(e.target.closest && e.target.closest('input, textarea')) ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() } : null;
+  }, { passive: true });
+  document.addEventListener('pointerup', (e) => {
+    const f = flick;
+    flick = null;
+    if (!f || f.id !== e.pointerId || s.roam || performance.now() - f.t > 700) return;
+    const x = e.clientX - f.x, y = e.clientY - f.y, d = Math.abs(y) >= Math.abs(x) ? y : x;
+    if (Math.abs(d) > 36) onward(d < 0 ? 1 : -1);
+  }, { passive: true });
+  document.addEventListener('pointercancel', () => { flick = null; }, { passive: true });
+  for (const n of ['touchstart', 'touchend', 'touchcancel']) window.addEventListener(n, (e) => { fingers = e.touches.length; }, { passive: true });
+  window.addEventListener('keydown', (e) => {
+    if (!games() || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || busy() || e.target.closest('input, textarea, select, [contenteditable]')) return;
+    if (e.key === 'Home' || e.key === 'End') {
+      e.preventDefault();
+      if (s.roam) flight.visit(e.key === 'Home' ? 0 : 11); else flyTo(e.key === 'Home' ? 'inicio' : 'contato', 0);
+      return;
+    }
+    const dir = { PageDown: 1, PageUp: -1, ' ': e.shiftKey ? -1 : 1 }[e.key];
+    if (!dir || (e.key === ' ' && e.target.closest('a, button, summary, [role="tab"]')) || (!s.roam && room(dir))) return;
+    e.preventDefault();
+    if (!e.repeat || s.roam) onward(dir);
+  });
+  // Left between two places (its own scroll gone past the end of the contact, the scrollbar):
+  // on, the way it was going.
+  let dock = 0;
+  function settle() {
+    if (s.roam || s.jump || s.glide || busy() || fingers) return;
+    const list = stops(), y = window.scrollY;
+    if (Math.abs(s.wayTo - Math.round(s.wayTo)) < 0.06) { dock = list[stopNow(list)].k; return; }
+    if (performance.now() - s.scrolled < 380) return;
+    const from = list.find((o) => o.k === dock), dir = Math.sign(y - from.y), to = list[stopNow(list)], [a, b] = ends(from.y);
+    // (nudged only, or by a field that is being written in: back to it)
+    const typing = document.activeElement && document.activeElement.matches('input, textarea');
+    if (typing || (y > b ? y - b : a - y) < (touches.matches ? 40 : layout.vh * 0.25)) { glide(Math.max(a, Math.min(b, y)), 0.5); return; }
+    if (Math.abs(to.k - dock) <= 1 && dir && spots[dock + dir] && flight.drive(dir, dock)) return;
+    glide(to.y, 0.9);
+  }
+
+  // -------------------------------------------------------------------------
   // The space the whole page flies through, run by its scroll; over the projects, a flight
   // from world to world (flight.js). It is fetched as soon as the page is up, and comes up
   // over the first sky. Without WebGL 2, with reduced motion or a poor connection, that sky
@@ -872,7 +1015,8 @@
   function noFlight(err, again) {
     if (err) console.warn('[flight] not started:', err);
     if (flight) { flight.letGo(); flight.drop(); }
-    doc.classList.remove('in-space', 'on-stage');
+    doc.classList.remove('in-space', 'on-stage', 'is-game', 'is-stick');
+    s.glide = null;
     worn = '';
     flight = window.abissalFlight = null;
     engine = sky;
@@ -920,7 +1064,12 @@
           s.left = window.scrollY;
           doc.classList.toggle('is-flying', on);
           const at = document.activeElement;
-          if (on && at && at !== document.body && at.closest('main')) at.blur();
+          if (on && at && at !== document.body && at.closest('main, .topbar')) at.blur();
+          if (!on && s.focusTo) {
+            if (!s.focusTo.hasAttribute('tabindex')) s.focusTo.tabIndex = -1;
+            s.focusTo.focus({ preventScroll: true });
+          }
+          if (!on || !s.focusTo) s.focusTo = null;
           markInput();
           wake();
           panel.wake();
@@ -950,31 +1099,52 @@
   const stopAt = (y) => Math.min(M - 1, Math.floor(clamp01((y - layout.work.top) / Math.max(1, layout.work.h - layout.vh)) * M));
   const stopTop = (i) => Math.round(layout.work.top + ((i ? i + 0.5 : 0.02) / M) * (layout.work.h - layout.vh));
   // (the question on the way in, still to be answered)
-  // Whether a card, or a key of the page, goes by behind the key that takes off (where the
+  // Whether a card, or a key of the page, goes by behind the ship's own controls (where the
   // page is longer than the screen): looked at now and then.
   let coverT = 0, cover = false;
   function covered() {
     const now = performance.now();
     if (now - coverT < 200) return cover;
     coverT = now;
-    const key = $('.pilot-btn');
+    const key = $('.has-key .pilot-btn') || $(touches.matches ? '.flight-help' : '.free-hud:not(.at-start) .flight-help');
     if (!key || s.roam) return (cover = false);
     const r = key.getBoundingClientRect();
+    if (!r.width) return (cover = false);
     return (cover = [[r.left - 6, r.top - 6], [r.right + 4, r.top - 6], [r.left - 6, r.bottom + 6], [r.right + 4, r.bottom + 6]].some(([x, y]) =>
-      document.elementsFromPoint(x, y).some((n) => n.matches('.capsule, .btn:not(.pilot-btn), .social-link, .seat, input, textarea') && !n.closest('.free-hud'))));
+      document.elementsFromPoint(x, y).some((n) => n.matches('.capsule, .btn:not(.pilot-btn), .social-link, .seat, input, textarea, .eyebrow, .hero-title, .hero-copy, .contact-info > *') && !n.closest('.free-hud'))));
+  }
+  // What goes up behind the menu, where the page has a scroll of its own, goes out before it
+  // gets there: the names of the menu have nothing written behind them.
+  const fades = [$('.hero-inner'), $('.contact-info'), $('#terminal')], flows = [...fades, ...$$('.story-head, .tl-card, .beat > *')];
+  let fadeY = -1;
+  function fadeUnder(on) {
+    const flow = !layout.pins;
+    if (on && flow && fadeY === s.scrollY) return;
+    fadeY = on ? s.scrollY : -1;
+    const bar = on ? el.bar.getBoundingClientRect().bottom - 6 : 0;
+    for (const n of on && !flow ? fades : flows) {
+      const r = on ? n.getBoundingClientRect() : null, cut = r && r.bottom > 0 ? bar - r.top : 0;
+      n.classList.toggle('is-cut', cut > 0);
+      if (cut > 0) n.style.setProperty('--cut', `${Math.round(cut)}px`);
+    }
   }
   const gateEl = document.getElementById('sound-gate'), gateUp = () => !!gateEl && !gateEl.hidden;
   function stepFlight(dt) {
     if (!flies()) return;
     const L = layout, y = s.scrollY;
     if (!flight) return;
-    const J = s.jump;
+    const J = s.jump, game = games(), own = game && long();
+    if (game) settle();
+    doc.classList.toggle('is-game', game);
+    const fade = own || !L.pins;
+    if (fade || s.fades) fadeUnder((s.fades = fade));
+    doc.classList.toggle('is-stick', game && !own && touches.matches);
     flight.pinned = y >= L.work.top - 2 && y <= L.work.top + L.work.h - L.vh + 2 && !J;
     // (coming up it takes the sky over; left by a link, it goes with the page)
     const k = ramp(clamp01((y + L.vh - L.work.top) / (L.vh * 0.62)), 0.1, 1) * (y > L.orbit.top && !(J && J.gate) ? 0 : 1);
     const guide = window.avatarGuide;
     flight.frame(dt, {
-      s: s.way, goal: s.wayTo, jump: !!J && !J.moved && !J.gate, look, chart, aside: s.welcome, shut: s.detail || doc.classList.contains('is-locked') || gateUp(), under: covered(), stacked: !L.pins, tall: !L.desktop && L.pins, page: J && el.orbit.parentElement.style.opacity ? +el.orbit.parentElement.style.opacity : 1,
+      s: s.way, goal: s.wayTo, jump: !!J && !J.moved && !J.gate, look, chart, aside: s.welcome, shut: s.detail || doc.classList.contains('is-locked') || gateUp(), under: covered(), game, long: own, stacked: !L.pins, tall: !L.desktop && L.pins, page: J && el.orbit.parentElement.style.opacity ? +el.orbit.parentElement.style.opacity : 1,
       phase: orbitState.phase, layer: orbitState.layer, road: orbitState.road, seat: seatAt,
       shift: Math.min(0, L.orbit.top + L.orbit.h - (el.orbitStage.offsetHeight || L.vh) - y),
       k, pinned: flight.pinned, away: !!(guide && guide.away && guide.away()), index: stopAt(y),
@@ -1114,7 +1284,9 @@
     () => {
       s.scrollY = window.scrollY;
       // (scrolled on by the visitor: down, to wherever that is)
-      if (s.roam && flight && Math.abs(s.scrollY - s.left) > 24 && !flight.pull()) s.left = s.scrollY;
+      // (in the game that is the scrollbar; what a finger left running is not meant)
+      s.scrolled = performance.now();
+      if (s.roam && flight && Math.abs(s.scrollY - s.left) > 24 && ((games() && touches.matches) || !flight.pull())) s.left = s.scrollY;
       markInput();
       wake();
       panel.wake();
@@ -1334,6 +1506,7 @@
     return L.story.top + at * (L.story.h - L.vh);
   }
   function scrollToStory(i) {
+    if (flyTo('historia', i)) return;
     window.scrollTo({ top: Math.round(storyTop(i)), behavior: reduced ? 'auto' : 'smooth' });
   }
   el.rail.forEach((btn, i) => btn.addEventListener('click', () => scrollToStory(i)));
