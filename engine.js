@@ -10,8 +10,8 @@
  *
  * All of it hangs in one sky, the same from the first screen to the last: a galaxy and
  * its clouds (painted once into a texture), stars by their own colours, and two
- * constellations. Over the hero, the Conductor: a person holding up an amber star, the
- * decision, with the agents' stars joined to it; the planet is under it by night, with
+ * constellations. Over the hero, the word it is all about, AI, star by star: the agents'
+ * stars, and at the top of them an amber one, a person's decision; the planet is under it by night, with
  * an aurora on its edge. Over the timeline, the Way: two strands winding round the cards,
  * an amber star for each stage, and a dial of the years lived in it. The CPU only sends a handful of uniforms per frame: time, eased scene
  * weights, the camera and the pointer. Nothing is uploaded per particle.
@@ -641,7 +641,7 @@ void main() {
 `;
 
   // The sky itself: the clouds in two depths, one sliding over the other, and round the
-  // Conductor the rings of an old star chart, ruled and turning very slowly.
+  // word the rings of an old star chart, ruled and turning very slowly.
   const SKY_FS = `
 precision highp float;
 varying vec2 vP;
@@ -684,7 +684,6 @@ void main() {
     chart += ring(r, 1.13, px) * dash * 0.55;
     chart += smoothstep(1.4 * px, 0.4 * px, t1) * step(1.02, r) * step(r, 1.045) * 0.9;
     chart += smoothstep(1.6 * px, 0.5 * px, t2) * step(1.02, r) * step(r, 1.09) * 1.2;
-    chart += ring(r, 0.62, px) * 0.28;
     col += vec3(0.150, 0.420, 0.420) * chart * uChart * 0.34;
   }
   col += (hash(gl_FragCoord.xy + fract(uTime)) - 0.5) * 0.008;
@@ -783,7 +782,7 @@ uniform float uK;
 uniform vec2 uCursor;
 void main() {
   float d = abs(vS.x);
-  float line = exp(-d * d * 1.5) * 0.62 + exp(-d * 0.62) * 0.13;
+  float line = exp(-d * d * 1.1) * 0.86 + exp(-d * 0.55) * 0.20;
   float run = fract(vS.y * 0.9 - uTime * 0.13 + vI.y * 3.7);
   float pulse = exp(-pow((run - 0.5) * 11.0, 2.0));
   vec2 c = vAtP - uCursor;
@@ -1370,18 +1369,18 @@ void main() {
   // The constellations. Each star: x, y, size, tone (1: a person's decision); lines join
   // them by their places in the list. The order they light in is the lines' own.
   const FIGURES = {
-    // the Conductor: someone standing, arms open, an amber star held up in one hand and
-    // the agents' stars joined to it; another, for the heart
-    conductor: {
+    // the word, one high and about its middle, written as a hand would: up the A and down
+    // again, an amber star at the top of it, its bar, and then the I
+    word: {
+      near: 0.6, // (all of it about as far, or it comes apart as the view moves)
       stars: [
-        [0, 0.66, 0.42, 0], [0, 0.47, 0.2, 0], [-0.31, 0.37, 0.5, 0], [0.31, 0.4, 0.55, 0], [0, 0.27, 0.62, 1],
-        [-0.15, -0.1, 0.3, 0], [0.15, -0.09, 0.34, 0], [-0.3, -0.36, 0.22, 0], [0.32, -0.34, 0.24, 0],
-        [-0.42, -0.6, 0.4, 0], [0.44, -0.58, 0.4, 0], [0.53, 0.3, 0.3, 0], [0.63, 0.62, 1, 1],
-        [0.42, 0.79, 0.3, 0], [0.57, 0.87, 0.24, 0], [0.76, 0.81, 0.34, 0], [0.8, 0.58, 0.26, 0],
-        [-0.55, 0.17, 0.28, 0], [-0.73, 0.4, 0.6, 0], [-0.88, 0.55, 0.26, 0], [-0.93, 0.33, 0.3, 0], [-0.82, 0.13, 0.22, 0],
+        [-0.685, -0.5, 0.62, 0], [-0.571, -0.215, 0.3, 0], [-0.529, -0.11, 0.46, 0], [-0.397, 0.22, 0.34, 0], [-0.285, 0.5, 1, 1],
+        [-0.153, 0.17, 0.42, 0], [-0.041, -0.11, 0.5, 0], [0.027, -0.28, 0.26, 0], [0.115, -0.5, 0.66, 0], [-0.31, -0.11, 0.24, 0],
+        [0.355, 0.5, 0.5, 0], [0.52, 0.5, 0.6, 0], [0.685, 0.5, 0.4, 0], [0.52, 0.16, 0.3, 0], [0.52, -0.2, 0.42, 0],
+        [0.52, -0.5, 0.62, 0], [0.355, -0.5, 0.38, 0], [0.685, -0.5, 0.5, 0],
       ],
-      lines: [[9, 7], [10, 8], [7, 5], [8, 6], [5, 6], [5, 4], [6, 4], [4, 1], [1, 2], [1, 3], [1, 0], [2, 17], [17, 18], [3, 11], [11, 12],
-        [18, 19], [18, 20], [18, 21], [12, 13], [12, 14], [12, 15], [12, 16], [13, 14], [15, 16]],
+      lines: [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], [7, 8], [2, 9], [9, 6],
+        [10, 11], [12, 11], [11, 13], [13, 14], [14, 15], [15, 16], [15, 17]],
     },
   };
   // The Way, for a timeline of so many stages and years (WAY_VS and WAYSTAR_VS place it).
@@ -1404,7 +1403,7 @@ void main() {
     return { seg: new Float32Array(seg), pts: new Float32Array(pts), nSeg: seg.length / 6, nPts: pts.length / 4 };
   }
   function buildFigure(f, rnd) {
-    const depth = f.stars.map(() => 0.42 + rnd() * 0.5);
+    const depth = f.stars.map(() => f.near + rnd() * 0.12);
     const order = f.stars.map(() => -1), N = f.lines.length;
     const seg = new Float32Array(N * 6 * 10), corners = [-1, 0, 1, 0, -1, 1, -1, 1, 1, 0, 1, 1];
     f.lines.forEach(([a, b], i) => {
@@ -1485,7 +1484,7 @@ void main() {
     // lived in that stage, how far the page has slid it down the view, how bright it is
     const way = { f: 0, r: 470, rise: 220, turn: Math.PI / 2, from: 0, to: 1, y: 0, k: 1, yaw: 0, pitch: 0 };
     const stages = opts.stages || 4, years = opts.years || 13;
-    const chart = { x: 1, y: 0, s: 1, k: 1, draw: reduced ? 2 : 0 }; // where the Conductor stands (half heights), how bright, how much of it is drawn
+    const chart = { x: 1, y: 0, s: 1, k: 1, draw: reduced ? 2 : 0 }; // where the word is written (its middle and its height, in half heights), how bright, how much of it is drawn
     const stage = { x: 0.48, k: 1 }; // where the orbit formations stand (share of the half width) and how bright
 
     const cam = { x: 0, y: 0, z: 13 };          // eased camera position
@@ -1862,7 +1861,7 @@ void main() {
       par[0] = cam.x * 0.075;
       par[1] = cam.y * 0.075;
       const climb = value.climb, H = cssH * dpr;
-      const seen = value.home * (1 - clamp01(value.leave * 1.5)) * chart.k; // (the Conductor: there with the hero)
+      const seen = value.home * (1 - clamp01(value.leave * 1.5)) * chart.k; // (the word: there with the hero)
       if (loader === 0 && value.home > 0.4 && chart.draw < 2) chart.draw += dt / 2.8;
       if (!over) drawSky(climb, H, seen);
 
@@ -1870,7 +1869,7 @@ void main() {
       if (k > 0.004) {
         if (seen > 0.004 && chart.draw > 0) {
           at[0] = chart.x; at[1] = chart.y - climb * 0.5; at[2] = chart.s;
-          drawFigure(figures.conductor, chart.draw, seen);
+          drawFigure(figures.word, chart.draw, seen);
         }
         const drawn = clamp01(value.morph * 2 - 1) * (1 - value.matrix) * (1 - value.grid) * way.k;
         if (drawn > 0.004) drawWay(drawn);
@@ -1892,7 +1891,7 @@ void main() {
       gl.uniform1f(uY.uChart, seen * clamp01(chart.draw * 1.4 - 0.2));
       gl.uniform1f(uY.uH, H);
       gl.uniform2fv(uY.uPar, par);
-      gl.uniform3f(uY.uAt, chart.x, chart.y + 0.12 * chart.s - climb * 0.5, chart.s);
+      gl.uniform3f(uY.uAt, chart.x, chart.y - climb * 0.5, chart.s);
       fill(aY);
 
       gl.useProgram(S.p);

@@ -218,10 +218,14 @@ export function createControls({ hear, onKey, onNear, onTilt }) {
   const key = make('button', 'btn btn-ghost pilot-btn', '<svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 13.5 14 8 11 2.5 14z" fill="currentColor"/></svg><span>Pilotar</span>', { type: 'button', 'aria-pressed': 'false', 'aria-label': 'Pilotar o guia pelo espaço' });
   const tilt = make('button', 'btn btn-ghost tilt-btn', '<span class="tilt-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><rect x="4.5" y="1.5" width="7" height="13" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7 12.4h2" stroke="currentColor" stroke-width="1.2"/></svg></span><span class="tilt-word">Voar inclinando</span>', { type: 'button', 'aria-pressed': 'false', 'aria-label': 'Pilotar inclinando o celular' });
   const fire = make('button', 'fire-btn', '', { type: 'button', 'aria-label': 'Disparar' });
+  // (and the one it thrusts with, once it has that: flight-relics.js)
+  const dash = make('button', 'fire-btn dash-btn', '', { type: 'button', 'aria-label': 'Impulso' });
+  // what it has just been given, on a card of its own for a moment
+  const gift = make('div', 'gift', '<p class="gift-count mono"></p><p class="gift-name"></p><p class="gift-say"></p>', { 'aria-hidden': 'true' });
   const near = make('button', 'btn btn-amber land-btn', '<span></span>', { type: 'button', tabindex: '-1' });
   const live = make('p', 'sr-only', '', { role: 'status' });
   bar.append(help, key, tilt);
-  root.append(bar, fire, near, live);
+  root.append(bar, fire, dash, gift, near, live);
   document.body.append(root);
   hear(key, 'click', onKey);
   hear(near, 'click', onNear);
@@ -229,7 +233,7 @@ export function createControls({ hear, onKey, onNear, onTilt }) {
   const [icon, word] = tilt.children;
   let was = '', at = null, said = '';
   return {
-    root, bar, help, key, near, live, tilt, fire,
+    root, bar, help, key, near, live, tilt, fire, dash, gift,
     flying(on) {
       root.classList.toggle('is-out', on);
       key.setAttribute('aria-pressed', String(on));
@@ -241,6 +245,12 @@ export function createControls({ hear, onKey, onNear, onTilt }) {
     // whether there is something to fire with: not over a world's own card
     armed: false,
     arm(on) { if (on === this.armed) return; this.armed = on; root.classList.toggle('has-fire', on); },
+    // and to thrust with
+    dashes(on) { root.classList.toggle('has-dash', on); },
+    // the card: { count, name, say }; and whether it is up
+    give(o) { [gift.children[0].textContent, gift.children[1].textContent, gift.children[2].textContent] = [o.count, o.name, o.say]; },
+    given: false,
+    showGift(on) { if (on === this.given) return; this.given = on; gift.classList.toggle('is-on', on); },
     // the place it is at: { name } or none
     offer(o) {
       if (o === at) return;

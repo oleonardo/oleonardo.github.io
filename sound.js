@@ -65,6 +65,11 @@
       'rock-hit': { gain: 0.26, cool: 0.07, vary: 0.10 },
       'rock-break': { gain: 0.5, cool: 0.12, vary: 0.06 },
       shield: { gain: 0.34, cool: 0.1, vary: 0.05 },
+      // what there is to find, and what that does (flight-relics.js)
+      signal: { gain: 0.2, cool: 0.3 },
+      relic: { gain: 0.46, cool: 1 },
+      dash: { gain: 0.42, cool: 0.5, vary: 0.04 },
+      chain: { gain: 0.34, cool: 0.4, vary: 0.04 },
       'jet-off': { gain: 0.4, cool: 0.6 },
       'phones-gather': { gain: 0.3, cool: 0.5, edge: true },
       'phones-clamp': { gain: 0.3, cool: 0.5, edge: true },

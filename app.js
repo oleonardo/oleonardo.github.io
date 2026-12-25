@@ -237,8 +237,30 @@
       P.midX = r.left + r.width / 2 + (P.kind === 'deck' ? el.deck.scrollLeft : 0);
     });
     look.wasX = 9; // (laid out afresh)
+    layout.word = wordAt();
     if (flight) flight.resize(el.space.clientWidth || layout.vw, el.space.clientHeight || layout.vh);
     wake();
+  }
+
+  // Where the constellation of the hero is written, a word: in the sky over the guide's head;
+  // stacked, wherever the words of the page leave the most of it. Its middle and its height.
+  const WIDE = 1.5; // (as wide as that to its height, with the glow of its stars)
+  function wordAt() {
+    const { vw: W, vh: H } = layout, bar = 60;
+    if (layout.desktop) {
+      // (the head: see anchorFor in avatar-scene.js)
+      const x = W * 0.74, top = bar + H * 0.036, foot = H * 0.84 - Math.min(H * 0.46, 420) * 1.06 - H * 0.042, h = Math.min(foot - top, H * 0.32);
+      return { x, y: foot - h / 2, h };
+    }
+    const at = (q) => { const r = el.heroInner.querySelector(q).getBoundingClientRect(), sy = window.scrollY; return { top: r.top + sy, bottom: r.bottom + sy, right: r.right }; };
+    const head = at('.eyebrow').top - 20, ways = [...el.heroInner.querySelectorAll('.hero-actions .btn')].map((n) => n.getBoundingClientRect().right);
+    let best = null;
+    // (over them, under the flight's own key; beside that key; beside the two ways on)
+    for (const [l, t, r, b] of [[20, 156, W - 20, head], [14, bar + 10, W * 0.46, head], [Math.max(...ways) + 16, at('.hero-copy').bottom + 16, W - 14, at('.hero-exec').top - 16]]) {
+      const h = Math.min(b - t, (r - l) / WIDE, H * 0.3);
+      if (!best || h > best.h * 1.15) best = { x: (l + r) / 2, y: (t + b) / 2, h };
+    }
+    return best;
   }
 
   // The page's cards out in the space, wherever there is a flight and the room for them: on
@@ -602,10 +624,8 @@
       t.leave = storyIn;
       t.sky = (aside ? 0.4 : 1) * (open + (0.62 - open) * there) * (1 - 0.35 * contactIn);
       t.climb = (y / vh) * 0.17;
-      const tall = L.vw / vh;
-      Object.assign(chart, L.desktop
-        ? { x: tall * 0.484, y: 0.02, s: Math.min(0.88, (tall * 0.484 - 0.03) / 0.95), k: 1 } // (behind the guide: anchorFor in avatar-scene.js)
-        : { x: 0, y: 0.4, s: Math.min(0.62, tall * 0.98), k: 0.55 });
+      const A = L.word;
+      Object.assign(chart, { x: (2 * A.x - L.vw) / vh, y: 1 - (2 * A.y) / vh, s: Math.max(0.01, (2 * A.h) / vh), k: A.h > 48 ? 1 : 0 });
       if (!flight) engine.setChart(chart.x, chart.y, chart.s, chart.k); // (in the space it keeps its place in the sky: flight.js)
       engine.setStage(L.desktop ? 0.48 : 0, L.desktop ? 1 : 0.2); // (stacked, they stand behind the text: faint)
       t.grid = s.detail ? 1 : 0;
@@ -980,9 +1000,10 @@
       if (s.roam) flight.visit(e.key === 'Home' ? 0 : 11); else flyTo(e.key === 'Home' ? 'inicio' : 'contato', 0);
       return;
     }
-    // (in the air the space bar is the trigger: flight.js)
-    const dir = { PageDown: 1, PageUp: -1, ' ': s.roam ? 0 : e.shiftKey ? -1 : 1 }[e.key];
-    if (!dir || (e.key === ' ' && e.target.closest('a, button, summary, [role="tab"]')) || (!s.roam && room(dir))) return;
+    // (the space bar is the trigger, and never a way on: flight.js)
+    if (e.key === ' ') { if (!e.target.closest('a, button, summary, video, [role="tab"]')) e.preventDefault(); return; }
+    const dir = { PageDown: 1, PageUp: -1 }[e.key];
+    if (!dir || (!s.roam && room(dir))) return;
     e.preventDefault();
     if (!e.repeat || s.roam) onward(dir);
   });

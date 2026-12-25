@@ -26,6 +26,7 @@ import { createSpace } from './flight-scene.js';
 import { createVoyage, WORLDS, GATE, SUN, START, HOME, GOV } from './flight-map.js';
 import { createChart, createControls, createTilt, wholeRoad, ringsOf, upThere, behind, SOLID } from './flight-free.js';
 import { createObjects } from './flight-objects.js';
+import { RELICS, ALL_FIVE, relicSpots } from './flight-relics.js';
 import { createPanel, createPlay, createRec, createThumb, createFire } from './flight-hud.js';
 
 const V3 = THREE.Vector3;
@@ -448,6 +449,15 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   const out = { k: 0, page: 0, t: 0, d: 0, side: 0, idle: 0, moved: false, here: null, near: null, start: null, dock: 0, sync: 0, pulled: false, from: 0, calm: 0, face: -1 };
   const abroad = () => mode === 'hand' || mode === 'home';
   const roams = () => mode === 'hand' || (mode === 'home' && !landing.late);
+  // What it has found out there (flight-relics.js), by its key: has; how long ago it last
+  // thrust (dash) and till it can again (rest); how full the lance is (charge) and where that
+  // has got to (hop); the nearest of those still to be found, and till that is next heard (near,
+  // ping); what its card says, and for how long yet (card: { i, k }); told: what there is to
+  // look for has been said
+  const relics = space.relics, gifts = { has: new Set(), dash: 9, rest: 0, charge: 0, hop: null, near: null, ping: 0, card: null, told: 0, guard: 9 };
+  try { (sessionStorage.getItem('abissal_relics') || '').split(',').forEach((k) => { const C = relics.cores.find((o) => o.key === k); if (C) { C.got = true; gifts.has.add(k); } }); } catch (e) { /* private mode */ }
+  if (gifts.has.size) gifts.told = 1;
+  const got = (k) => gifts.has.has(k), lure = { core: true, d: 0, c: new V3() };
   // Off, from wherever the page is: the view as it is, and the guide where it stands in it.
   function takeOff() {
     if (mode === 'hand') return true;
@@ -714,6 +724,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // (the stick taken: it is the visitor's from there)
     if (course && (go || key.brake)) { course = null; say(); }
     if (course) { go = 1; course.t += dt; }
+    const thrown = gifts.dash < 0.5; // (all it has, for that long)
+    if (thrown && !key.brake) go = 1;
     boostT = Math.max(0, boostT - dt);
     const fast = key.boost || boostT > 0 || (tilt.on && hold && !hold.took);
     // (by touch: how; let go of, it glides on a while; how hard it is turned)
@@ -728,9 +740,14 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // (the farther from everything the faster: the way between the areas is a long one)
     let clear = out.d;
     for (const S of SOLID) clear = Math.min(clear, a.subVectors(ship.p, S.c).length() - S.r);
+    // (nor so fast by what there is to be found that it is missed)
+    if (!course) for (const C of relics.cores) if (!C.got) clear = Math.min(clear, C.d + 60);
     const open = mix(1, G.far || FLY.far, ramp(clear, 190, 620));
     let want = key.brake ? 0 : go || glides ? (fast ? G.boost : course ? FLY.drive : G.cruise) * open : 0;
     if (soft && !course) want *= mix(1, 0.5, hard) * (glides ? 0.8 : 1) * mix(0.75, 1, ramp(out.d, 20, 180)) * (out.face >= 0 ? mix(0.3, 1, ramp(out.t, 1, 5)) : 1); // (time to turn from the world in front)
+    // (thrown: less of it right by a place, that is not to be gone past, or into, unmeant)
+    if (thrown && !key.brake) want = Math.max(want, mix(want, G.boost * (soft ? 1.9 : 1.75) * mix(1, 1.5, ramp(clear, 190, 620)), ramp(clear, 20, 150)));
+    if (relics.taking) want *= mix(1, 0.42, ramp(relics.opened, 0, 0.25)); // (time to see it open)
     let yv = mx * G.turn, pv = my * G.climb;
     if (course) {
       const C = course, end = C.pts[C.pts.length - 1], rest = ship.p.distanceTo(end);
@@ -746,7 +763,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       // (at full tilt it takes a way to slow down: that much sooner)
       want = Math.min(want * mix(1, 1.6, ramp(rest, 420, 1100)), 70 + Math.max(0, rest - 0.9 * Math.max(0, ship.speed - 500)) * 1.3) * mix(1, 0.3, ramp(Math.hypot(dy, dp), 0.45, 1.5));
     }
-    pull(ship, 'speed', pace1, want, want > ship.speed ? (fast ? 5.2 : 4.4) : key.brake ? 6 : soft && !course ? 4.4 : 2.8, 1, dt);
+    pull(ship, 'speed', pace1, want, want > ship.speed ? (thrown ? 11 : fast ? 5.2 : 4.4) : key.brake ? 6 : soft && !course ? 4.4 : 2.8, 1, dt);
     if (ship.speed < 0) ship.speed = pace1.speed = 0;
     ship.lean = mx;
     if (fast && !wasFast && !course && ship.speed > 40) whirl(3);
@@ -760,6 +777,17 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       const d = a.subVectors(o.c, ship.p).length(), k = a.divideScalar(d).dot(F), as = soft && k > 0.8 ? Math.max(0.8, k - 0.12 * Math.min(1, d / 3000)) : k; // (of two in line, the nearer)
       if (as > best) { best = as; to = o; }
     }
+    // (and a core, near enough and about ahead, before any place that is behind it)
+    if (!course) for (const o of relics.cores) {
+      if (o.got || o.d > 540) continue;
+      const d = a.subVectors(o.c, ship.p).length();
+      if (a.divideScalar(d).dot(F) < (soft ? 0.86 : 0.94) || (to && to.core && to.d < o.d)) continue;
+      // (to a little under it: it is seen over the guide's head, not hidden by its back)
+      best = Math.max(best, 0.975);
+      lure.d = o.d;
+      lure.c.copy(o.c).y -= Math.min(17, 0.14 * d);
+      to = lure;
+    }
     if (soft && !course) {
       // (the less it is steered the more it is drawn to the place ahead)
       const w = 1 - ramp(hard, 0.12, 0.6);
@@ -769,7 +797,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
         pv += clamp((pitchOf(a) - ship.pitch) * 1.6, -0.5, 0.5) * w;
       } else pv -= ship.pitch * 0.6 * w;
       // (let go of: on to the place ahead, or, if that is a long way off, to the nearest)
-      if (out.moved && !go && !glides && !busy1) { const by = chart.nearest(ship.p, out.here); if (to === GATE) to = chart.at(6); land(out.near || (to && to.d < 300 + 2.5 * by.d ? to : by)); return; }
+      if (out.moved && !go && !glides && !busy1) { const by = chart.nearest(ship.p, out.here); if (to === GATE) to = chart.at(6); land(out.near || (to && !to.core && to.d < 300 + 2.5 * by.d ? to : by)); return; }
     } else if (to && go) {
       a.subVectors(to.c, ship.p);
       if (!my) pv += clamp((pitchOf(a) - ship.pitch) * 1.3, -0.5, 0.5);
@@ -813,7 +841,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       const d = a.subVectors(ship.p, W.c).length();
       a.divideScalar(d);
       // (by who is flying it: left to itself it does not go in)
-      if (go && !course && d < W.r * FLY.touch && ship.speed > 35 && -a.dot(F) > 0.5) { enter(W.i); return; }
+      if (go && !course && gifts.dash > 0.8 && d < W.r * FLY.touch && ship.speed > 35 && -a.dot(F) > 0.5) { enter(W.i); return; }
       const keep = W.r * 1.22;
       if (d < keep) {
         ship.p.copy(W.c).addScaledVector(a, keep);
@@ -854,13 +882,40 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
         if (into < 0) ship.v.addScaledVector(a, -into);
       }
     }
+    gifts.brush = 1e3;
     for (const o of space.rocks) {
       if (o.gone || o.k < 0.5 || (course && o.roam)) continue;
       const d2 = a.subVectors(ship.p, o.p).lengthSq(), need = o.r + 1.6;
+      if (o.r > 1 && d2 < (o.r + 60) * (o.r + 60)) gifts.brush = Math.min(gifts.brush, Math.sqrt(d2) - o.r);
       if (d2 > need * need) continue;
-      // (a small one, flown into at full tilt, is the one to give)
-      if (o.r < 3.4 && ship.speed > 230) { space.shots.blow(o, F); shake = 0.5; ship.speed *= 0.93; body.v.give += 2.5; continue; }
+      // (a small one, flown into at full tilt, is the one to give; thrown forward, larger
+      // ones do too)
+      const held1 = got('guard');
+      if ((o.r < 3.4 && ship.speed > 230 && !held1) || (o.r < 8.5 && gifts.dash < 0.7)) {
+        space.shots.blow(o, F);
+        shake = 0.5;
+        if (held1) warded(o); else { ship.speed *= 0.93; body.v.give += 2.5; }
+        continue;
+      }
       a.normalize();
+      // (its shield puts them out of its way)
+      if (held1 && o.r < 9) {
+        o.v = (o.v || new V3()).copy(ship.v).multiplyScalar(0.75).addScaledVector(a, -(26 + ship.speed * 0.32));
+        o.p.copy(ship.p).addScaledVector(a, -need - 0.1);
+        shake = Math.max(shake, 0.22);
+        warded(o);
+        continue;
+      }
+      // (and round the largest it only slides)
+      if (held1) {
+        ship.p.copy(o.p).addScaledVector(a, need + 0.1);
+        ship.v.addScaledVector(a, -Math.min(0, ship.v.dot(a)));
+        b.copy(F).addScaledVector(a, 0.25 - Math.min(0, F.dot(a)));
+        ship.yaw += clamp(wrapPi(yawOf(b) - ship.yaw), -1, 1) * damp(7, dt);
+        ship.pitch += clamp(pitchOf(b) - ship.pitch, -1, 1) * damp(7, dt);
+        warded(o);
+        continue;
+      }
       ship.p.copy(o.p).addScaledVector(a, need + 0.2);
       ship.v.addScaledVector(a, -1.6 * Math.min(0, ship.v.dot(a)));
       ship.speed *= soft ? 0.8 : 0.6;
@@ -879,9 +934,9 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     pan(ship.yaw, ship.pitch, 3.3, dt);
     // (firing, it is looked at over its shoulder: what it shoots at is not behind it)
     const by1 = gun.idle < GUN.up ? 1 : 0;
-    ease(mix(12, 15.5, k) + clamp(ship.push * 0.011, -1.6, 2.6), clamp(ship.yawV * 0.15, -0.22, 0.22) - (view.tall ? 0.17 : 0.10) * by1, (view.tall ? -0.06 : -0.12) - (view.tall ? 0.17 : 0.23) * by1 + clamp(ship.pitchV * 0.13, -0.14, 0.14), e0, dt);
+    ease(mix(12, 15.5, k) - (relics.taking ? 1.8 : 0) + clamp(ship.push * 0.011, -1.6, 2.6), clamp(ship.yawV * 0.15, -0.22, 0.22) - (view.tall ? 0.17 : 0.10) * by1, (view.tall ? -0.06 : -0.12) - (view.tall ? 0.17 : 0.23) * by1 + clamp(ship.pitchV * 0.13, -0.14, 0.14), e0, dt);
     // (a narrow screen sees more to its sides then)
-    pull(cam, 'fov', swing, view.fov + (soft && view.tall ? 8 : 0) + 18 * k, 6, 1, dt);
+    pull(cam, 'fov', swing, view.fov + (soft && view.tall ? 8 : 0) + 18 * k + (thrown ? 9 : 0), 6, 1, dt);
     ship.thrust += ((go || glides ? (fast ? 1.4 : 0.95) : 0.4) - ship.thrust) * damp(6, dt);
   }
   let lost = false, wasFast = false;
@@ -913,12 +968,13 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   const into = (x, y, z, o) => { const t = tanV(lens.fov); return o.set(((x / view.w) * 2 - 1) * t * (view.w / view.h) * z, (1 - (y / view.h) * 2) * t * z, -z).applyQuaternion(lens.q).add(lens.p); };
   function seek() {
     if (gun.point) into(gun.point.x, gun.point.y, 700, way1).sub(ship.p).normalize(); else aim(ship.yaw, ship.pitch, way1);
-    const cone = GUN.cone[soft ? 1 : 0];
+    // (the search: it knows what is meant from farther off)
+    const found = got('search'), cone = GUN.cone[soft ? 1 : 0] * (found ? 2.3 : 1), least = found ? 0.82 : 0.94;
     let best = 1e9, n = null;
     for (const o of space.rocks) {
       if (o.gone || o.k < 0.35) continue;
       const d = a.subVectors(o.p, ship.p).length(), along = a.dot(way1);
-      if (d > GUN.far || d < o.r + 5 || along < d * 0.94) continue;
+      if (d > GUN.far || d < o.r + 5 || along < d * least) continue;
       const off = Math.max(0, Math.acos(Math.min(1, along / d)) - (o.r / d) * 0.8), mine = o === gun.lock;
       if (off > cone * (mine ? 1.45 : 1)) continue;
       const k = off + d * 1.1e-4 - (mine ? 0.028 : 0);
@@ -963,7 +1019,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     u1.subVectors(aimed, muzzle).normalize();
     b.copy(ship.v).addScaledVector(u1, -ship.v.dot(u1));
     way1.copy(u1).multiplyScalar(Math.sqrt(Math.max(0.2, 1 - b.lengthSq() / (v * v)))).addScaledVector(b, -1 / v);
-    space.shots.fire(muzzle, way1, ship.v);
+    if (got('chain') && gun.lock && gifts.charge > 1.5) lance(gun.lock); else space.shots.fire(muzzle, way1, ship.v, { to: got('search') ? gun.lock : null });
     guide.aim.kick = 1;
     body.v.give += 0.55;
     body.v.roll += i ? -0.14 : 0.14;
@@ -972,6 +1028,138 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (gun.owed > 0) gun.owed--;
     sfx('shot', { rate: 0.97 + 0.06 * i });
   }
+  // ---------- what it can do for having found it ----------
+  // Thrown forward, all its jets at once.
+  function dash() {
+    if (!got('thrust') || gifts.rest > 0 || (mode !== 'hand' && !takeOff())) return;
+    gifts.rest = 1.25;
+    gifts.dash = 0;
+    boostT = Math.max(boostT, 1.0);
+    out.moved = true;
+    out.idle = 0;
+    pace1.speed = Math.max(pace1.speed, (soft ? FLY.soft : FLY).boost * 6);
+    space.relics.burst(ship.p, aim(ship.yaw, ship.pitch, way1), ship.v);
+    flash = Math.max(flash, 0.05);
+    shake = Math.max(shake, 0.5);
+    body.v.give += 3.5;
+    guide.dash = 1;
+    whirl(5);
+    sfx('dash');
+  }
+  // Its shield, touched by that one.
+  function warded(o) {
+    relics.guard(u1.subVectors(o.p, ship.p).normalize());
+    if (gifts.guard > 0.35) sfx('shield', { rate: 1.12 });
+    gifts.guard = 0;
+  }
+  // The lance: to that rock, and from there to the next, each a step from the last.
+  function lance(o) {
+    gifts.charge = 0;
+    gifts.hop = { from: muzzle.clone(), o, t: 0, left: soft ? 4 : 5, been: new Set() }; // (from: where it is to go on from)
+    sfx('chain');
+  }
+  function stepHop(dt) {
+    const H = gifts.hop;
+    if (!H || (H.t -= dt) > 0) return;
+    const o = H.o, d = u1.subVectors(o.p, H.from).length();
+    H.t = 0.075;
+    H.been.add(o);
+    const hit = o.gone ? null : space.field.cast(H.from, u1.divideScalar(d), d + 2, 1.6), to = hit ? hit.p.clone() : o.p.clone();
+    if (H.been.size === 1) relics.link(muzzle, to, 0.8, ship.p); else relics.link(H.from, to, 1.5);
+    if (hit) space.shots.strike(hit, u1, 5);
+    H.from = o.p.clone();
+    let n = null, best = 190;
+    if (--H.left > 0) for (const q of space.rocks) {
+      if (q.gone || q.k < 0.35 || H.been.has(q)) continue;
+      const far = b.subVectors(q.p, o.p).length() - q.r;
+      if (far < best && b.subVectors(q.p, ship.p).dot(F) > 20) { best = far; n = q; }
+    }
+    if (n) H.o = n; else gifts.hop = null;
+  }
+  // The agents: whatever the guide shoots at, each of them takes on one more by itself.
+  const team = [{ next: 0, o: null, at: 0 }, { next: 0.2, o: null, at: 0 }];
+  function stepTeam(dt, wants) {
+    team.forEach((M, i) => {
+      const D = relics.drones[i];
+      M.next -= dt;
+      D.face += ((M.o && D.hot > 0 ? M.at : 0) - D.face) * damp(9, dt);
+      if (!wants || !got('agents') || D.on < 0.7) return;
+      if (D.hot <= 0) M.next = Math.max(M.next, 0.14 + 0.07 * i); // (its arm comes up first, as the guide's does)
+      D.hot = 0.6;
+      if (M.next > 0) return;
+      let best = 1e9, n = null;
+      for (const o of space.rocks) {
+        if (o.gone || o.k < 0.35 || o === team[1 - i].o || (o === gun.lock && o.r < 8)) continue;
+        const far = a.subVectors(o.p, D.p).length(), k = far * (o === M.o ? 0.7 : 1) * (a.dot(R0.R) * D.seen.arm < 0 ? 2.5 : 1); // (each on its own side)
+        if (far < 560 && far > o.r + 6 && k < best && a.dot(F) > far * 0.72) { best = k; n = o; }
+      }
+      M.o = n || gun.lock;
+      M.next = n || gun.lock ? 0.30 + 0.08 * Math.random() : 0.15;
+      if (!M.o) return;
+      const far = a.subVectors(M.o.p, D.p).length();
+      if (M.o.v) a.addScaledVector(M.o.v, far / space.shots.SHOT.v);
+      M.at = clamp(Math.atan2(a.dot(R0.R), a.dot(F)), -0.8, 0.8);
+      space.shots.fire(b.copy(D.p).addScaledVector(F, 0.5).addScaledVector(R0.R, 0.32 * D.seen.arm), a.normalize(), ship.v, { to: M.o, agent: true });
+      D.kick = 1;
+      sfx('shot', { rate: 1.55, gain: 0.4 });
+    });
+  }
+  // What is out there to be found: near enough it is the guide's, and says so.
+  function stepGifts(dt) {
+    const by = mode === 'hand', g = gifts;
+    g.rest = Math.max(0, g.rest - dt);
+    g.dash += dt;
+    g.guard += dt;
+    if (got('chain')) g.charge += dt;
+    guide.dash = (guide.dash || 0) * (1 - damp(3, dt));
+    guide.gift = (guide.gift || 0) * (1 - damp(1.7, dt));
+    guide.gifts = g.has.size;
+    g.near = null;
+    for (const C of relics.cores) if (!C.got && (!g.near || C.d < g.near.d)) g.near = C;
+    const N1 = g.near;
+    if (by && N1 && !relics.taking) {
+      if (N1.d < 66 + ship.speed * 0.05) {
+        relics.take(N1.i, ship);
+        sfx('relic');
+        controls.live.textContent = `Sinal de IA encontrado: ${N1.name}`;
+      } else if (N1.d < 620 && (g.ping -= dt) < 0) {
+        // (the nearer the sooner again)
+        const k = clamp01(N1.d / 620);
+        g.ping = mix(0.55, 2.6, k);
+        sfx('signal', { gain: mix(1, 0.3, k), rate: mix(1.18, 0.96, k) });
+      }
+    }
+    // (once in a visit, a moment after it is off)
+    if (by && !g.told && out.t > 3.2 && !course && N1 && N1.d > 420) { g.told = 1; note = { t: coarse.matches ? 'Procure os 5 sinais de IA' : 'Procure os 5 sinais de IA pela galáxia', till: clock + 5 }; }
+    if (g.card) {
+      // (after the card of a world, never over it)
+      g.clear = near >= 0 ? 0 : (g.clear || 0) + dt;
+      const up = by && g.clear > 0.7 && !relics.taking;
+      if (up && (g.card.k -= dt) < 0) { g.card = g.card.i === 4.5 || g.has.size < 5 || g.closed ? null : { i: 4.5, k: 6.5 }; if (g.card) { g.closed = true; giftCard(null); } else if (g.has.size < 5) { const n = 5 - g.has.size; g.told = 1; note = { t: `${n > 1 ? `Faltam ${n} sinais` : 'Falta 1 sinal'} de IA${coarse.matches ? '' : ' pela galáxia'}`, till: clock + 5 }; } }
+      controls.showGift(up && !!g.card);
+    } else controls.showGift(false);
+    stage.classList.toggle('has-gift', controls.given);
+    if (by) stepHop(dt); else g.hop = null;
+  }
+  const giftCard = (C) => { const o = C || ALL_FIVE; controls.give({ count: C ? `Melhoria de IA · ${gifts.has.size} de 5` : 'Melhorias de IA · 5 de 5', name: o.name, say: o.say[coarse.matches ? 1 : 0] || o.say[0] }); };
+  guide.mates = relics.mates; // (its agents are drawn with it: avatar-scene.js)
+  relics.on.got = (i) => {
+    const C = relics.cores[i];
+    gifts.has.add(C.key);
+    try { sessionStorage.setItem('abissal_relics', [...gifts.has].join(',')); } catch (e) { /* private mode */ }
+    gifts.card = { i, k: 7 };
+    gifts.charge = 2;
+    if (note && /sina(l|is) de IA/.test(note.t)) note = null;
+    giftCard(C);
+    controls.dashes(got('thrust'));
+    controls.live.textContent = `${C.name}. ${C.say[coarse.matches ? 1 : 0] || C.say[0]}`;
+    guide.gift = 1;
+    flash = Math.max(flash, 0.10);
+    shake = Math.max(shake, 0.3);
+    body.v.give += 3;
+    whirl(0);
+  };
+
   // (heard as far off as it is)
   const from1 = (id, p, k = 1, rate = 1) => sfx(id, { gain: k * clamp(1.12 - p.distanceTo(ship.p) / 640, 0.10, 1), rate });
   Object.assign(space.shots.on, {
@@ -1026,7 +1214,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     layWays(legs);
     space.layHoops(hoops);
     space.layHoops(voyage.yearHoops(), 'years');
-    space.clearRoad([...all, ...voyage.road(40)], 26);
+    relics.lay(relicSpots(voyage));
+    space.clearRoad([...all, ...voyage.road(40), ...relics.cores.map((C) => C.c)], 26);
     // (nor behind what is written over the projects, seen from where it hangs at each)
     const said = stage.querySelector('.work-head'), keys = stage.querySelector('.route-bar ol');
     if (!said || !said.offsetWidth) return;
@@ -1748,9 +1937,14 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     head2.x += ((ahead ? clamp(b.x, -0.8, 0.8) : 0) - head2.x) * hk;
     head2.y += ((ahead ? clamp(b.y, -0.8, 0.8) : 0) - head2.y) * hk;
 
+    stepGifts(dt);
     stepGun(dt);
+    stepTeam(dt, mode === 'hand' && gun.idle < 0.2);
     controls.arm(mode === 'hand' && !(near >= 0 && api.pinned));
     if (fireKey) fireKey.step(dt, gun.by.has('key') ? 1 : 0, gun.idle < 0.25 ? 1 : 0);
+    if (!dashKey && coarse.matches && got('thrust')) dashKey = createFire({ space, button: controls.dash, thrust: true });
+    // (dark till it can again)
+    if (dashKey) dashKey.step(dt, gifts.dash < 0.16 ? 1 : 0, gifts.dash < 0.4 ? 1 : gifts.rest > 0 ? 0 : 0.45);
     say();
     if (shown) hud(dt, O);
 
@@ -1764,13 +1958,14 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // (stacked, the page's text runs over all of it: held down there)
     const under = abroad() ? 1 : O.stacked ? 1 - 0.42 * smooth((s - 5.6) / 0.4) - 0.12 * looking - (s > 10 && s < 11 ? 0.16 * Math.sin(Math.PI * (s - 10)) : 0) : O.tall ? 1 - 0.42 * smooth((s - 10.3) / 0.6) : 1;
     veil += ((O.aside ? 0.5 : 1) * under - veil) * damp(4, idle);
-    objects.step(idle, { s, b: s > 10 ? 4 : clamp(s - 6, 0, 4), phase: O.phase, layer: O.layer, road: O.road, seat: O.seat, shift: O.shift, aside: O.aside, page: O.page * (1 - out.page), fade: O.page, free: roams(), keys: controls.on && (controls.keyed || controls.leans) ? 1 : 0, help: controls.on && helps ? 1 : 0, offer: controls.on && controls.offered ? 1 : 0, marks: mode === 'hand' || (s > 4.5 && s < 5.4 && stage.matches('.is-live.is-pinned')), near: shown && stage.classList.contains('has-near') && warp < 0.02 && mode !== 'inside' && mode !== 'dive' ? near : -1, lens, guide: guideAt() });
+    objects.step(idle, { s, b: s > 10 ? 4 : clamp(s - 6, 0, 4), phase: O.phase, layer: O.layer, road: O.road, seat: O.seat, shift: O.shift, aside: O.aside, page: O.page * (1 - out.page), fade: O.page, free: roams(), keys: controls.on && (controls.keyed || controls.leans) ? 1 : 0, help: controls.on && helps ? 1 : 0, offer: controls.on && controls.offered ? 1 : 0, gift: controls.given && gifts.card ? gifts.card.i : -1, marks: mode === 'hand' || (s > 4.5 && s < 5.4 && stage.matches('.is-live.is-pinned')), near: shown && stage.classList.contains('has-near') && warp < 0.02 && mode !== 'inside' && mode !== 'dive' ? near : -1, lens, guide: guideAt() });
     panel.step(idle);
     panel.paint();
     playKey.step(idle);
     playKey.paint();
     recLamp.paint();
     if (fireKey) fireKey.paint();
+    if (dashKey && got('thrust')) dashKey.paint();
     if (thumbs) { thumbs.paint(); thumbs.at(mode === 'hand' && !tilt.on && hold && hold.touch && hold.dx !== undefined ? hold : null, STICK, stick.x, stick.y); }
     space.render({
       cam: lens, vel: cam.v, rush: Math.min(rush, 2.2), heat, flash, cloud, low: mode === 'inside', dim: dim * veil * Math.pow(1 - 0.94 * smooth(cut.k), 1.5), head: head2, warp: Math.max(cross, cut.k),
@@ -1778,6 +1973,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       lit: visited.size === worlds.length ? 1 : warp > 0 ? 1 : visited.size * 0.15,
       calm: looking,
       wild: wild(),
+      relics: crew(),
     }, idle);
     drawOver(idle, O);
     space.showDeck({ ...objects.deck, dim: Math.pow(1 - 0.94 * smooth(cut.k), 1.5) });
@@ -1799,6 +1995,19 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     W1.roams = by && !course && out.t > 0.8;
     if (!W0.keep.length) W0.keep = [...chart.places, ...SOLID.map((S) => ({ c: S.c, r: S.r * S.keep })), { c: GATE.c, r: GATE.r }];
     return W0;
+  }
+
+  const R0 = { on: false, ship, F: new V3(), R: new V3(), U: new V3(), wide: 2.35, agents: false, guard: 0, dash: 0 };
+  function crew() {
+    R0.on = roams();
+    aim(ship.yaw, ship.pitch, R0.F);
+    R0.R.set(1, 0, 0).applyQuaternion(lens.q);
+    R0.U.set(0, 1, 0).applyQuaternion(lens.q);
+    R0.wide = view.tall ? 1.8 : 2.35;
+    R0.dash = Math.min(1, guide.dash || 0);
+    R0.agents = got('agents');
+    R0.guard = got('guard') && mode === 'hand' ? 1 - ramp(gifts.brush || 0, 10, 52) : 0;
+    return R0;
   }
 
   // ---------- light over it: the page's own figures (engine.js), drawn into the same picture ----------
@@ -1893,13 +2102,13 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // (i: the world it is, -1 the gate; -2 a place of another area, which only who flies by hand
   // is shown)
   const AREAS = ['inicio', 'historia', 'projetos', 'ai-governada', 'contato'], AREA = { historia: 'Linha do tempo', projetos: 'Projetos', 'ai-governada': 'AI Governada' };
-  const marked = [...WORLDS.map((w, i) => ({ c: w.c, r: w.r, i, n: String(i + 1).padStart(2, '0'), name: shorts[i], place: chart.world(i) })), { c: GATE.c, r: GATE.r * 1.1, i: -1, n: '', name: 'AI Governada', place: null }, ...chart.places.filter((o) => !o.world).map((o) => ({ c: o.c, r: o.r, i: -2, n: '', name: o.name, place: o }))].map((o) => {
+  const marked = [...WORLDS.map((w, i) => ({ c: w.c, r: w.r, i, n: String(i + 1).padStart(2, '0'), name: shorts[i], place: chart.world(i) })), { c: GATE.c, r: GATE.r * 1.1, i: -1, n: '', name: 'AI Governada', place: null }, ...relics.cores.map((C) => ({ c: C.c, r: 5, i: -3, n: '', name: 'Sinal de IA', place: null, relic: C })), ...chart.places.filter((o) => !o.world).map((o) => ({ c: o.c, r: o.r, i: -2, n: '', name: o.name, place: o }))].map((o) => {
     o.el = make('button', `mark${o.i === -1 ? ' is-gate' : ''}`, `<i class="mark-box"></i><span class="mark-tag mono"><b>${o.n ? `<em>${o.n}</em> ` : ''}${o.name}</b><small></small></span><svg class="mark-arrow" viewBox="0 0 16 16"><path d="M4 2l8 6-8 6z"/></svg>`, { type: 'button', tabindex: '-1' });
     o.word = o.el.querySelector('b');
-    o.off = o.i === -2;
+    o.off = o.i <= -2;
     o.far = o.el.querySelector('small');
     o.tag = o.el.querySelector('.mark-tag');
-    hear(o.el, 'click', () => { if (held) return; if (mode === 'hand') visit(o.place || chart.at(6)); else if (o.i === -1) { if (api.onGate) api.onGate(); } else if (o.i >= 0) ask(o.i); });
+    hear(o.el, 'click', () => { if (held || o.relic) return; if (mode === 'hand') visit(o.place || chart.at(6)); else if (o.i === -1) { if (api.onGate) api.onGate(); } else if (o.i >= 0) ask(o.i); });
     marks.append(o.el);
     return o;
   });
@@ -1909,11 +2118,13 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // away.) Of those out of sight, the two nearest and those two areas.
   function choose(here) {
     const by = mode === 'hand', best = {};
-    if (!by) { for (const o of marked) { o.off = o.i === -2; call(o, o.name, o.n); } return; }
+    if (!by) { for (const o of marked) { o.off = o.i <= -2; call(o, o.name, o.n); } return; }
     for (const o of marked) if (o.place && (!best[o.place.id] || o.place.d < best[o.place.id].place.d)) best[o.place.id] = o;
     const at1 = AREAS.indexOf(here.id);
     for (const o of marked) {
       o.points = false;
+      // (a core, once it is near enough to be heard; the next one from anywhere, to who can search)
+      if (o.relic) { const C = o.relic, sees = got('search') && C === gifts.near; o.off = C.got || relics.taking || (C.d > 640 && !sees); o.points = !o.off; continue; }
       if (!o.place) { o.off = Math.min(best.projetos.place.d, best['ai-governada'].place.d) > 1300; call(o, 'Portal'); continue; }
       const B = best[o.place.id], far = !!AREA[o.place.id] && B.place.d > 640, by1 = Math.abs(AREAS.indexOf(o.place.id) - at1);
       o.off = by1 > 1 || (far && B !== o);
@@ -1953,7 +2164,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   const bar = make('div', 'flight-bar');
   bar.append(route);
   stage.append(bar);
-  const deckEl = stage.querySelector('.deck'), keepOff = [stage.querySelector('.work-head'), deckEl, route, help, controls.key, controls.tilt, controls.near, controls.fire];
+  const deckEl = stage.querySelector('.deck'), keepOff = [stage.querySelector('.work-head'), deckEl, route, help, controls.key, controls.tilt, controls.near, controls.fire, controls.dash, controls.gift];
   nodes.forEach((n) => {
     const cta = n.querySelector('.cta');
     n.ctaWas = cta.textContent;
@@ -1961,6 +2172,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     cta.after(make('span', 'flight-hint', 'ou <kbd>E</kbd>', { 'aria-hidden': 'true' }));
   });
   const coarse = matchMedia('(hover: none), (pointer: coarse)'), thumbs = coarse.matches ? createThumb({ space, root: controls.root }) : null, fireKey = coarse.matches ? createFire({ space, button: controls.fire }) : null;
+  let dashKey = null; // (once there is a use for it)
+  controls.dashes(got('thrust'));
   // a world asked for: there already, in; or on its way
   function ask(i) {
     if (mode === 'dive' || mode === 'inside' || mode === 'rise') return;
@@ -1995,16 +2208,36 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   }
   // the line of help, by who flies
   let helps = false, starts = false;
+  // The line says as much as there is room for: over the projects their stops stand at its
+  // left, and it is never on them. (list: what it may say, the fullest first)
+  const gauge = make('p', controls.help.className, '', { 'aria-hidden': 'true', style: 'position: absolute; right: 0; left: auto; bottom: 0; width: max-content; white-space: nowrap; visibility: hidden' });
+  controls.bar.append(gauge);
+  let fitFor = '', fitAs = '';
+  function fit(list) {
+    const over = api.pinned && stage.classList.contains('is-live'), as = `${view.w} ${over} ${document.fonts ? document.fonts.status : ''} ${list[0]}`;
+    if (as === fitFor) return fitAs;
+    const stops1 = over ? route.querySelector('ol').getBoundingClientRect() : null, edge = controls.bar.getBoundingClientRect().right;
+    const room = edge - (stops1 && stops1.width && getComputedStyle(route.parentNode).visibility !== 'hidden' ? stops1.right + 28 : view.w - edge);
+    fitFor = as;
+    for (fitAs of list) { gauge.innerHTML = fitAs; if (gauge.getBoundingClientRect().width <= room) break; }
+    gauge.textContent = '';
+    return fitAs;
+  }
   function say() {
     const touch = coarse.matches, over2 = api.pinned && s > 4.5 && s < 5.04;
     const WASD = '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>';
     if (note && clock > note.till) note = null;
-    const t = note ? note.t : mode === 'hand'
+    const byHand = (last) => {
+      const fire = '<kbd>Espaço</kbd> atira', fast = '<kbd>Shift</kbd> turbo', more = got('thrust') ? ['<kbd>Q</kbd> impulso'] : [];
+      return [[`${WASD} ou mouse`, fire, fast, ...more, last], [`${WASD} ou mouse`, fire, fast, ...more], [WASD, fire, fast, ...more], [WASD, fire, ...more], [WASD, fire], [`${WASD} para pilotar`]].map((q) => q.join(' · '));
+    };
+    const line = note ? note.t : mode === 'hand'
       ? lost ? 'Longe demais: voltando para a rota'
         : course ? `Rota: ${course.to.name} · ${touch ? (tilt.on ? 'incline para pilotar' : 'arraste para pilotar') : 'role para acelerar'}`
-          : touch ? (tilt.on ? 'Incline para guiar · segure a tela: turbo' : 'Arraste para guiar · solte e ele pousa') : `${WASD} ou mouse · <kbd>Espaço</kbd> atira · <kbd>Shift</kbd> turbo · role ${game ? 'para a próxima parada' : 'a página para pousar'}`
+          : touch ? (tilt.on ? 'Incline para guiar · segure a tela: turbo' : 'Arraste para guiar · solte e ele pousa') : byHand(`role ${game ? 'para a próxima parada' : 'a página para pousar'}`)
       : mode === 'home' ? (landing.name ? `Pousando: ${landing.name}` : 'Voltando para a página')
-        : touch ? (game ? 'Segure a tela para pilotar' : 'Toque num mundo para voar até ele') : game && !over2 && s >= 0.3 ? `${WASD} para pilotar` : `Segure o mouse ou use ${WASD} para pilotar`;
+        : touch ? (game ? 'Segure a tela para pilotar' : 'Toque num mundo para voar até ele') : game && !over2 && s >= 0.3 ? `${WASD} para pilotar` : [`Segure o mouse ou use ${WASD} para pilotar`, `${WASD} para pilotar`];
+    const t = Array.isArray(line) ? fit(line) : line;
     // (how it is done is said in full at the start, over the projects and to who is flying;
     // over an area with text of its own, in short)
     const h = mode === 'hand' || mode === 'home' || over2 || (touch ? game && s < 4.98 : game || (!O_stacked && s < 0.3));
@@ -2040,7 +2273,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     const tq = titleEl.getBoundingClientRect();
     titleBox[0] = tq.left; titleBox[1] = tq.top; titleBox[2] = tq.right; titleBox[3] = tq.bottom;
     for (const n of keepOff) {
-      if ((n === deckEl && near < 0) || (n === controls.fire && !(fireKey && controls.armed))) continue;
+      if ((n === deckEl && near < 0) || (n === controls.fire && !(fireKey && controls.armed)) || (n === controls.dash && !(dashKey && controls.armed && got('thrust'))) || (n === controls.gift && !controls.given)) continue;
       const q = n.getBoundingClientRect();
       if (q.width) tagRects.push([q.left - 10, q.top - 6, q.right + 10, q.bottom + 6]);
     }
@@ -2107,6 +2340,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
         if (x > headBox[0] && x < headBox[2] && y > headBox[1] && y < headBox[3]) y = headBox[3];
         // (nor on the card of the world it is at)
         under = near >= 0 && x > deckBox[0] && x < deckBox[2] && y > deckBox[1] && y < deckBox[3];
+        // (nor on the guide: by its side)
+        if (by && Math.abs(x - guide.x) < 0.5 * guide.h + 28 && Math.abs(y - guide.y) < 0.6 * guide.h + 22) x = guide.x + (x < guide.x ? -1 : 1) * (0.5 * guide.h + 28);
         // (its own world, gone by: over it, then)
         if (under && o.i === near) { y = deckBox[1] - 12; under = false; }
       }
@@ -2177,11 +2412,20 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   const KEYS = { KeyW: 'go', KeyA: 'left', KeyD: 'right', KeyS: 'brake', ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', ShiftLeft: 'boost', ShiftRight: 'boost' };
   const typing = (t) => t && t.closest && t.closest('input, textarea, select, [contenteditable]');
   hear(window, 'keydown', (e) => {
-    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || !free()) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
+    // (the space bar fires, wherever it is, and does nothing else: not even move the page.
+    // A key of the page that has the focus is pressed by it, as ever, unless it is in the air)
+    if (e.code === 'Space' && game && clear && (mode === 'hand' || !(e.target.closest && e.target.closest('a, button, summary, video, [role="tab"]')))) {
+      e.preventDefault();
+      if (!e.repeat && free()) trigger(e.code);
+      return;
+    }
+    if (e.defaultPrevented || !free()) return;
     if (e.code === 'KeyE' && near >= 0 && api.pinned) { e.preventDefault(); enter(near); return; }
     if (e.code === 'KeyE' && mode === 'hand' && controls.offered) { e.preventDefault(); land(controls.offered); return; }
     if (e.code === 'Escape' && mode === 'hand') { land(out.near || chart.nearest(ship.p, out.here)); return; }
-    if (e.code === 'KeyF' || (e.code === 'Space' && mode === 'hand')) { e.preventDefault(); if (!e.repeat) trigger(e.code); return; }
+    if (e.code === 'KeyF') { e.preventDefault(); if (!e.repeat) trigger(e.code); return; }
+    if (e.code === 'KeyQ' && got('thrust')) { e.preventDefault(); if (!e.repeat) dash(); return; }
     const k = KEYS[e.code];
     if (!k) return;
     // (Shift alone is no reason to; and where the page has a scroll of its own, the arrows
@@ -2249,17 +2493,20 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   hear(document, 'contextmenu', (e) => { if (mode === 'hand') e.preventDefault(); });
   // (the key on the screen: held, it goes on; asked for by a keyboard or a reader, a few)
   // (and slid from there it is the stick as well: one thumb is enough for both)
-  hear(controls.fire, 'pointerdown', (e) => {
+  const pressed = (n, f) => hear(n, 'pointerdown', (e) => {
     e.preventDefault();
     if (!free() || e.button !== 0) return;
-    try { controls.fire.setPointerCapture(e.pointerId); } catch (x) { /* gone already */ }
-    trigger('key', 2);
+    try { n.setPointerCapture(e.pointerId); } catch (x) { /* gone already */ }
+    f();
     if (hold || press) return;
     press = { x: e.clientX, y: e.clientY, id: e.pointerId, t: performance.now(), rest: false, off: false, touch: e.pointerType !== 'mouse', far: 0, key: true };
     grab();
   });
+  pressed(controls.fire, () => trigger('key', 2));
+  pressed(controls.dash, dash);
   for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) hear(controls.fire, n, () => letOff('key'));
   hear(controls.fire, 'click', (e) => { if (e.detail === 0) trigger(null, 3); });
+  hear(controls.dash, 'click', (e) => { if (e.detail === 0) dash(); });
 
   // ---------- out ----------
   const api = {
@@ -2299,10 +2546,10 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     get seen() { return visited.size; },
     // the page's cards, to stand in the space (flight-objects.js); laid out again; let go of
     set typing(v) { objects.typing = v; },
-    furnish(dom) { objects.furnish(dom); objects.lay(); }, relay: objects.lay, letGo: objects.free, send: objects.send,
+    furnish(dom) { objects.furnish({ ...dom, gift: controls.gift }); objects.lay(); }, relay: objects.lay, letGo: objects.free, send: objects.send,
     // the pad on the screen: { x, y } and how large it is to what it was at rest
     pad() { const T = objects.things.find((q) => q.name === 'pad'); if (!T.o) return null; project(T.top, a); return { x: (a.x * 0.5 + 0.5) * view.w, y: (0.5 - a.y * 0.5) * view.h, z: a.z, d: T.d }; },
-    dbg: { tilt, stick, gun, trigger, letOff, get hold() { return hold; }, aimAt(p) { a.subVectors(p, ship.p); ship.yaw = cam.yaw = yawOf(a); ship.pitch = cam.pitch = pitchOf(a); }, E, out, chart, marked, controls, takeOff, land, voyageAt, get landing() { return landing; }, objects, ship, cam, lens, cut, voyage, space, key, quality, view, slot, get leg() { return leg; }, get course() { return course; }, get ways() { return ways; }, get clock() { return clock; } },
+    dbg: { tilt, stick, gun, trigger, letOff, gifts, relics, dash, space, get hold() { return hold; }, aimAt(p) { a.subVectors(p, ship.p); ship.yaw = cam.yaw = yawOf(a); ship.pitch = cam.pitch = pitchOf(a); }, E, out, chart, marked, controls, takeOff, land, voyageAt, get landing() { return landing; }, objects, ship, cam, lens, cut, voyage, space, key, quality, view, slot, get leg() { return leg; }, get course() { return course; }, get ways() { return ways; }, get clock() { return clock; } },
   };
   guide.sun = SUN;
   resize(window.innerWidth, window.innerHeight);

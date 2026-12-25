@@ -2,8 +2,8 @@
 # their own. Sizes are its own; flight-objects.js says how big and where each one stands.
 from kit import *
 
-ALL = ['wheel', 'forge', 'comb', 'mind', 'drone', 'gate', 'decks', 'levels', 'table', 'dish', 'pad', 'slate', 'key', 'bits']
-REACH = {'wheel': 2.6, 'forge': 2.0, 'comb': 2.2, 'mind': 2.4, 'drone': 0.5, 'gate': 1.4, 'decks': 1.6, 'levels': 1.4, 'table': 1.2, 'dish': 2.2, 'pad': 1.6, 'slate': 0.25, 'key': 0.16, 'bits': 0.16}  # how far around a point looks for what shades it
+ALL = ['wheel', 'forge', 'comb', 'mind', 'drone', 'gate', 'decks', 'levels', 'table', 'dish', 'pad', 'slate', 'key', 'bits', 'relic']
+REACH = {'wheel': 2.6, 'forge': 2.0, 'comb': 2.2, 'mind': 2.4, 'drone': 0.5, 'gate': 1.4, 'decks': 1.6, 'levels': 1.4, 'table': 1.2, 'dish': 2.2, 'pad': 1.6, 'slate': 0.25, 'key': 0.16, 'bits': 0.16, 'relic': 0.45}  # how far around a point looks for what shades it
 
 
 def sectors(n, M, r0, r1, nr, na, a0=0.0, a1=TAU, gap=0.035, thick=(0.03, 0.09), mats=((WHITE, 8), (GRAPHITE, 2), (METAL, 1)), skip=0.05, seg=3, bevel=0.018):
@@ -1126,4 +1126,118 @@ def bits():
     out.append(n)
     # (each shaded by itself: laid out apart)
     for i, n in enumerate(out): n.origin = Vector((i * 8.0, 0, 0))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# What the robot finds out there (flight-relics.js): a heart, one of five, in an armoured
+# cage that opens in two, two rings turning round it. The hearts stand up, facing the page;
+# the same sign, lying down, is what the key it brings has on it.
+# ---------------------------------------------------------------------------
+def relic():
+    I = Matrix()
+    R = 1.0
+    out = []
+    for name, seed, s in (('capa', 201, 1), ('capb', 202, -1)):
+        n = Node(name, seed)
+        U = I if s > 0 else RX(math.pi)
+        # its ribs, a plate over each, and where they meet
+        for k in range(4):
+            M = U @ RZ(k * TAU / 4 + TAU / 8) @ RX(math.pi / 2)
+            a, b = math.radians(9), math.radians(68)
+            n.lathe(M, [(R - 0.075, -0.075), (R - 0.045, -0.10), (R + 0.02, -0.10), (R + 0.04, -0.08), (R + 0.04, 0.08), (R + 0.02, 0.10), (R - 0.045, 0.10), (R - 0.075, 0.075)], 14, GRAPHITE, a, b, close=True)
+            n.wrap(M, R + 0.04, -0.082, 0.082, 1, 4, gap=0.03, thick=(0.035, 0.06), mats=((WHITE, 5), (WHITE, 2), (METAL, 1)), skip=0, seg=3, a0=a + 0.03, a1=b - 0.02, bevel=0.014)
+            n.lathe(M, [(R - 0.077, -0.022, GRAPHITE), (R - 0.092, -0.022, AMBER), (R - 0.092, 0.022, GRAPHITE), (R - 0.077, 0.022, GRAPHITE)], 10, AMBER, a + 0.10, b - 0.22)
+            for q in (1, -1): n.lathe(M, [(R - 0.02, q * 0.13 - 0.016), (R + 0.012, q * 0.13 - 0.016), (R + 0.012, q * 0.13 + 0.016), (R - 0.02, q * 0.13 + 0.016)], 12, COPPER, a, b, close=True)
+            # the foot of it, that locks onto the other half's
+            F = U @ RZ(k * TAU / 4 + TAU / 8) @ T(R - 0.01, 0, 0.085)
+            n.box(F, 0.20, 0.30, 0.13, WHITE, 0.03, 2)
+            n.box(F @ T(0, 0, -0.045), 0.22, 0.17, 0.06, METAL, 0.012)
+            n.box(F @ T(0.103, 0, 0.012), 0.012, 0.16, 0.026, AMBER, 0.003)
+        P = U @ T(0, 0, R * 0.80)
+        n.lathe(P, [(0.20, -0.06, GRAPHITE), (0.44, -0.10, GRAPHITE), (0.50, -0.05, METAL), (0.50, 0.03, WHITE), (0.42, 0.13, WHITE), (0.33, 0.175, GRAPHITE), (0.29, 0.16, AMBER), (0.26, 0.16, GRAPHITE), (0.24, 0.20, METAL), (0.15, 0.225, GRAPHITE), (0.11, 0.17, DARK), (0.0, 0.17, DARK)], 40)
+        n.lathe(P, [(0.0, -0.06, TEAL), (0.16, -0.05, TEAL), (0.20, -0.02, METAL), (0.20, 0.02, METAL)], 24, TEAL)
+        for k in range(8):
+            G = P @ RZ(k * TAU / 8) @ T(0.485, 0, 0.0)
+            n.box(G, 0.07, 0.13, 0.11, GRAPHITE if k % 2 else METAL, 0.014)
+        n.clutter(P @ T(0, 0, 0.13), 0.52, 0.52, 5, (0.05, 0.12), (0.03, 0.08))
+        out.append(n)
+    # the rings
+    for name, seed, r, w in (('ringa', 203, 1.34, 0.15), ('ringb', 204, 1.60, 0.12)):
+        n = Node(name, seed)
+        h = w * 0.55
+        n.lathe(I, [(r - h / 2, -w / 2 + 0.02), (r - h / 2 + 0.02, -w / 2), (r + h / 2 - 0.02, -w / 2), (r + h / 2, -w / 2 + 0.02), (r + h / 2, w / 2 - 0.02), (r + h / 2 - 0.02, w / 2), (r - h / 2 + 0.02, w / 2), (r - h / 2, w / 2 - 0.02)], 72, GRAPHITE, close=True)
+        n.wrap(I, r + h / 2, -w / 2 + 0.025, w / 2 - 0.025, 1, 22, gap=0.022, thick=(0.012, 0.028), mats=((WHITE, 6), (METAL, 2), (GRAPHITE, 2)), skip=0.10, seg=2, bevel=0.008)
+        for k in range(10):
+            a = TAU * k / 10
+            n.lathe(I, [(r - h / 2 + 0.004, -0.016, GRAPHITE), (r - h / 2 - 0.010, -0.016, AMBER), (r - h / 2 - 0.010, 0.016, GRAPHITE), (r - h / 2 + 0.004, 0.016, GRAPHITE)], 4, AMBER, a, a + TAU / 10 * 0.55)
+        for k in range(2):
+            F = RZ(math.pi * k + (math.pi / 2 if name == 'ringb' else 0)) @ T(r, 0, 0) @ RY(math.pi / 2)
+            n.box(F, w * 1.7, w * 2.3, h * 2.0, WHITE, 0.02, 2)
+            n.cyl(F @ T(0, 0, h * 0.9), w * 0.40, 0.09, 16, METAL, 0.012)
+            n.cyl(F @ RX(math.pi) @ T(0, 0, h * 0.8), w * 0.30, 0.12, 14, METAL, 0.012)
+        out.append(n)
+    # the hearts: the same front and back, lit on both
+    rows = lambda t=1.0, lit=TEAL: [(-0.040, -0.15 * t, lit), (-0.012, -0.115 * t, lit), (0.0, -0.085 * t, METAL), (0.028, -0.05 * t, GRAPHITE), (0.028, 0.05 * t, METAL), (0.0, 0.085 * t, lit), (-0.012, 0.115 * t, lit), (-0.040, 0.15 * t, lit)]
+    def sign(n, pts, w=None, t=1.0):
+        P = strokeline(pts, w) if w else pts
+        loft(n, rows(t), lambda e: further(P, e), TEAL, TEAL)
+    def ring(n, c, a, b, t=1.0, k=40, mat=TEAL):
+        n.lathe(T(c[0], c[1], 0), [(a, -0.12 * t, METAL), (a + 0.03, -0.14 * t, mat), (b - 0.03, -0.14 * t, METAL), (b, -0.12 * t, GRAPHITE), (b, 0.12 * t, METAL), (b - 0.03, 0.14 * t, mat), (a + 0.03, 0.14 * t, METAL), (a, 0.12 * t, GRAPHITE)], k, mat, close=True)
+    def ball(n, c, r, mat=TEAL):
+        n.lathe(T(c[0], c[1], 0), [(0, -r, mat)] + [(r * math.cos(q), r * math.sin(q), mat) for q in [(-72 + 18 * i) * math.pi / 180 for i in range(9)]] + [(0, r, mat)], 20, mat)
+    hearts = []
+    # 0 thrust: two chevrons, one after the other
+    n = Node('h0', 210)
+    for y in (0.20, -0.20): sign(n, [(-0.40, y - 0.22), (0, y + 0.16), (0.40, y - 0.22)], 0.17)
+    hearts.append(n)
+    # 1 search: a sight, and what it has found in it
+    n = Node('h1', 211)
+    ring(n, (0, 0), 0.33, 0.46)
+    ball(n, (0, 0), 0.16)
+    for k in range(4): n.box(RZ(k * TAU / 4) @ T(0.50, 0, 0), 0.20, 0.075, 0.13, METAL if k % 2 else WHITE, 0.018)
+    hearts.append(n)
+    # 2 agents: one that decides, three at work for it
+    n = Node('h2', 212)
+    ball(n, (0, 0), 0.19)
+    for k in range(3):
+        a = TAU * k / 3 + math.pi / 2
+        c = (0.44 * math.cos(a), 0.44 * math.sin(a))
+        n.bar((0.17 * math.cos(a), 0.17 * math.sin(a), 0), (0.36 * math.cos(a), 0.36 * math.sin(a), 0), 0.055, METAL, 0.01)
+        ball(n, c, 0.115)
+        ring(n, c, 0.135, 0.185, 0.6, 24, METAL)
+    hearts.append(n)
+    # 3 a chain of thought: one step leads to the next
+    n = Node('h3', 213)
+    st = [(-0.42, -0.26), (-0.14, 0.24), (0.14, -0.16), (0.42, 0.30)]
+    for p, q in zip(st, st[1:]): n.bar((*p, 0), (*q, 0), 0.075, METAL, 0.012)
+    for i, c in enumerate(st):
+        r = 0.115 + 0.022 * i
+        loft(n, rows(0.95), lambda e, c=c, r=r: further([(c[0], c[1] - r), (c[0] + r, c[1]), (c[0], c[1] + r), (c[0] - r, c[1])], e), TEAL, TEAL)
+    hearts.append(n)
+    # 4 guardrails: a shield, a smaller one in it
+    n = Node('h4', 214)
+    sh = lambda k: [(0, -0.50 * k), (0.30 * k, -0.24 * k), (0.40 * k, 0.06 * k), (0.40 * k, 0.36 * k), (0, 0.50 * k), (-0.40 * k, 0.36 * k), (-0.40 * k, 0.06 * k), (-0.30 * k, -0.24 * k)]
+    A, B = sh(1.0), sh(0.70)
+    for z, s in ((0.0, 1), (0.0, -1)):
+        # (a frame: its outside, its face, its inside)
+        P = [[(0.0, 0.0, METAL), (0.0, 0.085, METAL), (-0.03, 0.12, TEAL)], [(0.03, 0.12, METAL), (0.0, 0.085, GRAPHITE), (0.0, 0.0, GRAPHITE)]]
+        L = [[n.bm.verts.new((x, y, s * h)) for x, y in further(A, e)] for e, h, _ in P[0]] + [[n.bm.verts.new((x, y, s * h)) for x, y in further(B, e)] for e, h, _ in P[1]]
+        mats = [m for _, _, m in P[0]] + [m for _, _, m in P[1]]
+        for (a, b), m in zip(zip(L, L[1:]), mats):
+            for i in range(8):
+                q = (a[i], a[(i + 1) % 8], b[(i + 1) % 8], b[i])
+                n.bm.faces.new(q if s > 0 else q[::-1]).material_index = m
+    sign(n, sh(0.42), None, 0.9)
+    hearts.append(n)
+    for n in hearts:
+        for v in n.bm.verts: v.co = RX(math.pi / 2) @ v.co
+    # the cap of the key that thrusts: dark, its sign a lamp, a ring of them under its edge
+    n = Node('dashc', 215)
+    n.lathe(Matrix(), [(0.0, -0.10, GRAPHITE), (0.455, -0.10, GRAPHITE), (0.455, 0.055, METAL), (0.430, 0.090, METAL), (0.395, 0.098, GRAPHITE), (0.372, 0.080, DARK), (0.0, 0.080, DARK)], 48, DARK)
+    for q in range(12): n.box(RZ(q * TAU / 12) @ T(0.340, 0, 0.086), 0.026, 0.095, 0.016, AMBER, 0.005)
+    up1 = [(0.026, 0.07, GRAPHITE), (0.026, 0.105, METAL), (0.008, 0.125, GRAPHITE), (-0.008, 0.120, AMBER), (-0.012, 0.155, AMBER), (-0.028, 0.175, AMBER)]
+    for y in (0.095, -0.095): loft(n, up1, lambda e, y=y: further(strokeline([(-0.185, y - 0.095), (0, y + 0.075), (0.185, y - 0.095)], 0.088), e), GRAPHITE, AMBER)
+    out += hearts + [n]
+    for i, n in enumerate(out[2:]): n.origin = Vector(((i + 1) * 9.0, 0, 0))
     return out

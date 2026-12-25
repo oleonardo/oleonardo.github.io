@@ -14,7 +14,7 @@ const SHOT = { v: 860, life: 1.35, long: 21 };
 // Light, drawn
 // ---------------------------------------------------------------------------
 // A streak from a to b, facing us, however it goes; never thinner than can be seen.
-const STREAK = `
+export const STREAK = `
 uniform float uAspect, uPxH;
 varying vec2 vU;
 void streak(vec3 a3, vec3 b3, float wide) {
@@ -35,19 +35,20 @@ void streak(vec3 a3, vec3 b3, float wide) {
 const BOLT_VS = `
 attribute vec4 aA; // its tail; how bright it is
 attribute vec4 aB; // its head; how wide
-varying float vK;
+attribute float aC; // whose: 0 the guide's, 1 an agent's
+varying float vK, vC;
 ${STREAK}
-void main() { vK = aA.w; if (aA.w <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; } streak(aA.xyz, aB.xyz, aB.w); }
+void main() { vK = aA.w; vC = aC; if (aA.w <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; } streak(aA.xyz, aB.xyz, aB.w); }
 `;
 const BOLT_FS = `
 varying vec2 vU;
-varying float vK;
+varying float vK, vC;
 void main() {
   // (never below nothing: at the very edge of it the corners' values run on past them)
   float x = vU.x * vU.x, u = clamp(vU.y * 0.5 + 0.5, 0.0, 1.0), tail = pow(u, 1.7);
   float cap = smoothstep(1.0, 0.80, u);
-  vec3 c = vec3(1.0, 0.86, 0.62) * exp(-x * 26.0) * 15.0 * tail * cap;
-  c += vec3(1.0, 0.40, 0.075) * exp(-x * 4.5) * smoothstep(1.0, 0.6, x) * 3.4 * tail * smoothstep(1.0, 0.70, u);
+  vec3 c = mix(vec3(1.0, 0.86, 0.62), vec3(0.62, 1.0, 0.92), vC) * exp(-x * 26.0) * 15.0 * tail * cap;
+  c += mix(vec3(1.0, 0.40, 0.075), vec3(0.06, 0.80, 0.64), vC) * exp(-x * 4.5) * smoothstep(1.0, 0.6, x) * 3.4 * tail * smoothstep(1.0, 0.70, u);
   gl_FragColor = vec4(c * vK, 1.0);
 }
 `;
@@ -221,7 +222,7 @@ export function createShots({ scene, time, sun, low, field, bodies, hoops }) {
   const sparks = lot(N.sparks, { aFrom: 4, aFly: 4, aHow: 4 }, SPARK_VS, SPARK_FS, 16);
   const puffs = lot(N.puffs, { aFrom: 4, aFly: 4, aHow: 4 }, PUFF_VS, PUFF_FS, 15, OVER);
   const rings = lot(N.rings, { aFrom: 4, aUp: 4, aSize: 1 }, RING_VS, RING_FS, 13, ADD, new THREE.PlaneGeometry(2, 2, 14, 14));
-  const lines = lot(N.bolts, { aA: 4, aB: 4 }, BOLT_VS, BOLT_FS, 17);
+  const lines = lot(N.bolts, { aA: 4, aB: 4, aC: 1 }, BOLT_VS, BOLT_FS, 17);
 
   const R = Math.random, d = new V3(), e = new V3(), zero = new V3();
   function puff(kind, p, v, s0, s1, life) {
@@ -249,10 +250,12 @@ export function createShots({ scene, time, sun, low, field, bodies, hoops }) {
 
   // ---------- fired ----------
   const bolts = [];
-  // from, the way (of length 1), and how fast who fires it is going
-  function fire(from, dir, v) {
+  // from, the way (of length 1), and how fast who fires it is going; to: the rock it goes
+  // after, if it can (the search: flight-relics.js); agent: fired by one of those
+  function fire(from, dir, v, { to = null, agent = false } = {}) {
     if (bolts.length >= N.bolts) bolts.shift();
-    bolts.push({ p: from.clone(), from: from.clone(), dir: dir.clone(), v: dir.clone().multiplyScalar(SHOT.v).add(v), t: 0, gone: 0 });
+    bolts.push({ p: from.clone(), from: from.clone(), dir: dir.clone(), v: dir.clone().multiplyScalar(SHOT.v).add(v), t: 0, gone: 0, to, agent });
+    if (agent) return;
     puff(0, from, v, 0.45, 1.0, 0.075);
     field.lamp(from, 0.7, 22, 16, 0);
   }
@@ -267,6 +270,11 @@ export function createShots({ scene, time, sun, low, field, bodies, hoops }) {
       B.t += dt;
       if (B.gone || B.t > SHOT.life) { bolts.splice(i, 1); continue; }
       const L = B.v.length(), way = e.copy(B.v).divideScalar(L), far = L * dt;
+      if (B.to) {
+        // (round to it, till it has gone by or that is no more)
+        d.subVectors(B.to.p, B.p).normalize();
+        if (B.to.gone || d.dot(way) < 0.2) B.to = null; else { way.lerp(d, damp(11, dt)).normalize(); B.v.copy(way).multiplyScalar(L); }
+      }
       const hit = field.cast(B.p, way, far + 2, 1.1);
       let reach = hit ? hit.t : far, W = null;
       for (const w of bodies) {
@@ -299,16 +307,18 @@ export function createShots({ scene, time, sun, low, field, bodies, hoops }) {
     for (let i = 0; i < N.bolts; i++) {
       const B = bolts[i];
       if (!B) { aA.setW(i, 0); continue; }
-      const long = Math.min(SHOT.long, B.p.distanceTo(B.from));
+      const long = Math.min(SHOT.long * (B.agent ? 0.6 : 1), B.p.distanceTo(B.from));
       e.copy(B.v).normalize();
       aA.setXYZW(i, B.p.x - e.x * long, B.p.y - e.y * long, B.p.z - e.z * long, Math.min(1, (SHOT.life - B.t) * 5));
-      aB.setXYZW(i, B.p.x, B.p.y, B.p.z, 0.34);
+      aB.setXYZW(i, B.p.x, B.p.y, B.p.z, B.agent ? 0.22 : 0.34);
+      lines.A.aC.setX(i, B.agent ? 1 : 0);
     }
     lines.sent();
   }
 
   // ---------- where they land ----------
-  function strike(hit, way) {
+  // (hard: as much as so many of them)
+  function strike(hit, way, hard = 1) {
     const o = hit.o, p = H.copy(hit.p), v = o.v || zero;
     const out = new V3().copy(hit.n).addScaledVector(way, -0.35).normalize();
     puff(0, p, v, 1.2, 2.8 + o.r * 0.08, 0.12);
@@ -316,7 +326,7 @@ export function createShots({ scene, time, sun, low, field, bodies, hoops }) {
     shower(p, out, low ? 7 : 16, 62, 0.07, v);
     field.chips(p, low ? 2 : 4, 0.34 + Math.min(0.5, o.r * 0.04), v, 13, 0.3, out, o.kind);
     field.lamp(p, 1.1, 14 + o.r, 7);
-    if (field.strike(hit, way)) blow(o, way); else if (on.hit) on.hit(o, p);
+    if (field.strike(hit, way, hard)) blow(o, way); else if (on.hit) on.hit(o, p);
   }
   // one of them goes to pieces: thrown off (way), or run into
   function blow(o, way = zero) {
@@ -349,5 +359,5 @@ export function createShots({ scene, time, sun, low, field, bodies, hoops }) {
   // something small burning up, far off: a line of light, gone again
   function meteor(p, v, life) { spark(p, v, life, 0.5, 0.9, 0.05, 0.22); sparks.sent(); }
 
-  return { fire, blow, step, on, meteor, bolts, SHOT, get busy() { return bolts.length > 0; } };
+  return { fire, blow, strike, spark, sent: () => sparks.sent(), lamp: field.lamp, step, on, meteor, bolts, SHOT, get busy() { return bolts.length > 0; } };
 }

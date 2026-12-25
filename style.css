@@ -2370,13 +2370,83 @@ html[data-sound="on"] .sound-bars i {
   height: 92px;
 }
 
+/* (over it, smaller: the one it thrusts with, once that has been found) */
+.dash-btn {
+  right: 22px;
+  bottom: 222px;
+  width: 64px;
+  height: 64px;
+}
+
+/* (a phone on its side: over it there is no room, so it is by its side, the thumb's way in) */
+@media (max-height: 560px) {
+  .dash-btn {
+    right: 108px;
+    bottom: 118px;
+  }
+}
+
+.dash-btn canvas {
+  width: 76px;
+  height: 76px;
+}
+
 @media (hover: none), (pointer: coarse) {
-  .is-out.has-fire .fire-btn.is-thing {
+  .is-out.has-fire .fire-btn.is-thing:not(.dash-btn),
+  .is-out.has-fire.has-dash .dash-btn.is-thing {
     opacity: 1;
     visibility: visible;
     transition: opacity 0.3s ease, visibility 0s;
     pointer-events: auto;
   }
+}
+
+/* what the guide has just been given, for a moment: its card is the ship's, and so is what
+   turns in the hollow at its left (flight-objects.js: stepGift) */
+.gift {
+  position: absolute;
+  bottom: clamp(96px, 15vh, 140px);
+  left: var(--gutter);
+  display: grid;
+  align-content: center;
+  gap: 5px;
+  width: min(392px, calc(100vw - 2 * var(--gutter)));
+  min-height: 118px;
+  padding: 20px 26px 21px 104px;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.35s ease, visibility 0s linear 0.35s;
+}
+
+.gift.is-on {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.5s ease 0.12s, visibility 0s;
+}
+
+.gift p {
+  margin: 0;
+}
+
+.gift-count {
+  color: var(--amber);
+  font-size: var(--t-label);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.gift-name {
+  color: var(--foam);
+  font-size: 25px;
+  font-weight: 700;
+  font-stretch: 75%;
+  line-height: 1.05;
+}
+
+.gift-say {
+  color: var(--mist);
+  font-size: var(--t-note);
+  line-height: 1.45;
 }
 
 /* at a place: the way in */
@@ -2505,6 +2575,7 @@ html[data-sound="on"] .sound-bars i {
     font-size: var(--t-note);
   }
 
+  .has-flight .work-stage.has-gift .work-lead,
   .has-flight .work-stage.has-near .work-lead {
     opacity: 0;
     transition: opacity 0.4s ease;
@@ -2600,6 +2671,22 @@ html[data-sound="on"] .sound-bars i {
     bottom: 64px;
   }
 
+  /* (up by the panel, clear of the thumbs) */
+  .gift {
+    top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px) + 84px);
+    right: var(--gutter);
+    bottom: auto;
+    left: var(--gutter);
+    width: auto;
+    max-width: 392px;
+    margin: 0 auto;
+    padding: 18px 20px 19px 92px;
+  }
+
+  .gift-name {
+    font-size: 21px;
+  }
+
   .is-flying .flight-bar {
     visibility: hidden;
   }
@@ -2666,6 +2753,20 @@ html[data-sound="on"] .sound-bars i {
 
   .has-flight .work-lead {
     display: none;
+  }
+
+  /* (what it has been given: there too, and no wider than the guide leaves it) */
+  .gift {
+    top: auto;
+    right: auto;
+    bottom: 72px;
+    width: min(330px, calc(50vw - 104px));
+    margin: 0;
+    padding: 15px 16px 15px 70px;
+  }
+
+  .gift-name {
+    font-size: 19px;
   }
 }
 

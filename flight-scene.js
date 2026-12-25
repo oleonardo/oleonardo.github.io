@@ -21,6 +21,7 @@ import { createKit } from './flight-kit.js';
 import { createRocks } from './flight-rocks.js';
 import { createShots } from './flight-shots.js';
 import { createFar } from './flight-far.js';
+import { createRelics } from './flight-relics.js';
 
 const TAU = Math.PI * 2;
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
@@ -1400,6 +1401,7 @@ export function createSpace(canvas, { low = false } = {}) {
   // ---------- fired at, and flown by ----------
   const shots = createShots({ scene, time, sun, low, field, bodies, hoops: () => (hoops && hoops.m.visible ? hoops.list : null) });
   const far = createFar({ scene, time, sun, low, dice, weather: shared.cloud, worlds, shots });
+  const relics = createRelics({ scene, time, low, kit, shots });
 
   // ---------- dust ----------
   const dustU = { uEye: { value: new V3() }, uVel: { value: new V3() }, uBox: { value: 150 }, uThin: { value: 0.001 }, uAspect: { value: 1 }, uGain: { value: 0.6 } };
@@ -1600,6 +1602,7 @@ export function createSpace(canvas, { low = false } = {}) {
       field.step(dt, W);
       far.step(dt, W);
     }
+    if (S.relics) relics.step(dt, Object.assign(S.relics, { eye: camera.position, aspect: camera.aspect, h: size.h }));
     shots.step(dt, { aspect: camera.aspect, h: size.h });
 
     dustU.uEye.value.copy(camera.position);
@@ -1683,7 +1686,7 @@ export function createSpace(canvas, { low = false } = {}) {
   const whole = ready.then(() => make(0));
 
   return {
-    renderer, scene, deck, showDeck, strip, seal, camera, worlds, bodies, places, kit, rocks, field, shots, far, ready, whole, resize, render, clearRoad, clearView, layHoops, lightHoop, showRoad,
+    renderer, scene, deck, showDeck, strip, seal, camera, worlds, bodies, places, kit, rocks, field, shots, far, relics, ready, whole, resize, render, clearRoad, clearView, layHoops, lightHoop, showRoad,
     sun, clock: time,
     get time() { return time.value; },
     get left() { return left; },

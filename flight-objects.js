@@ -506,7 +506,7 @@ export function createObjects({ space, voyage, view, low }) {
   }
   // The keyboard's own keys, where the page names them: they go down with the real ones.
   let letters = [], asked = [];
-  const CODES = { W: 'KeyW', A: 'KeyA', S: 'KeyS', D: 'KeyD', E: 'KeyE', Shift: 'Shift' };
+  const CODES = { W: 'KeyW', A: 'KeyA', S: 'KeyS', D: 'KeyD', E: 'KeyE', Q: 'KeyQ', Shift: 'Shift' };
   function hints(els) {
     asked = els;
     if (!held) return;
@@ -877,7 +877,7 @@ export function createObjects({ space, voyage, view, low }) {
   // What is set into a slate: a plate under each tag, the years of a stage as a groove, and
   // its inlays. They go with it, turned as it is.
   function setIn(S, dt) {
-    if (!bits || S.kind === 'case' || S.kind === 'proof' || S.kind === 'film') return;
+    if (!bits || S.kind === 'case' || S.kind === 'gift' || S.kind === 'proof' || S.kind === 'film') return;
     const host = going && S.card ? S.card : S.el, els = [...S.el.querySelectorAll('.tags li')], sign = `${host.offsetWidth} ${host.offsetHeight} ${els.length}`;
     S.set = S.set || { chips: [], sign: '', bar: null };
     const Q = S.set, u = S.px;
@@ -999,6 +999,38 @@ export function createObjects({ space, voyage, view, low }) {
     m.U.uHot.value = 0.5;
     va.set(-1.6, 2.2, 2.6).multiplyScalar(size).applyQuaternion(S.q).add(m.group.position);
     lampOf(m.U, 1, va, vb.copy(WORK).multiplyScalar(2.2), 5 * size);
+  }
+
+  // What the guide has just been given (flight-relics.js), turning in the hollow of its card.
+  let gifts = null;
+  function stepGift(S, C) {
+    if (!gifts) {
+      if (S.on < 0.004) return;
+      gifts = { all: [], was: 0 };
+      kit.load('relic').then((proto) => {
+        gifts.all = [0, 1, 2, 3, 4].map((i) => {
+          const m = new THREE.Mesh(proto.nodes.find((n) => n.name === `h${i}`).geo, kit.hull(proto.k, {}, { DECKED: 1 }));
+          m.frustumCulled = m.visible = false;
+          m.userData.k = proto.k;
+          space.deck.add(m);
+          return m;
+        });
+      }).catch((e) => console.warn('[space] gift', e));
+    }
+    // (all five of them: one after the other)
+    if (C.gift >= 0) gifts.was = C.gift === 4.5 ? Math.floor(clock.value / 0.9) % 5 : C.gift;
+    gifts.all.forEach((m, i) => {
+      m.visible = i === gifts.was && S.group.visible;
+      if (!m.visible) return;
+      const u = S.px, t = clock.value, size = 27 * u, U = m.material.uniforms;
+      m.position.set((-S.w / 2 + (view.tall ? 49 : 58)) * u, 0, 0.55 * size).applyQuaternion(S.q).add(S.p);
+      m.quaternion.copy(S.q).multiply(qa.setFromEuler(eul.set(0.18, 0.5 * Math.sin(t * 1.1) + 1.1 * (1 - S.on), 0, 'XYZ')));
+      m.scale.setScalar(size * 1.7 * m.userData.k * (0.6 + 0.4 * S.on));
+      U.uGhost.value = 1 - S.on;
+      U.uHot.value = 0.12 + 0.12 * Math.sin(t * 2.4);
+      va.set(-1.6, 2.2, 2.6).multiplyScalar(size).applyQuaternion(S.q).add(m.position);
+      lampOf(U, 1, va, vb.copy(WORK).multiplyScalar(2.0), 6 * size);
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -1288,6 +1320,7 @@ export function createObjects({ space, voyage, view, low }) {
     groups.seat = [slate(dom.seat, { kind: 'seat', i: 0, beat: 4, unit: 74 })];
     groups.form = [slate(dom.form, { kind: 'form', i: 0, unit: 84 })];
     groups.cases = dom.cases.map((el, i) => slate(el, { kind: 'case', i, unit: 76 }));
+    if (dom.gift) groups.gift = slate(dom.gift, { kind: 'gift', i: 0, unit: 66, d: 28.6 });
     groups.proof = dom.proof.map((el, i) => slate(el, { kind: 'proof', i, unit: 40 }));
     // the scenes: a video in its frame, what there is to read by it, and the key that shuts it
     for (const d of dom.scenes) {
@@ -1333,7 +1366,7 @@ export function createObjects({ space, voyage, view, low }) {
 
   const YEAR_AT = { d: [40, 40], x: [0.355, 0.5], y: [0.535, 0.70], yaw: [0.17, 0] };
   // (a phone's frames are slighter)
-  const UNIT = { year: [96, 62], phase: [62, 54], level: [58, 54], layers: [70, 54], seat: [74, 56], form: [84, 60], case: [76, 58], proof: [40, 30], film: [84, 46], sheet: [80, 56], door: [84, 58] };
+  const UNIT = { year: [96, 62], phase: [62, 54], level: [58, 54], layers: [70, 54], seat: [74, 56], form: [84, 60], case: [76, 58], gift: [66, 54], proof: [40, 30], film: [84, 46], sheet: [80, 56], door: [84, 58] };
   function measure() {
     for (const k of Object.keys(room)) delete room[k];
     origin();
@@ -1599,7 +1632,7 @@ export function createObjects({ space, voyage, view, low }) {
   function stepSlate(S, dt, C) {
     const s = C.s;
     let on = 0, text = 0, hot = 0;
-    const byPage = going || S.kind === 'form' || S.kind === 'case' || S.kind === 'proof' || !!S.D;
+    const byPage = going || S.kind === 'form' || S.kind === 'case' || S.kind === 'gift' || S.kind === 'proof' || !!S.D;
     if (byPage) { /* see below */ } else if (S.kind === 'year') {
       const e = s - (S.i + 1);
       on = ramp(e, S.i ? -0.72 : -0.55, S.i ? -0.45 : -0.32) * (1 - ramp(e, 0.16, 0.34));
@@ -1655,13 +1688,13 @@ export function createObjects({ space, voyage, view, low }) {
     }
     if (byPage) {
       // (moved about by the page: it stands behind wherever that has it)
-      const there = S.kind === 'form' && typing ? false : S.D ? S.D.since > (S.kind === 'film' ? (S.D.el.classList.contains('is-air') ? 0.78 : 0.30) : S.D.el.classList.contains('is-air') ? 0.24 : 0.05) : S.kind === 'case' ? C.near === S.i : C.free ? false : going ? !C.aside : S.kind === 'form' ? s > 10.05 : s > 5.5 && C.b < 0.5;
+      const there = S.kind === 'form' && typing ? false : S.D ? S.D.since > (S.kind === 'film' ? (S.D.el.classList.contains('is-air') ? 0.78 : 0.30) : S.D.el.classList.contains('is-air') ? 0.24 : 0.05) : S.kind === 'case' ? C.near === S.i : S.kind === 'gift' ? C.gift >= 0 : C.free ? false : going ? !C.aside : S.kind === 'form' ? s > 10.05 : s > 5.5 && C.b < 0.5;
       on = text = there ? (S.kind === 'proof' && !going ? (1 - ramp(C.b, 0.1, 0.5)) * (C.page === undefined ? 1 : C.page) : 1) : 0;
       if (S.kind === 'form' && typing) S.on = 0;
       hot = S.kind === 'form' ? 0.4 : S.kind === 'proof' ? (S.i === 2 ? 0.75 : 0.15) : S.kind === 'film' ? 0.8 : 0.6;
       if (there || S.on > 0.01) {
         const r = boxOf(going && S.card ? S.card : S.el);
-        if (going && S.kind !== 'case' && !S.D) hot = clamp01(1.2 - 1.7 * Math.abs((r.top + r.height / 2) / view.h - 0.55));
+        if (going && S.kind !== 'case' && S.kind !== 'gift' && !S.D) hot = clamp01(1.2 - 1.7 * Math.abs((r.top + r.height / 2) / view.h - 0.55));
         if (!r.width || r.right < -80 || r.left > view.w + 80 || r.top > view.h + 80 || r.bottom < -80) on = 0; else {
           S.box = r;
           const P = C.lens, keep = view.fov;
@@ -1673,7 +1706,7 @@ export function createObjects({ space, voyage, view, low }) {
       }
     }
     if (asks && S !== door.S) on = text = 0;
-    S.on += (on - S.on) * damp(S.kind === 'case' ? 9 : 14, dt);
+    S.on += (on - S.on) * damp(S.kind === 'case' || S.kind === 'gift' ? 9 : 14, dt);
     if (Math.abs(on - S.on) < 2e-3) S.on = on;
     S.text += (text - S.text) * damp(16, dt);
     S.hot += (hot - S.hot) * damp(5, dt);
@@ -1691,6 +1724,7 @@ export function createObjects({ space, voyage, view, low }) {
     }
     if (vis) setIn(S, dt);
     if (S.kind === 'proof') stepMini(S, dt);
+    if (S.kind === 'gift') stepGift(S, C);
     if (byPage) return;
     // and its text
     const st = S.el.style, show = vis && S.text > 0.01 && overlay(S, C.lens);

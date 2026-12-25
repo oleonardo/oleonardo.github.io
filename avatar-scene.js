@@ -462,7 +462,7 @@ export async function start({ reduced = false } = {}) {
   // pose, with a nozzle under each tank. Built in model space from the torso's own size
   // (back is -z), then handed to the torso bone. Its parts take the same Abissal look,
   // dissolve and card masks as the body; the nozzles' amber glow follows the thrust.
-  const jet = { group: null, nozzles: [], flames: [], glow: null, thrust: 0, boost: 0, idle: 0, lit: false };
+  const jet = { group: null, nozzles: [], flames: [], pips: [], dash: 0, glow: null, thrust: 0, boost: 0, idle: 0, lit: false };
   // (the core in its chest, built with the jetpack below: its ring, its middle, the
   // light it throws; flare: how hard it is driven just now, by what the palm fires)
   const chest = { group: null, ring: null, mid: null, halo: null, light: null, flare: 0 };
@@ -574,6 +574,20 @@ export async function start({ reduced = false } = {}) {
           mouth.add(cone);
           jet.flames.push(cone);
         }
+      }
+      // (and down the seam between them, a lamp for each thing it has found out there: none
+      // is seen till then. See flight-relics.js)
+      const pip = new THREE.CapsuleGeometry(r * 0.17, r * 0.74, 6, 16).rotateZ(Math.PI / 2);
+      jet.spine = new THREE.Mesh(new THREE.CapsuleGeometry(r * 0.74, len * 0.62, 8, 24).scale(1, 1, 0.42), metal);
+      jet.spine.position.set(0, len * 0.06, -r * 1.62);
+      jet.spine.visible = false;
+      g.add(jet.spine);
+      for (let i = 0; i < 5; i++) {
+        const m = new THREE.Mesh(pip, look('Black'));
+        m.position.set(0, len * (0.34 - 0.14 * i), -r * 1.9);
+        m.visible = false;
+        g.add(m);
+        jet.pips.push({ m, k: 0 });
       }
       g.position.set((tb.min.x + tb.max.x) / 2, tb.min.y + th * 0.52, tb.min.z - r * 0.15);
       g.rotation.x = -0.12; // its nozzles tipped a little back, away from the legs
@@ -800,11 +814,22 @@ export async function start({ reduced = false } = {}) {
       const mesh = new THREE.Mesh(geo, mat);
       if (!gap) return mesh;
       const mu = wrap ? 0 : (2 * gap) / lenU, mv = (2 * gap) / lenV, g = new THREE.Group();
-      g.add(mesh, plate(nu, nv, (u, v, o) => at(0.5 + (u - 0.5) * (1 + mu), 0.5 + (v - 0.5) * (1 + mv), o), t * 0.3, edge * 0.5, opt.dark || under, { base, keep, wrap, inside, solid, swell }));
+      const strip = plate(nu, nv, (u, v, o) => at(0.5 + (u - 0.5) * (1 + mu), 0.5 + (v - 0.5) * (1 + mv), o), t * 0.3, edge * 0.5, opt.dark || under, { base, keep, wrap, inside, solid, swell });
+      strip.userData.gap = true;
+      g.add(mesh, strip);
       return g;
     };
     // (a piece turned round an axis, from its outline: [radius, height] up it)
     const turned = (pts, mat, seg = 40) => new THREE.Mesh(crisp(new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg)), mat);
+    // (a part's pieces as they were built, before they are made one, for what is made of the
+    // same ones at half the size: without the strips of dark between the plates)
+    const stock = (root) => {
+      const list = [];
+      root.updateMatrixWorld(true);
+      const back = new THREE.Matrix4().copy(root.matrixWorld).invert();
+      root.traverse((o) => { if (o.isMesh && !o.userData.gap && (!o.userData.own || o === visor.shell)) list.push([o.geometry, o.material.name, new THREE.Matrix4().multiplyMatrices(back, o.matrixWorld)]); });
+      return list;
+    };
     // (a part's pieces made one mesh a look: fewer things to draw. Not those that must
     // stay themselves: the eyes, which blink; the helmet's shell, which is measured)
     const fuse = (root) => {
@@ -1003,7 +1028,7 @@ export async function start({ reduced = false } = {}) {
         c.add(lay(0, C.hub, 0.022, 0.02, top, M.trim));
         return fuse(c);
       };
-      Object.assign(visor, { mat: eyeM, y0: h * FY });
+      Object.assign(visor, { mat: eyeM, y0: h * FY, helm: g, stock: [stock(g)] });
       hang(headBone, fuse(g));
     }
 
@@ -1094,7 +1119,8 @@ export async function start({ reduced = false } = {}) {
         c.userData.halo.position.z = 0.003 * T - floor;
         body.attach(c);
       }
-      hang(body, fuse(g));
+      if (visor.stock) visor.stock.push(stock(g));
+      visor.trunk = hang(body, fuse(g));
     }
 
     // The legs. A thigh: plates of the suit's teal over the under-suit, a strip of gold
@@ -1264,6 +1290,92 @@ export async function start({ reduced = false } = {}) {
     });
     for (const o of meshes) if (o.isSkinnedMesh) o.visible = false;
     model.updateMatrixWorld(true);
+    // Its two agents (flight-relics.js; how they are flown: stepMates). Not things of
+    // another make: they are made of it. Its own helmet with its face, its breastplate and
+    // the core in it, its jetpack, all of them the very same pieces; a pauldron and a
+    // gauntlet at each side; and no legs, for they never land: under the hips they are drawn
+    // in to a tail, turned like its boots. One mesh a look, for both of them the same.
+    // (mine: what those looks go by, but for a dissolve of their own)
+    const parts = [visor.helm, visor.trunk, jet.group, chest.group].filter(Boolean).map((o) => [o, new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld)]);
+    const shoulder = arms.length ? V(arms[0][0]) : null;
+    if (parts.length === 4 && shoulder && tb) visor.mates = (mine) => {
+      const looks = new Map(), m0 = new THREE.Matrix4(), m1 = new THREE.Matrix4();
+      const own = (name) => {
+        if (!looks.has(name)) looks.set(name, Object.assign(abyssalize(new THREE.MeshPhysicalMaterial({ name, clearcoat: name === 'Under' ? 0 : 1, clearcoatRoughness: 0.07 }), mine), { side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }));
+        return looks.get(name);
+      };
+      const as = { Black: 'Line', Pad: 'Under' }, solid = /^(Suit|Gold|Steel|Under|Line|Black|Pad|Jet)$/, by = new Map();
+      const all = new THREE.Group(), body = new THREE.Group();
+      const lay = (geo, name, M) => {
+        if (!solid.test(name)) return;
+        const g = new THREE.BufferGeometry(), n = geo.attributes.position.count, k = as[name] || name;
+        g.setAttribute('position', geo.attributes.position.clone());
+        g.setAttribute('normal', geo.attributes.normal.clone());
+        g.setAttribute('aWear', geo.attributes.aWear ? geo.attributes.aWear.clone() : new THREE.BufferAttribute(new Float32Array(n), 1));
+        g.setIndex(geo.index ? Array.from(geo.index.array) : Array.from({ length: n }, (_, i) => i));
+        if (!by.has(k)) by.set(k, []);
+        by.get(k).push(g.applyMatrix4(M));
+      };
+      parts.forEach(([o, M], i) => {
+        if (i < 2) { for (const [geo, name, A] of visor.stock[i]) lay(geo, name, m1.multiplyMatrices(M, A)); return; }
+        m0.copy(o.matrixWorld).invert();
+        o.traverse((q) => { if (q.isMesh && q !== jet.spine && !jet.pips.some((p) => p.m === q)) lay(q.geometry, q.material.name, m1.multiplyMatrices(m0, q.matrixWorld).premultiply(M)); });
+      });
+      const cx = (tb.min.x + tb.max.x) / 2, cz = (tb.min.z + tb.max.z) / 2, tail = new THREE.Group();
+      const lathe = (pts, name) => turned(pts.map(([r, y]) => [r * T, y * T]), own(name), 32);
+      tail.position.set(cx, tb.min.y, cz);
+      tail.add(lathe([[0.001, -0.098], [0.026, -0.098], [0.033, -0.09], [0.05, -0.066], [0.071, -0.03], [0.08, 0.004], [0.077, 0.014], [0.001, 0.014]], 'Suit'));
+      tail.add(lathe([[0.066, -0.047], [0.0705, -0.045], [0.0765, -0.031], [0.073, -0.027]], 'Gold'), lathe([[0.054, -0.068], [0.0565, -0.067], [0.0585, -0.063], [0.0565, -0.061]], 'Line'));
+      tail.add(lathe([[0.001, -0.12], [0.02, -0.12], [0.026, -0.112], [0.028, -0.094], [0.001, -0.094]], 'Steel'));
+      tail.updateMatrix();
+      for (const o of tail.children) lay(o.geometry, o.material.name, tail.matrix);
+      // (an arm, hanging from its shoulder; the same for either side)
+      const arm = new THREE.Group(), pad = (rx, ry, rz) => (th, az, o) => o.set(rx * T * Math.sin(th) * Math.cos(az), ry * T * Math.cos(th), rz * T * Math.sin(th) * Math.sin(az)), P1 = pad(0.066, 0.05, 0.07);
+      arm.add(plate(28, 8, (u, v, o) => P1(1.45 * v, u * TAU, o), 0.012 * T, 0.01 * T, own('Suit'), { wrap: true, keep: 'b' }));
+      arm.add(lathe([[0.001, -0.075], [0.03, -0.075], [0.03, 0.01], [0.001, 0.01]], 'Gold'), ball(0.033, own('Under'), 0, -0.08, 0));
+      arm.add(lathe([[0.04, -0.198], [0.054, -0.198], [0.06, -0.191], [0.06, -0.168], [0.054, -0.161], [0.048, -0.12], [0.039, -0.086], [0.03, -0.08]], 'Suit'));
+      arm.add(lathe([[0.054, -0.161], [0.0585, -0.158], [0.0575, -0.146], [0.052, -0.143]], 'Gold'), lathe([[0.0595, -0.183], [0.0615, -0.182], [0.0615, -0.178], [0.0595, -0.177]], 'Line'));
+      arm.add(ball(0.041, own('Suit'), 0, -0.216, 0), ball(0.046, own('Under'), 0, -0.186, 0));
+      for (const [name, list] of by) body.add(new THREE.Mesh(mergeGeometries(list), own(name)));
+      fuse(arm);
+      const bare2 = (g) => { for (const k of Object.keys(g.attributes)) if (!/^(position|normal|uv)$/.test(k)) g.deleteAttribute(k); return g; };
+      const melt = (list) => mergeGeometries(list.map(([g, M]) => { const c = bare2(g.index ? g.toNonIndexed() : g.clone()); return M ? c.applyMatrix4(M) : c; }));
+      // the face: it does what the guide's own does
+      const face = new THREE.Group(), eyeM = Object.assign(own('Eye'), { emissiveMap: visor.mat.emissiveMap });
+      face.applyMatrix4(parts[0][1]);
+      const eyes = new THREE.Mesh(melt(visor.eyes.map((e) => [e.geometry])), eyeM);
+      const glow = new THREE.Mesh(melt(visor.helm.children.filter((o) => o.material === visor.glow).map((o) => [o.geometry])), visor.glow);
+      glow.renderOrder = 1;
+      face.add(glow, eyes);
+      // the jets: two flames a tank, each kind of them one mesh, that grows from the mouths
+      const J = jet.group, back = new THREE.Matrix4().copy(J.matrixWorld).invert(), mouths = jet.nozzles.map((o) => new THREE.Matrix4().multiplyMatrices(back, o.matrixWorld));
+      const at0 = new THREE.Vector3().setFromMatrixPosition(mouths[0]).setX(0), fire = new THREE.Group();
+      fire.applyMatrix4(m1.makeTranslation(at0.x, at0.y, at0.z).premultiply(parts[2][1]));
+      for (let k = 0; k < 2; k++) {
+        const f = new THREE.Mesh(melt(mouths.map((M, i) => [jet.flames[i * 2 + k].geometry, new THREE.Matrix4().makeTranslation(-at0.x, -at0.y, -at0.z).multiply(M)])), jet.flames[k].material);
+        f.renderOrder = 1;
+        fire.add(f);
+      }
+      // (its middle at the origin)
+      const mid = new THREE.Group();
+      mid.position.set(-cx, -0.57 * T, -cz);
+      mid.add(body, face, fire);
+      for (const side of [-1, 1]) {
+        const a = arm.clone();
+        a.position.set(cx + side * Math.abs(shoulder.x - cx) * 1.02, shoulder.y, shoulder.z);
+        mid.add(a);
+      }
+      all.add(mid);
+      all.rotation.order = 'ZYX';
+      const flash = new THREE.SpriteMaterial({ map: glowTex, color: 0x8ff5e4, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false });
+      return [all, all.clone()].map((g) => {
+        const [body1, face1, fire1, armL, armR] = g.children[0].children, spark = new THREE.Sprite(flash.clone());
+        spark.visible = false;
+        g.add(spark);
+        g.traverse((o) => { if (o.isMesh) { o.frustumCulled = false; if (/^(Suit|Gold|Steel|Under)$/.test(o.material.name)) o.receiveShadow = true; } });
+        return { g, body: body1, glow: face1.children[0], eyes: face1.children[1], fire: fire1, arms: [armL, armR], spark, looks, turn: 0, turnV: 0, up: 0, next: 0, till: 0, T };
+      });
+    };
     // (QA: the old parts' boxes and the joints, in body heights)
     const nb = (b) => (b ? [b.min, b.max].map((v) => v.toArray().map((x) => +(x / modelH).toFixed(3))) : null);
     visor.dbg = { T: modelH, skins: meshes.filter((o) => o.isSkinnedMesh).map((o) => [o.name, o.material.name, '#' + o.material.color.getHexString()]), head: nb(hb), torso: nb(tb), foot: nb(boxOf('Foot.L')), hand: nb(boxOf('Hand.L')), joints: Object.fromEntries([['hip', legs[0]?.upper], ['knee', legs[0]?.lower], ['ankle', legs[0]?.end], ['shoulder', arms[0]?.[0]], ['elbow', arms[0]?.[1]], ['wrist', arms[0]?.[2]]].filter(([, o]) => o).map(([k, o]) => [k, V(o).toArray().map((x) => +(x / modelH).toFixed(3))])) };
@@ -4208,7 +4320,19 @@ export async function start({ reduced = false } = {}) {
     let want = reduced || parked ? 0 : Math.max(fly, jet.idle, hover) * vis;
     if (dbg.jet != null) want = dbg.jet; // (QA: pin the thrust)
     jet.thrust += (want - jet.thrust) * damp(want > jet.thrust ? 8 : 4, dt);
-    const T = jet.thrust;
+    // (thrown forward, all it has: flight.js, dash; and what it has found, lit on its back)
+    const F2 = pilot.on && window.abissalFlight ? window.abissalFlight.guide : null, own = window.abissalFlight ? window.abissalFlight.guide.gifts || 0 : 0;
+    jet.dash += ((F2 ? F2.dash || 0 : 0) - jet.dash) * damp(F2 && F2.dash > jet.dash ? 30 : 6, dt);
+    if (F2 && F2.gift) chest.flare = Math.max(chest.flare, 1.5 * F2.gift);
+    const k0 = jet.pips.length ? jet.pips[0].k : 0; // (they sit on a spine of their own, there with the first of them)
+    if (jet.spine) { jet.spine.visible = k0 > 0.01; jet.spine.scale.setScalar(Math.max(0.01, k0)); }
+    jet.pips.forEach((P, i) => {
+      P.k += ((i < own ? 1 : 0) - P.k) * damp(5, dt);
+      P.m.visible = P.k > 0.01;
+      P.m.scale.setScalar(P.k);
+      P.m.material.emissiveIntensity = 0.62 + 0.14 * Math.sin(time * 2.6 - i * 0.7) + 2 * (F2 ? F2.gift || 0 : 0);
+    });
+    const T = jet.thrust + 0.5 * jet.dash;
     // heard: a loop as loud as the thrust, a cough as the jets light and a sigh as they die
     const snd = window.abissalAudio;
     if (snd && snd.on && snd.jet) {
@@ -4226,7 +4350,7 @@ export async function start({ reduced = false } = {}) {
     jet.flames.forEach((f, n) => {
       const on = T > 0.03;
       f.visible = on;
-      if (on) f.scale.set(0.72 + 0.28 * T, (0.24 + 0.76 * T) * flick * (n & 1 ? 1.08 : 0.94), 0.72 + 0.28 * T);
+      if (on) f.scale.set(0.72 + 0.28 * T + 0.25 * jet.dash, (0.24 + 0.76 * T + 0.9 * jet.dash) * flick * (n & 1 ? 1.08 : 0.94), 0.72 + 0.28 * T + 0.25 * jet.dash);
     });
     // (where a puff born behind a card is hidden: that card, wherever it has moved to)
     const masked = shared.uClipAll.value > 0.5;
@@ -6832,6 +6956,70 @@ export async function start({ reduced = false } = {}) {
   // ---------------------------------------------------------------------------
   // Loop
   // ---------------------------------------------------------------------------
+  // Its agents, once it has them (flight-relics.js says where each one is, and what at):
+  // half its size, about it, leaning as it does; the jets as its own; an arm out, the outer
+  // one, at what they shoot. With nothing to do, now and then one of them looks round at us.
+  const mates = { list: null, asked: false, wait: 0, dis: { value: 1 }, e: new THREE.Euler(), q: new THREE.Quaternion(), p: new THREE.Vector3(), down: new THREE.Vector3(0, -1, 0) };
+  const MATE = 0.52;
+  function callMates() {
+    if (mates.asked || !visor.mates) return;
+    mates.asked = true;
+    const t0 = Date.now();
+    mates.list = visor.mates({ ...shared, uDissolve: mates.dis });
+    for (const m of mates.list) { m.g.visible = false; m.g.scale.setScalar(MATE); root.add(m.g); }
+    mates.cost = Date.now() - t0;
+  }
+  function stepMates(dt) {
+    const G = gameOn() && window.abissalFlight ? window.abissalFlight.guide : null, L = G && G.mates;
+    if (!L) return;
+    const any = Math.max(L[0].k, L[1].k), seen = any > 0.02 && shared.uDissolve.value < 0.5 && !tun.hidden;
+    if (seen) callMates(); else if (!mates.asked && roaming() && (mates.wait += dt) > 3) { if (window.requestIdleCallback) requestIdleCallback(callMates, { timeout: 4000 }); else callMates(); mates.wait = -1e9; } // (made ahead of time, in a quiet moment of the flight)
+    if (!mates.list) return;
+    mates.dis.value = 1 - smooth(clamp01(any * 1.25));
+    const fly = clamp01(jr.tilt / TILT.fly), tiltA = jr.on ? jr.tilt * 0.62 : 0, dash = jet.dash, flick = 1 + 0.16 * Math.sin(time * 39) * Math.sin(time * 23 + 2);
+    mates.list.forEach((m, i) => {
+      const S = L[i], g = m.g;
+      g.visible = seen;
+      if (!seen) { m.next = time + 0.2 + 5 * i; m.till = 0; m.turn = 0; return; }
+      // (a look at us: as it comes, and then every so often, on its own side)
+      if (time > m.next) { m.till = time + 1.5; m.next = time + 9 + 6 * Math.random(); }
+      const glad = time < m.till && !S.hot && dash < 0.1, want = glad ? -S.side * (Math.PI - 0.5) : S.hot ? -S.face : 0;
+      const n = Math.max(1, Math.ceil(dt * 120)), h = dt / n;
+      for (let k = 0; k < n; k++) { m.turnV += (want - m.turn) * 58 * h; m.turnV *= 1 - 13 * h; m.turn += m.turnV * h; }
+      const away = 0.5 + 0.5 * Math.cos(m.turn); // (its back to us: 1)
+      g.position.set(S.x * modelH, (BODY_C + S.y) * modelH, S.z * modelH);
+      g.rotation.set(tiltA * away - 0.12 * (1 - away) + 0.05 * Math.sin(time * 1.9 + i * 2.4), pivot.rotation.y + m.turn, -0.7 * (G.roll || 0) - clamp(S.vx * 0.16, -0.5, 0.5) + 0.05 * Math.sin(time * 1.3 + i * 1.7));
+      g.scale.setScalar(MATE * (0.55 + 0.45 * smooth(clamp01(S.k))));
+      if (visor.eyes[0]) { m.eyes.scale.y = visor.eyes[0].scale.y; m.eyes.position.y = visor.eyes[0].position.y; }
+      m.glow.visible = m.eyes.visible = away < 0.8;
+      // (the arms: hung, swept back as it goes; the outer one straight out at what it shoots at)
+      m.up += ((S.hot ? 1 : 0) - m.up) * damp(S.hot ? 15 : 6, dt);
+      m.arms.forEach((a, k) => {
+        const side = k ? 1 : -1, mine = side === -S.arm; // (seen from behind: its left is on our left's other side)
+        const up = mine ? smooth(clamp01(m.up)) : 0, sway = 0.07 * Math.sin(time * 2.1 + k * 1.9 + i);
+        a.quaternion.setFromEuler(mates.e.set(0.28 + 0.55 * fly + 0.4 * dash + sway, 0, side * (0.34 + 0.12 * fly + sway)));
+        if (up > 0) {
+          // (ahead, whichever way the body leans, and out to its side, clear of it: thrown up by each shot)
+          const lift = 0.62 + 0.5 * S.kick, t = g.rotation.x;
+          mates.p.set(side * 1.15, lift * Math.cos(t) + 0.8 * Math.sin(t), 0.8 * Math.cos(t) - lift * Math.sin(t)).normalize();
+          a.quaternion.slerp(mates.q.setFromUnitVectors(mates.down, mates.p), up);
+        }
+        if (mine) {
+          m.spark.visible = S.kick > 0.04;
+          if (m.spark.visible) m.spark.position.set(0, -0.25 * m.T, 0).applyQuaternion(a.quaternion).add(a.position).add(g.children[0].position);
+        }
+      });
+      m.spark.material.opacity = 0.9 * S.kick;
+      m.spark.scale.setScalar(m.T * (0.25 + 0.4 * S.kick));
+      const J = clamp01(jet.thrust) * 0.95 + 0.4 + 0.9 * dash;
+      m.fire.scale.set(1, J * flick * smooth(clamp01(S.k)), 1);
+    });
+    const K = mates.list[0].looks;
+    K.get('Jet').emissiveIntensity = jet.glow.emissiveIntensity;
+    K.get('Eye').emissiveIntensity = visor.mat.emissiveIntensity;
+    K.get('Line').emissiveIntensity = 1.6 + 0.5 * Math.sin(time * 2.4) + 2 * Math.max(L[0].kick, L[1].kick);
+  }
+
   let raf = 0, running = false, last = 0, tick = 0;
   let begun = false; // (nothing is drawn before the guide's entrance: see Go)
   function wake() {
@@ -7066,6 +7254,7 @@ export async function start({ reduced = false } = {}) {
     shed(dt);
     stepPool(dt);
     stepJet(dt);
+    stepMates(dt);
     stepDust(dt);
     stepMotes(dt, Math.max(air, level), level);
     pGeo.attributes.position.needsUpdate = true;
@@ -7111,7 +7300,7 @@ export async function start({ reduced = false } = {}) {
   wake();
 
   // Debug/QA handle (harmless in production)
-  window.__avatar = { dbg, renderer, quality, get cruise() { return cruise; }, react, travelTo, get phones() { return { want: phones.want, k: phones.k, vis: phones.vis, shown: !!(phones.group && phones.group.visible), glow: phones.glow ? phones.glow.emissiveIntensity : 0, fx: phones.fx ? phones.fx.mode : null }; }, get section() { return section; }, get warp() { return { q: +warpS.q.toFixed(3), back: warpS.back }; }, get trans() { return trans; }, get grip() { return { w: grip.w, tug: tug.x }; }, get deliv() { return { st: deliv.st, x: Math.round(deliv.x), t: +deliv.t.toFixed(3) }; }, get scrub() { return { on: scrub.on, u: +scrub.u.toFixed(3), mid: scrub.mid, jumping, d: +shared.uDissolve.value.toFixed(2) }; }, get jr() { return { on: jr.on, p: +jr.lastP.toFixed(3), w: +jr.w.toFixed(2), pin: +jr.pin.toFixed(2), air: +jr.air.toFixed(2), hop: trans && trans.kind === 'hop' ? +(trans.t / trans.dur).toFixed(3) : null, at: [Math.round(at.x), Math.round(at.y), Math.round(at.h), +at.yaw.toFixed(2)] }; }, get head() { return { m: +head.m.toFixed(3), to: head.to, vx: Math.round(head.vx), yaw: +pivot.rotation.y.toFixed(2), tilt: +tilt.rotation.x.toFixed(2) }; }, get tun() { return { on: tun.active, g: +tun.g.toFixed(3), f: +storyF().toFixed(3), mask: !!tun.mask, carry: !!tun.carry, clip: shared.uClipAll.value, hidden: tun.hidden, tilt: +jr.tilt.toFixed(2), fly: +jr.fly.toFixed(2) }; }, get suit() { return visor.dbg; }, get hover() { return { on: hov.on, p: hov.p.map((x) => +x.toFixed(4)), v: hov.v.map((x) => +x.toFixed(3)), Tn: +hov.Tn.toFixed(3), tilt: +hov.tilt.toFixed(3), bank: +hov.bank.toFixed(3), lag: +hov.lag.toFixed(3), thrust: +jet.thrust.toFixed(3) }; }, get perch() { const Q = trans && trans.kind === 'case' ? trans.perch : null; return { st: Q ? Q.st : null, u: Q ? +Q.u.toFixed(2) : 0, hp: Q ? Math.round(Q.hp) : 0, seat: +perch.seat.toFixed(2), legs: perch.legs.map((L) => +L.a.toFixed(3)), over: stage.over, top: stage.top }; }, get heard() { return { v: +heard.v.toFixed(2), fast: heard.fast, lit: jet.lit }; } };
+  window.__avatar = { dbg, renderer, mates, quality, get cruise() { return cruise; }, react, travelTo, get phones() { return { want: phones.want, k: phones.k, vis: phones.vis, shown: !!(phones.group && phones.group.visible), glow: phones.glow ? phones.glow.emissiveIntensity : 0, fx: phones.fx ? phones.fx.mode : null }; }, get section() { return section; }, get warp() { return { q: +warpS.q.toFixed(3), back: warpS.back }; }, get trans() { return trans; }, get grip() { return { w: grip.w, tug: tug.x }; }, get deliv() { return { st: deliv.st, x: Math.round(deliv.x), t: +deliv.t.toFixed(3) }; }, get scrub() { return { on: scrub.on, u: +scrub.u.toFixed(3), mid: scrub.mid, jumping, d: +shared.uDissolve.value.toFixed(2) }; }, get jr() { return { on: jr.on, p: +jr.lastP.toFixed(3), w: +jr.w.toFixed(2), pin: +jr.pin.toFixed(2), air: +jr.air.toFixed(2), hop: trans && trans.kind === 'hop' ? +(trans.t / trans.dur).toFixed(3) : null, at: [Math.round(at.x), Math.round(at.y), Math.round(at.h), +at.yaw.toFixed(2)] }; }, get head() { return { m: +head.m.toFixed(3), to: head.to, vx: Math.round(head.vx), yaw: +pivot.rotation.y.toFixed(2), tilt: +tilt.rotation.x.toFixed(2) }; }, get tun() { return { on: tun.active, g: +tun.g.toFixed(3), f: +storyF().toFixed(3), mask: !!tun.mask, carry: !!tun.carry, clip: shared.uClipAll.value, hidden: tun.hidden, tilt: +jr.tilt.toFixed(2), fly: +jr.fly.toFixed(2) }; }, get suit() { return visor.dbg; }, get hover() { return { on: hov.on, p: hov.p.map((x) => +x.toFixed(4)), v: hov.v.map((x) => +x.toFixed(3)), Tn: +hov.Tn.toFixed(3), tilt: +hov.tilt.toFixed(3), bank: +hov.bank.toFixed(3), lag: +hov.lag.toFixed(3), thrust: +jet.thrust.toFixed(3) }; }, get perch() { const Q = trans && trans.kind === 'case' ? trans.perch : null; return { st: Q ? Q.st : null, u: Q ? +Q.u.toFixed(2) : 0, hp: Q ? Math.round(Q.hp) : 0, seat: +perch.seat.toFixed(2), legs: perch.legs.map((L) => +L.a.toFixed(3)), over: stage.over, top: stage.top }; }, get heard() { return { v: +heard.v.toFixed(2), fast: heard.fast, lit: jet.lit }; } };
   return window.__avatar;
 }
 

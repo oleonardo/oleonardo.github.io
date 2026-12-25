@@ -437,9 +437,10 @@ export function createThumb({ space, root }) {
 }
 
 // The key it fires with, where there is no other: a lens in a round housing, by the thumb
-// that does not steer. Drawn as the one over the videos is, and only as it changes.
-export function createFire({ space, button }) {
-  const { kit, renderer } = space, SIDE = 92; // px
+// that does not steer. Drawn as the one over the videos is, and only as it changes. (The one
+// it thrusts with is another of them, a cap with that sign on it in place of the lens: thrust)
+export function createFire({ space, button, thrust = false }) {
+  const { kit, renderer } = space, SIDE = thrust ? 76 : 92; // px
   const cv = document.createElement('canvas'), g2 = cv.getContext('2d');
   cv.setAttribute('aria-hidden', 'true');
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(10, 1, 100, 3000), top = new THREE.Group();
@@ -450,8 +451,8 @@ export function createFire({ space, button }) {
   scene.add(top);
   const K = { down: 0, hot: 0, was: -1 };
   let base = null, lens = null, shown = false;
-  kit.load('bits').then((B) => {
-    const piece = (name, w) => {
+  Promise.all([kit.load('bits'), thrust && kit.load('relic')]).then(([bits, relic]) => {
+    const piece = (name, w, B = bits) => {
       const m = new THREE.Mesh(B.nodes.find((x) => x.name === name).geo, kit.hull(B.k, { uHalf: { value: new THREE.Vector2(w / 2, w / 2) }, uBase: { value: new THREE.Vector2(0.5, 0.5) }, uUnit: { value: w } }, { SLATE: 1 }));
       m.scale.setScalar(B.k);
       m.frustumCulled = false;
@@ -459,8 +460,8 @@ export function createFire({ space, button }) {
       top.add(m);
       return m;
     };
-    base = piece('playb', 70);
-    lens = piece('bulb', 34);
+    base = piece('playb', thrust ? 58 : 70);
+    lens = thrust ? piece('dashc', 40, relic) : piece('bulb', 34);
   }).catch((e) => console.warn('[space] fire', e));
   return {
     // down: 0..1, a finger on it; hot: 0..1, it is firing
@@ -473,7 +474,7 @@ export function createFire({ space, button }) {
       if (!lens || (now === K.was && shown)) return;
       K.was = now;
       top.rotation.set(-0.30 + 0.10 * K.down, 0.30 - 0.10 * K.down, 0);
-      lens.position.z = 7 - 6 * K.down;
+      lens.position.z = (thrust ? 5 : 7) - (thrust ? 4 : 6) * K.down;
       [base, lens].forEach((m, i) => {
         const U = m.userData.U;
         U.uLit.value = i ? 0.62 + 0.38 * K.hot : 0.30 + 0.5 * K.hot;
