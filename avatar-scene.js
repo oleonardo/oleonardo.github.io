@@ -3020,8 +3020,8 @@ export async function start({ reduced = false } = {}) {
     caseIn,
     // (where it is drawn, for the space: flight.js)
     get at() { return at; },
-    // (where its palms are while they are up, left on the screen and right: px, or none)
-    palm: (i) => (aimed.k > 0.3 ? aimed.at[i] : null),
+    // (where the palm it fires from is while it is out: px, or none)
+    palm: () => (aimed.k > 0.3 ? aimed.at : null),
     // (in the middle of something it cannot be flown out of: a message going out, a case)
     tied: () => !!trans && trans.kind !== 'hop' && trans.kind !== 'enter',
     away: () => gameOn() && !view.dock && section !== 'projetos' || !!trans || scrub.mid, // (not out there yet)
@@ -4779,37 +4779,61 @@ export async function start({ reduced = false } = {}) {
       reach(arm, vT, Math.min(1, sum) * w, vPo.lengthSq() > 1e-6 ? vPo.normalize().transformDirection(model.matrixWorld) : null);
     });
   }
-  // Flown by hand and firing (flight.js: guide.aim): both arms low and wide of its body, elbows
-  // back, palms to what it shoots at, however it lies in the air; each is thrown back by its
-  // own shots, and the core in its chest gives with them. What leaves them is the space's
-  // (flight-shots.js), which asks where they are (palm).
-  const aimed = { k: 0, at: [null, null], to: new THREE.Vector3(), dir: new THREE.Vector3(), out: new THREE.Vector3() };
+  // Flown by hand and firing (flight.js: guide.aim): it turns to what it shoots at and puts the
+  // arm on that side straight out ahead, its palm to it; every shot thrusts the hand forward to
+  // the arm's full reach, and the other arm goes back and down against it. (We are right behind
+  // it: an arm straight ahead would be hidden by its own body. So it is held out to where the
+  // sights are on the screen as much as into it, and the body comes round with it.) What
+  // leaves the palm is the space's (flight-shots.js), which asks where it is (palm).
+  //   turn, lean  how far round the body comes, and into it (rad)   rest, reach  how far out the hand is held, and
+  //   goes with a shot (arm lengths)   push  the shoulder going out after it, held and with a
+  //   shot (arm lengths)   side  which arm, on the screen (-1 left, 1 right)
+  const AIM = { turn: 0.62, lean: 0.24, rest: 0.80, reach: 1, push: [0.08, 0.46] };
+  const aimed = { k: 0, at: null, side: 1, s: 1, thrust: 0, t: 0, to: new THREE.Vector3(), dir: new THREE.Vector3(), out: new THREE.Vector3() };
   function aimArms() {
     const A = window.abissalFlight && window.abissalFlight.guide.aim, k = A && pilot.on ? A.k : 0;
-    if (k < 1e-3) { if (aimed.k) aimed.k = 0; aimed.at[0] = aimed.at[1] = null; return; }
+    const dt = clamp(time - aimed.t, 0, 0.05);
+    aimed.t = time;
+    if (k < 1e-3) { aimed.k = aimed.thrust = 0; aimed.at = null; return; }
+    // (the arm on the side of the sights; it keeps to it while they are about in the middle)
+    rigBody.getWorldPosition(vT);
+    const off = (A.x - toCanvas(vT)[0]) / at.h;
+    if (Math.abs(off) > 0.12 || !aimed.k) aimed.side = off < -0.04 ? -1 : 1;
+    if (!aimed.k) aimed.s = aimed.side;
+    aimed.s += (aimed.side - aimed.s) * (1 - Math.exp(-11 * dt));
+    aimed.thrust += (A.kick - aimed.thrust) * (1 - Math.exp(-(A.kick > aimed.thrust ? 60 : 16) * dt));
     aimed.k = k;
-    // (what is aimed at is far off: a long way behind the glass)
-    toWorld(A.x, A.y, -9 * CAM_Z, aimed.to);
+    const w = k * k * (3 - 2 * k);
+    turnBone(rigBody, modelDir(0, 1, 0, vD), AIM.turn * aimed.s * modelDir(0, 0, 1, vS).z * w);
+    turnBone(rigBody, vD.set(-1, 0, 0), AIM.lean * w);
+    let best = -1;
     arms.forEach((arm, i) => {
-      const s = armSide[i], n = s > 0 ? 1 : 0, kick = A.kick[n];
+      const o = modelDir(armSide[i], 0, 0, aimed.out).x >= 0 ? 1 : -1, lead = clamp01(0.5 + 0.5 * o * aimed.s);
       arm[0].getWorldPosition(vT);
       arm[1].getWorldPosition(vS);
       const len = vT.distanceTo(vS) + vS.distanceTo(arm[2].getWorldPosition(vD));
-      aimed.dir.subVectors(aimed.to, vT).normalize();
-      modelDir(s, 0, 0, aimed.out).addScaledVector(aimed.dir, -aimed.out.dot(aimed.dir)).normalize();
-      // (low and wide of its body, its elbows back: braced on what it fires, not hands up)
-      vT.addScaledVector(aimed.dir, (0.50 - 0.34 * kick) * len).addScaledVector(aimed.out, (0.70 + 0.04 * kick) * len);
-      vT.y += (0.16 * kick - 0.30) * len;
-      vPo.copy(aimed.out).multiplyScalar(0.5).addScaledVector(aimed.dir, -0.8);
-      vPo.y += 0.15;
-      reach(arm, vT, k, vPo);
-      palmUp(i, aimed.dir, k);
-      openHand(i, k);
-      const P = blast.ports[i] || arm[2];
-      P.updateWorldMatrix(true, false);
-      aimed.at[n] = toCanvas(P.getWorldPosition(vS));
+      // out ahead: over to the sights and into the screen, level with the shoulder (any higher
+      // and its big head is in front of the hand)
+      toWorld(A.x, A.y, vT.z, aimed.to).sub(vT);
+      const x = Math.max(aimed.to.x * o, 0.6 * len), y = clamp(aimed.to.y, -0.5 * x, -0.22 * x), far = Math.hypot(x, y);
+      const l = clamp(far / (2 * len), 0.44, 0.54); // (the most of it is ahead)
+      aimed.dir.set((x / far) * l * o, (y / far) * l, -Math.sqrt(1 - l * l));
+      const go = (AIM.rest + (AIM.reach - AIM.rest) * aimed.thrust) * len;
+      // (it reaches from the shoulder)
+      vS.copy(aimed.dir).multiplyScalar((AIM.push[0] + (AIM.push[1] - AIM.push[0]) * aimed.thrust) * len * lead * w);
+      vT.add(vS);
+      arm[0].position.copy(arm[0].parent.worldToLocal(vPo.copy(vT)));
+      arm[0].updateMatrixWorld(true);
+      // and the other: down and back, further with every shot
+      vD.set(0.42 * o, -0.62, 0.38 + 0.16 * aimed.thrust).multiplyScalar(len).lerp(vS.copy(aimed.dir).multiplyScalar(go), lead);
+      vT.add(vD);
+      vPo.set(0.35 * o, -1 + 0.9 * (1 - lead), 0.25 + 0.75 * (1 - lead));
+      reach(arm, vT, w, vPo);
+      if (lead > 0.5) { palmUp(i, aimed.dir, w * (2 * lead - 1)); openHand(i, w * (2 * lead - 1)); best = i; }
     });
-    chest.flare = Math.max(chest.flare, 0.7 * k * Math.max(A.kick[0], A.kick[1]));
+    const P = best < 0 ? null : blast.ports[best] || arms[best][2];
+    if (P) { P.updateWorldMatrix(true, false); aimed.at = toCanvas(P.getWorldPosition(vS)); }
+    chest.flare = Math.max(chest.flare, 0.7 * k * A.kick);
   }
   // the lowest point of the body down onto the floor (the anchor), weighted
   const vPin = new THREE.Vector3();
@@ -4831,7 +4855,8 @@ export async function start({ reduced = false } = {}) {
     pivot.updateMatrixWorld(true);
   }
   function applyRig() {
-    if (!rigOK || reduced || view.dock) return;
+    // (in its corner of a small screen it is the clips' alone; flying there, it has its poses)
+    if (!rigOK || reduced || (view.dock && !(view.full && pilot.on))) return;
     if (dbg.pose && POSE[dbg.pose]) { applyPose(POSE[dbg.pose], 1); if (dbg.pose !== 'fly' && dbg.pose !== 'hover' && dbg.pose !== 'drift') pinToFloor(1); return; } // QA
     if (jr.on && jr.pose) {
       applyPose(jr.pose, jr.w);

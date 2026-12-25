@@ -890,14 +890,14 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   const round1 = { yaw: 0, pitch: 0 };
 
   // ---------- fire ----------
-  // Its palms are up while there is somebody on the trigger, and a moment longer; what it
+  // Its palm is out while there is somebody on the trigger, and a moment longer; what it
   // shoots at is the rock nearest to where the nose points (or, tapped or clicked at, the one
   // there), and the sights say which.
   //   every  from one shot to the next (s)   cone  how far off the nose is still meant (rad;
-  //   [by hand, by touch])   far  as far as it sees one   up  how long the palms stay up (s)
+  //   [by hand, by touch])   far  as far as it sees one   up  how long the palm stays out (s)
   const GUN = { every: 0.13, cone: [0.075, 0.16], far: 880, up: 1.2 };
   const gun = { by: new Set(), owed: 0, next: 0, arm: 0, idle: 99, lock: null, point: null, off: { x: 0, y: 0 }, fit: 0, still: false, finger: null };
-  guide.aim = { k: 0, x: 0, y: 0, kick: [0, 0] };
+  guide.aim = { k: 0, x: 0, y: 0, kick: 0 };
   const aimed = new V3(), muzzle = new V3(), way1 = new V3(), u1 = new V3();
   // who: a key, the mouse, a finger, the key on the screen
   function trigger(who, n = 1, at = null) {
@@ -938,7 +938,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     const wants = on && (gun.by.size > 0 || gun.owed > 0);
     gun.next -= dt;
     gun.idle = wants ? 0 : gun.idle + dt;
-    for (let i = 0; i < 2; i++) A.kick[i] *= 1 - damp(12, dt);
+    A.kick *= 1 - damp(12, dt);
     const up1 = gun.idle < GUN.up;
     A.k += ((up1 ? 1 : 0) - A.k) * damp(up1 ? 19 : 4.5, dt);
     if (A.k < 2e-3) A.k = 0;
@@ -951,22 +951,22 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       A.x += (x - A.x) * k;
       A.y += (y - A.y) * k;
     }
-    if (wants && gun.next <= 0 && A.k > 0.42) shoot();
+    if (wants && gun.next <= 0 && A.k > 0.8) shoot(); // (once the arm is out)
   }
   function shoot() {
-    const i = (gun.arm ^= 1), him = window.avatarGuide, palm = him && him.palm ? him.palm(i) : null;
+    const i = (gun.arm ^= 1), him = window.avatarGuide, palm = him && him.palm ? him.palm() : null;
     project(ship.p, a);
     const z = Math.max(2, a.z) + 0.7;
-    into(palm ? palm[0] : guide.x + (i ? 0.3 : -0.3) * guide.h, palm ? palm[1] : guide.y - 0.12 * guide.h, z, muzzle);
+    into(palm ? palm[0] : guide.x + 0.3 * guide.h, palm ? palm[1] : guide.y - 0.12 * guide.h, z, muzzle);
     // (it goes on with the speed of who fires it: held off that much, it still goes straight there)
     const v = space.shots.SHOT.v;
     u1.subVectors(aimed, muzzle).normalize();
     b.copy(ship.v).addScaledVector(u1, -ship.v.dot(u1));
     way1.copy(u1).multiplyScalar(Math.sqrt(Math.max(0.2, 1 - b.lengthSq() / (v * v)))).addScaledVector(b, -1 / v);
     space.shots.fire(muzzle, way1, ship.v);
-    guide.aim.kick[i] = 1;
+    guide.aim.kick = 1;
     body.v.give += 0.55;
-    body.v.roll += i ? -0.35 : 0.35;
+    body.v.roll += i ? -0.14 : 0.14;
     shake = Math.max(shake, 0.09);
     gun.next = GUN.every;
     if (gun.owed > 0) gun.owed--;
