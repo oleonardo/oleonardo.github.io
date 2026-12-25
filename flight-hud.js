@@ -435,3 +435,61 @@ export function createThumb({ space, root }) {
     },
   };
 }
+
+// The key it fires with, where there is no other: a lens in a round housing, by the thumb
+// that does not steer. Drawn as the one over the videos is, and only as it changes.
+export function createFire({ space, button }) {
+  const { kit, renderer } = space, SIDE = 92; // px
+  const cv = document.createElement('canvas'), g2 = cv.getContext('2d');
+  cv.setAttribute('aria-hidden', 'true');
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(10, 1, 100, 3000), top = new THREE.Group();
+  cam.fov = (Math.atan(SIDE / 2 / 330) * 360) / Math.PI;
+  cam.position.set(0, 0, 330);
+  cam.updateProjectionMatrix();
+  cam.updateMatrixWorld();
+  scene.add(top);
+  const K = { down: 0, hot: 0, was: -1 };
+  let base = null, lens = null, shown = false;
+  kit.load('bits').then((B) => {
+    const piece = (name, w) => {
+      const m = new THREE.Mesh(B.nodes.find((x) => x.name === name).geo, kit.hull(B.k, { uHalf: { value: new THREE.Vector2(w / 2, w / 2) }, uBase: { value: new THREE.Vector2(0.5, 0.5) }, uUnit: { value: w } }, { SLATE: 1 }));
+      m.scale.setScalar(B.k);
+      m.frustumCulled = false;
+      m.userData.U = m.material.uniforms;
+      top.add(m);
+      return m;
+    };
+    base = piece('playb', 70);
+    lens = piece('bulb', 34);
+  }).catch((e) => console.warn('[space] fire', e));
+  return {
+    // down: 0..1, a finger on it; hot: 0..1, it is firing
+    step(dt, down, hot) {
+      K.down += (down - K.down) * damp(28, dt);
+      K.hot += (hot - K.hot) * damp(hot ? 26 : 5, dt);
+    },
+    paint() {
+      const now = Math.round(K.down * 60) + 100 * Math.round(K.hot * 60);
+      if (!lens || (now === K.was && shown)) return;
+      K.was = now;
+      top.rotation.set(-0.30 + 0.10 * K.down, 0.30 - 0.10 * K.down, 0);
+      lens.position.z = 7 - 6 * K.down;
+      [base, lens].forEach((m, i) => {
+        const U = m.userData.U;
+        U.uLit.value = i ? 0.62 + 0.38 * K.hot : 0.30 + 0.5 * K.hot;
+        U.uHot.value = i ? 0.25 + 1.1 * K.hot : 0.15 + 0.5 * K.hot;
+        U.uLampP.value[0].set(-70, 80, 120, 260);
+        U.uLampC.value[0].set(1.5, 1.32, 1.12).multiplyScalar(1.7);
+        U.uLampP.value[1].set(90, -30, 160, 300);
+        U.uLampC.value[1].set(0.55, 0.78, 1.0).multiplyScalar(0.8);
+      });
+      const n = Math.min(space.size.h, space.size.w, Math.round(SIDE * Math.min(2, window.devicePixelRatio || 1)));
+      if (cv.width !== n) cv.width = cv.height = n;
+      space.strip(scene, cam, n, n);
+      g2.clearRect(0, 0, n, n);
+      g2.drawImage(renderer.domElement, 0, 0, n, n, 0, 0, n, n);
+      if (!shown) { shown = true; button.append(cv); button.classList.add('is-thing'); }
+    },
+    drop() { button.classList.remove('is-thing'); cv.remove(); },
+  };
+}

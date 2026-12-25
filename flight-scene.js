@@ -15,9 +15,12 @@
 // Everything is made here, by code: the textures are baked once on the GPU, a face at a
 // time, so the page never stops for them.
 import * as THREE from 'three';
-import { SUN, WORLDS, GATE } from './flight-map.js';
+import { SUN, WORLDS, GATE, HOME, GOV, MOON } from './flight-map.js';
 import { addPlaces } from './flight-places.js';
 import { createKit } from './flight-kit.js';
+import { createRocks } from './flight-rocks.js';
+import { createShots } from './flight-shots.js';
+import { createFar } from './flight-far.js';
 
 const TAU = Math.PI * 2;
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
@@ -775,43 +778,6 @@ void main() {
 }
 `;
 
-const ROCK_VS = `
-attribute vec4 aSpin; // the axis it turns on, and how fast
-uniform float uTime;
-varying vec3 vN, vW, vP2;
-void main() {
-  float t = uTime * aSpin.w + aSpin.x * 20.0;
-  vec3 a = normalize(aSpin.xyz);
-  float c = cos(t), s = sin(t);
-  vec3 p = position * c + cross(a, position) * s + a * dot(a, position) * (1.0 - c);
-  vec3 n = normal * c + cross(a, normal) * s + a * dot(a, normal) * (1.0 - c);
-  vP2 = position;
-  vN = normalize(mat3(instanceMatrix) * n);
-  vec4 w = modelMatrix * instanceMatrix * vec4(p, 1.0);
-  // (from too far off it is not there yet: no cloud of dots behind what is near)
-  vec3 mid = instanceMatrix[3].xyz;
-  w.xyz = mix(w.xyz, mid, smoothstep(1050.0, 1400.0, distance(cameraPosition, mid)));
-  vW = w.xyz;
-  gl_Position = projectionMatrix * viewMatrix * w;
-}
-`;
-const ROCK_FS = `
-varying vec3 vN, vW, vP2;
-${NOISE}
-${LIGHT}
-void main() {
-  vec3 N = normalize(vN), V = normalize(cameraPosition - vW);
-  float g = fbm3(vP2 * 3.0), g2 = gn(vP2 * 13.0);
-  vec3 dx = vec3(gn(vP2 * 7.0), gn(vP2 * 7.0 + 9.0), gn(vP2 * 7.0 + 21.0));
-  N = normalize(N + dx * 0.55);
-  vec3 alb = mix(vec3(0.060, 0.052, 0.048), vec3(0.190, 0.155, 0.128), smoothstep(-0.3, 0.4, g + g2 * 0.4));
-  vec3 col = lit(alb, N, V, 0.85, 0.05, 1.0);
-  float back = pow(1.0 - max(dot(N, V), 0.0), 3.0) * max(dot(-V, uSun), 0.0);
-  col += vec3(1.0, 0.62, 0.34) * back * 0.35;
-  gl_FragColor = vec4(col, 1.0);
-}
-`;
-
 const STAR_VS = `
 attribute vec4 aS; // magnitude, temperature, phase, a spare
 uniform float uPx;
@@ -1353,89 +1319,15 @@ export function createSpace(canvas, { low = false } = {}) {
   }
 
   // ---------- the rocks ----------
-  const rocks = [];
-  {
-    const geos = [0, 1, 2].map((k) => rockGeometry(low ? 2 : 4, dice(91 + k * 7)));
-    const spots = [];
-    const a = worlds[0].c, b = worlds[1].c, dir = new V3().subVectors(b, a), up = new V3(0, 1, 0), side = new V3().crossVectors(dir, up).normalize();
-    for (let i = 0; i < Q.rocks * 1.4; i++) {
-      // most across the road from the first world to the second; some further on; and some,
-      // thinly, by the road of the years
-      const v = new V3();
-      if (i >= Q.rocks) {
-        const s = rnd() < 0.5 ? -1 : 1;
-        v.set(-150 + s * (70 + Math.pow(rnd(), 1.6) * 420), 110 + (rnd() - 0.5) * 300, 330 + rnd() * 2250);
-      } else if (i < Q.rocks * 0.72) {
-        const t = 0.5 + (rnd() - 0.5) * 0.34, s = (rnd() - 0.5) * 900;
-        v.copy(a).addScaledVector(dir, t).addScaledVector(side, s).addScaledVector(up, (rnd() - 0.5) * 150 * (0.4 + rnd()));
-      } else {
-        v.set((rnd() - 0.5) * 1500, (rnd() - 0.5) * 520, -700 - rnd() * 2500);
-      }
-      spots.push({ p: v, r: 1.2 + Math.pow(rnd(), 5) * (i < Q.rocks ? 15 : 9) });
-    }
-    geos.forEach((geo, k) => {
-      const mine = spots.filter((_, i) => i % 3 === k);
-      const m = new THREE.InstancedMesh(geo, new THREE.ShaderMaterial({ vertexShader: ROCK_VS, fragmentShader: `precision highp float;\n${ROCK_FS}`, uniforms: { uSun: sun, uTime: time } }), mine.length);
-      const s = new Float32Array(mine.length * 4), M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
-      mine.forEach((o, i) => {
-        o.mesh = m;
-        o.i = i;
-        o.q = q.setFromEuler(e.set(rnd() * TAU, rnd() * TAU, 0)).clone();
-        o.s = new V3(o.r * (0.8 + rnd() * 0.4), o.r * (0.7 + rnd() * 0.5), o.r);
-        m.setMatrixAt(i, M.compose(o.p, o.q, o.s));
-        s.set([rnd() - 0.5, rnd() - 0.5, rnd() - 0.5, (rnd() - 0.5) * 0.4], i * 4);
-        rocks.push(o);
-      });
-      geo.setAttribute('aSpin', new THREE.InstancedBufferAttribute(s, 4));
-      m.frustumCulled = false;
-      scene.add(m);
-    });
-  }
-  // (kept off the road: see flight.js, which knows it)
-  function clearRoad(pts, room) {
-    const M = new THREE.Matrix4(), d = new V3();
-    for (const o of rocks) {
-      for (const p of pts) {
-        d.subVectors(o.p, p);
-        const need = room + o.r;
-        if (d.lengthSq() < need * need) { d.y += 0.01; o.p.copy(p).addScaledVector(d.normalize(), need * (1.05 + rnd() * 0.8)); }
-      }
-      for (const w of worlds) {
-        d.subVectors(o.p, w.c);
-        if (d.length() < w.r * w.reach + 24) o.p.copy(w.c).addScaledVector(d.normalize(), w.r * w.reach + 24 + rnd() * 60);
-      }
-      o.mesh.setMatrixAt(o.i, M.compose(o.p, o.q, o.s));
-      o.mesh.instanceMatrix.needsUpdate = true;
-    }
-  }
+  // (the shared dice go on from where they have always been: what is laid after this is laid by them)
+  for (let i = 0; i < Q.rocks * 1.4; i++) for (let k = i >= Q.rocks || i < Q.rocks * 0.72 ? 12 : 11; k >= 0; k--) rnd();
+  const field = createRocks({ scene, parts: { NOISE, LIGHT }, time, sun, low, dice, ground: shared.old, worlds, balls: [...worlds, HOME, GOV, MOON] });
+  const { rocks, clearRoad, clearView } = field;
 
   // ---------- the hoops along the road ----------
   const HOOPS = 24;
   let hoops = null;
   const laid = {};
-  // Nor in front of, behind, or across what there is to read at a stop: V, { p, q, th, asp, boxes:
-  // [x0, x1, y0, y1] (-1..1, up) }.
-  function clearView(views) {
-    const M = new THREE.Matrix4(), d = new V3(), q = new THREE.Quaternion();
-    for (const o of rocks) {
-      let moved = false;
-      for (let n = 0; n < 4; n++) {
-        const V = views.find((v) => {
-          d.subVectors(o.p, v.p).applyQuaternion(q.copy(v.q).invert());
-          if (d.z > -6 || d.z < -1100) return false;
-          const z = -d.z, x = d.x / z / (v.th * v.asp), y = d.y / z / v.th, r = o.r / z / v.th;
-          return v.boxes.some((b) => x > b[0] - r / v.asp && x < b[1] + r / v.asp && y > b[2] - r && y < b[3] + r);
-        });
-        if (!V) break;
-        // (down out of it, under the road)
-        o.p.y -= 150 + rnd() * 170;
-        moved = true;
-      }
-      if (!moved) continue;
-      o.mesh.setMatrixAt(o.i, M.compose(o.p, o.q, o.s));
-      o.mesh.instanceMatrix.needsUpdate = true;
-    }
-  }
   function layHoops(list, set = 'road') { // [{ p, dir, r }]; road: the projects' (they light up, flown through); years
     const old = laid[set];
     if (old) { scene.remove(old.m); old.m.geometry.dispose(); old.m.material.dispose(); old.m.dispose(); }
@@ -1451,7 +1343,7 @@ export function createSpace(canvas, { low = false } = {}) {
     geo.setAttribute('aHoop', new THREE.InstancedBufferAttribute(s, 4));
     m.frustumCulled = false;
     scene.add(m);
-    laid[set] = { m, s, attr: geo.attributes.aHoop };
+    laid[set] = { m, s, list, attr: geo.attributes.aHoop };
     hoops = laid.road || null;
   }
   // What there is of the road: the ring before each stop, the hoops of the years and the
@@ -1504,6 +1396,10 @@ export function createSpace(canvas, { low = false } = {}) {
   // ---------- the places before and after ----------
   const places = addPlaces({ scene, bake, BAKE, parts: { NOISE, GLOBE, LIGHT, MOON_FS }, globeMat, addGlobe, addAir, ringMat, time, sun, low, rnd, shared });
   const bodies = [...worlds, ...places.bodies];
+
+  // ---------- fired at, and flown by ----------
+  const shots = createShots({ scene, time, sun, low, field, bodies, hoops: () => (hoops && hoops.m.visible ? hoops.list : null) });
+  const far = createFar({ scene, time, sun, low, dice, weather: shared.cloud, worlds, shots });
 
   // ---------- dust ----------
   const dustU = { uEye: { value: new V3() }, uVel: { value: new V3() }, uBox: { value: 150 }, uThin: { value: 0.001 }, uAspect: { value: 1 }, uGain: { value: 0.6 } };
@@ -1657,7 +1553,8 @@ export function createSpace(canvas, { low = false } = {}) {
   const tmp = new V3(), tmp2 = new V3(), qInv = new THREE.Quaternion();
   let flareK = 0;
   // S: what flight.js says of this moment: { cam {pos, quat, fov}, vel (the camera's, per
-  //    second), rush, heat, flash, dim, warp, open (the modules part), lit (the gate) }
+  //    second), rush, heat, flash, dim, warp, open (the modules part), lit (the gate), wild:
+  //    how much of what is out there is about, and who flies through it (flight-rocks.js) }
   function render(S, dt) {
     time.value += dt;
     const t = time.value;
@@ -1696,6 +1593,14 @@ export function createSpace(canvas, { low = false } = {}) {
     gate.userData.rings.forEach((r, i) => { r.rotation.z += dt * [0.05, -0.11, 0.07][i] * (1 + 2 * gateLit.value); });
 
     places.tick(dt);
+    // (there first, and then shot at: a bolt never goes through what has only just moved)
+    const W = S.wild;
+    if (W) {
+      W.eye = camera.position;
+      field.step(dt, W);
+      far.step(dt, W);
+    }
+    shots.step(dt, { aspect: camera.aspect, h: size.h });
 
     dustU.uEye.value.copy(camera.position);
     dustU.uVel.value.copy(S.vel).multiplyScalar(0.022 + 0.05 * (S.warp || 0));
@@ -1778,7 +1683,7 @@ export function createSpace(canvas, { low = false } = {}) {
   const whole = ready.then(() => make(0));
 
   return {
-    renderer, scene, deck, showDeck, strip, seal, camera, worlds, bodies, places, kit, rocks, ready, whole, resize, render, clearRoad, clearView, layHoops, lightHoop, showRoad,
+    renderer, scene, deck, showDeck, strip, seal, camera, worlds, bodies, places, kit, rocks, field, shots, far, ready, whole, resize, render, clearRoad, clearView, layHoops, lightHoop, showRoad,
     sun, clock: time,
     get time() { return time.value; },
     get left() { return left; },
@@ -1848,34 +1753,5 @@ function plateGeometry(split, rnd) {
   g.setAttribute('aC', new THREE.Float32BufferAttribute(cen, 3));
   g.setAttribute('aS', new THREE.Float32BufferAttribute(s, 4));
   g.setAttribute('aUv', new THREE.Float32BufferAttribute(uv, 2));
-  return g;
-}
-
-// A rock: a ball knocked out of shape, with a few big bites out of it.
-function rockGeometry(split, rnd) {
-  const g = new THREE.IcosahedronGeometry(1, split);
-  const p = g.attributes.position, v = new V3();
-  const bites = Array.from({ length: 7 }, () => ({ c: new V3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize(), r: 0.45 + rnd() * 0.5, d: 0.12 + rnd() * 0.2 }));
-  const w = Array.from({ length: 9 }, () => [rnd() * 3 + 1.2, rnd() * 3 + 1.2, rnd() * 3 + 1.2, rnd() * TAU, 0.03 + rnd() * 0.06]);
-  for (let i = 0; i < p.count; i++) {
-    v.fromBufferAttribute(p, i).normalize();
-    let r = 1;
-    for (const b of bites) { const d = v.distanceTo(b.c); if (d < b.r) r -= b.d * Math.pow(1 - d / b.r, 0.7); }
-    for (const [x, y, z, a, k] of w) r += k * Math.sin(v.x * x * 2 + a) * Math.sin(v.y * y * 2 + a * 2) * Math.sin(v.z * z * 2 + a * 3);
-    v.multiplyScalar(r);
-    p.setXYZ(i, v.x, v.y, v.z);
-  }
-  // (smooth over its corners: the copies of each share one normal)
-  const sum = new Map(), key = (i) => `${p.getX(i).toFixed(3)},${p.getY(i).toFixed(3)},${p.getZ(i).toFixed(3)}`;
-  const a = new V3(), b = new V3(), c = new V3();
-  for (let i = 0; i < p.count; i += 3) {
-    a.fromBufferAttribute(p, i);
-    b.fromBufferAttribute(p, i + 1).sub(a);
-    c.fromBufferAttribute(p, i + 2).sub(a);
-    b.cross(c);
-    for (let k = 0; k < 3; k++) { const q = key(i + k); if (!sum.has(q)) sum.set(q, new V3()); sum.get(q).add(b); }
-  }
-  const n = g.attributes.normal;
-  for (let i = 0; i < p.count; i++) { a.copy(sum.get(key(i))).normalize(); n.setXYZ(i, a.x, a.y, a.z); }
   return g;
 }

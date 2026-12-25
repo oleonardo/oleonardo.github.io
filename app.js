@@ -980,7 +980,8 @@
       if (s.roam) flight.visit(e.key === 'Home' ? 0 : 11); else flyTo(e.key === 'Home' ? 'inicio' : 'contato', 0);
       return;
     }
-    const dir = { PageDown: 1, PageUp: -1, ' ': e.shiftKey ? -1 : 1 }[e.key];
+    // (in the air the space bar is the trigger: flight.js)
+    const dir = { PageDown: 1, PageUp: -1, ' ': s.roam ? 0 : e.shiftKey ? -1 : 1 }[e.key];
     if (!dir || (e.key === ' ' && e.target.closest('a, button, summary, [role="tab"]')) || (!s.roam && room(dir))) return;
     e.preventDefault();
     if (!e.repeat || s.roam) onward(dir);
@@ -1025,6 +1026,7 @@
     el.space.classList.remove('is-on');
     el.workStage.classList.remove('is-live', 'is-ready');
     if (!again) doc.classList.remove('has-flight');
+    document.dispatchEvent(new CustomEvent('abissal:door')); // (nothing to wait for: see sound.js)
     sizeCanvas();
     setDeckHud(0, 0);
     measure();

@@ -60,6 +60,11 @@
       land: { gain: 0.34, cool: 0.4 },
       'salvo-burst': { file: 'land', gain: 0.34, cool: 0.1 }, // the second and third rocket on the glass: the landing's thud, let through that close together
       'portal-out': { gain: 0.38, cool: 0.3 },
+      // the shots (flight-shots.js): many, so each a little unlike the last
+      shot: { gain: 0.22, cool: 0.08, vary: 0.05 },
+      'rock-hit': { gain: 0.26, cool: 0.07, vary: 0.10 },
+      'rock-break': { gain: 0.5, cool: 0.12, vary: 0.06 },
+      shield: { gain: 0.34, cool: 0.1, vary: 0.05 },
       'jet-off': { gain: 0.4, cool: 0.6 },
       'phones-gather': { gain: 0.3, cool: 0.5, edge: true },
       'phones-clamp': { gain: 0.3, cool: 0.5, edge: true },
@@ -689,6 +694,7 @@
   // ---------------------------------------------------------------------------
   const GATE_KEY = 'abissal_gate';
   const GATE_WAIT_MS = 4000; // (a slow line: the gate lifts anyway, and the sound catches up)
+  const GATE_COME_MS = 15000; // (as long as the space may take to be there)
   const GATE_OUT_MS = 700; // (its fade: see .sound-gate in style.css)
   function runGate() {
     const onBtn = gateEl.querySelector('[data-gate="on"]');
@@ -703,7 +709,7 @@
       try { sessionStorage.setItem(GATE_KEY, '1'); } catch (e) { /* private mode */ }
       for (const el of behind) el.inert = false;
       gateEl.classList.add('is-leaving');
-      doc.classList.remove('gate'); // (the page's own entrance plays as the gate fades)
+      doc.classList.remove('gate', 'gate-ready'); // (the page's own entrance plays as the gate fades)
       document.removeEventListener('keydown', onKey);
       gateDone();
       setTimeout(() => { gateEl.hidden = true; }, GATE_OUT_MS);
@@ -744,10 +750,22 @@
     }
     onBtn.addEventListener('click', () => answer(true));
     offBtn.addEventListener('click', () => answer(false));
-    document.addEventListener('keydown', onKey);
+    // Asked once, as it is to be: where the page flies through a space it is a console out
+    // there (flight-objects.js: door), and a star on its way is all there is to see till
+    // that has come (.sound-gate::after). Where there is no space, or it is too long about
+    // it, the page's own; whichever it is, it stays that.
+    function ask() {
+      if (doc.classList.contains('gate-ready')) return;
+      clearTimeout(late);
+      doc.classList.add('gate-ready');
+      document.addEventListener('keydown', onKey);
+      (store.get(KEY) === '0' ? offBtn : onBtn).focus({ preventScroll: true });
+    }
+    const late = setTimeout(ask, GATE_COME_MS);
+    document.addEventListener('abissal:door', ask, { once: true });
+    if (!doc.classList.contains('has-flight')) ask();
     // (the bed sets off at once: most of it is here by the time the visitor has read)
     fetchBed().catch(() => {});
-    (store.get(KEY) === '0' ? offBtn : onBtn).focus({ preventScroll: true });
   }
 
   if (gated) runGate();

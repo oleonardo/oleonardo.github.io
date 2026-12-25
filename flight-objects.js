@@ -548,7 +548,7 @@ export function createObjects({ space, voyage, view, low }) {
   };
   kit.load('key').then((proto) => { keyed = proto; keys.forEach(keyUp); }).catch((e) => console.warn('[space] key', e));
   function stepKey(K, dt, C) {
-    const near = K.base ? K.there(C) * (K.own ? C.fade : C.page) : 0;
+    const near = K.base && !(asks && !door.keys.includes(K)) ? K.there(C) * (K.own ? C.fade : C.page) : 0;
     let on = near, r = null;
     if (typing && K.there === spots.contact) K.on = 0;
     if (near > 0.004 || K.on > 0.004) {
@@ -667,7 +667,7 @@ export function createObjects({ space, voyage, view, low }) {
   }
   kit.load('bits').then((proto) => { bits = proto; rails.forEach(railUp); trims.forEach(trimUp); markUp(); keys.forEach(signUp); }).catch((e) => console.warn('[space] bits', e));
   function stepRail(R, dt, C) {
-    const to = R.beam ? spots[R.at](C) * (C.page === undefined ? 1 : C.page) : 0;
+    const to = R.beam && !asks ? spots[R.at](C) * (C.page === undefined ? 1 : C.page) : 0;
     let r = to > 0.004 || R.on > 0.004 ? boxOf(R.box) : null;
     // (the years on a page that runs on: down the side of its cards, a stone by each)
     const years = R.at === 'years';
@@ -743,7 +743,7 @@ export function createObjects({ space, voyage, view, low }) {
     if (T.name === 'beam') T.group.add((T.line = groove()));
   }
   function stepTrim(T, dt, C) {
-    const to = T.m ? spots[T.at](C) * (C.page === undefined ? 1 : C.page) : 0;
+    const to = T.m && !asks ? spots[T.at](C) * (C.page === undefined ? 1 : C.page) : 0;
     const r = to > 0.004 || T.on > 0.004 ? boxOf(T.el) : null, there = r && r.height > 0 && r.top < view.h + 30 && r.bottom > -30;
     T.on += ((there ? to : 0) - T.on) * damp(12, dt);
     const vis = T.on > 0.004 && !!there;
@@ -833,8 +833,10 @@ export function createObjects({ space, voyage, view, low }) {
       A.on += ((show ? 1 : 0) - A.on) * damp(8, dt);
       A.m.visible = !!show && A.on > 0.01;
       if (!A.m.visible) return;
-      const w = (i ? 19 : 52) * (1 + 0.6 * (1 - A.on));
-      stand1(A.m, p[0], p[1], i ? 0 : 1.2 * (1 - A.on), A.on, 0.9, 0.3);
+      // (on what is about to be shot at, the inner one is as large as that, and lit)
+      const fit = i ? sights.sight.fit || 0 : 0, lock = clamp01(fit / 30);
+      const w = (i ? Math.max(19, fit) : 52) * (1 + 0.6 * (1 - A.on));
+      stand1(A.m, p[0], p[1], i ? 0.5 * t * lock : 1.2 * (1 - A.on), A.on, 0.9, 0.3 + 0.9 * lock);
       sized(A.m, w * u, w * u, w * u);
     });
     return any;
@@ -1298,7 +1300,7 @@ export function createObjects({ space, voyage, view, low }) {
     }
     // the question on the way in, with sound or without: a console before the empty pad
     if (dom.gate && !dom.gate.hidden) {
-      const el = dom.gate, D = { el, since: 0, open: () => !el.hidden && !el.classList.contains('is-leaving') };
+      const el = dom.gate, D = { el, since: 0, open: () => !el.hidden && !el.classList.contains('is-leaving') && ((door && door.up) || !document.documentElement.classList.contains('gate-ready')) }; // (waited for too long, it is the page's own to the end: sound.js)
       scenes.push(D);
       door = { el, D, S: slate(el.querySelector('.gate-panel'), { kind: 'door', i: 0, unit: 84, D, d: 27 }) };
       door.keys = [...el.querySelectorAll('.btn')].map((b) => key(b, 'key', () => (D.since > 0.2 ? 1 : 0), { d: 25.6, lit: b.classList.contains('btn-amber') }));
@@ -1378,9 +1380,11 @@ export function createObjects({ space, voyage, view, low }) {
         stand(S, P0, cx, cy, w, h, YEAR_AT.d[0], YEAR_AT.yaw[0], 0);
         // beside it: the station, off to the right and up, and the guide under it
         const edge = cx + w * 0.53 + 26, bar = Math.max(0, boxOf(groups.bar).bottom), gh = clamp(view.h * 0.225, 130, 300), foot = view.h * 0.965;
-        room[`y${S.i}`] = { thing: [edge, view.w * 1.035, bar + 12, foot - gh - 42], guide: { x: edge + Math.max(gh * 0.42, (view.w - edge) * 0.36), y: foot, h: gh } };
+        room[`y${S.i}`] = { thing: [edge, view.w * 1.035, bar + 12, foot - gh - 42], guide: { x: edge + Math.max(gh * 0.42, Math.min((view.w - edge) * 0.36, view.w - 290 - gh * 0.24 - edge)), y: foot, h: gh } }; // (short of how to fly, in its corner)
         const px2 = (l, r, t, f) => boxed(l, r, t, f);
         S.view = { p: P0.p.clone(), q: P0.q.clone(), th: th(), asp: view.w / view.h, boxes: [px2(cx - w * 0.56, cx + w * 0.56, cy - h * 0.58, cy + h * 0.56), px2(0, 330, 0, 190), px2(edge, view.w, bar, view.h)] };
+        // (the line of the years too: where it is in the stage that holds it, wherever the page is)
+        if (groups.rail) { const R = boxOf(groups.rail), y = R.top - boxOf(groups.rail.offsetParent || groups.rail).top; S.view.boxes.push(px2(R.left - 20, R.right + 20, y - 16, y + R.height + 16)); }
         S.ox = S.oy = 0;
         S.home = S.p.clone();
         S.side = va.set(1, 0, 0).applyQuaternion(P0.q).clone();
@@ -1399,7 +1403,7 @@ export function createObjects({ space, voyage, view, low }) {
     }
     layLoop();
     for (const T of things) if (T.o) { T.lay(T.o, T); T.cast = false; }
-    if (groups.years && groups.years[0].view && !view.tall) space.clearView(groups.years.map((S) => S.view));
+    if (groups.years && groups.years[0].view && !view.tall) space.clearView(groups.years.map((S) => S.view), 'years');
     rounds.path((u, p) => onLoop(u, p));
     if (levelSlates.length) {
       for (let i = 0; i < 4; i++) { const R = levelSpot(i); seen(B[3], R.x, R.y, R.d, isles.at[i]); }
@@ -1559,6 +1563,7 @@ export function createObjects({ space, voyage, view, low }) {
         h.k += (k - h.k) * (h.when ? damp(5, dt) : 1);
         h.box.set(r.left / view.w, r.top / view.h, r.right / view.w, r.bottom / view.h);
       }
+      asks = !!door && door.D.open();
       for (const D of scenes) D.since = D.open() ? D.since + dt : 0;
       for (const K of keys) stepKey(K, dt, C);
       for (const R of rails) stepRail(R, dt, C);
@@ -1572,11 +1577,12 @@ export function createObjects({ space, voyage, view, low }) {
   const mS2 = new V3(), P4 = spot();
 
   // (it takes over from the page's own once it is all there; answered, it is let go of)
-  let door = null;
+  // (while it asks, nothing else of the page's stands there: a visit may begin anywhere on it)
+  let door = null, asks = false;
   function stepDoor() {
     const { el, D, S } = door;
     if (D.open()) {
-      if (!door.up && S.frame && S.on > 0.5 && door.keys.every((K) => K.marked)) { door.up = true; el.classList.add('is-thing'); document.documentElement.classList.add('gate-3d'); }
+      if (!door.up && S.frame && S.on > 0.5 && door.keys.every((K) => K.marked)) { door.up = true; el.classList.add('is-thing'); document.documentElement.classList.add('gate-3d'); document.dispatchEvent(new CustomEvent('abissal:door')); }
       return;
     }
     if (S.on > 0.004 || door.keys.some((K) => K.on > 0.004) || door.shade.k > 0.01) return;
@@ -1666,6 +1672,7 @@ export function createObjects({ space, voyage, view, low }) {
         }
       }
     }
+    if (asks && S !== door.S) on = text = 0;
     S.on += (on - S.on) * damp(S.kind === 'case' ? 9 : 14, dt);
     if (Math.abs(on - S.on) < 2e-3) S.on = on;
     S.text += (text - S.text) * damp(16, dt);

@@ -217,10 +217,11 @@ export function createControls({ hear, onKey, onNear, onTilt }) {
   const help = make('p', 'flight-help mono', '', { 'aria-hidden': 'true' });
   const key = make('button', 'btn btn-ghost pilot-btn', '<svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 13.5 14 8 11 2.5 14z" fill="currentColor"/></svg><span>Pilotar</span>', { type: 'button', 'aria-pressed': 'false', 'aria-label': 'Pilotar o guia pelo espaço' });
   const tilt = make('button', 'btn btn-ghost tilt-btn', '<span class="tilt-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><rect x="4.5" y="1.5" width="7" height="13" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7 12.4h2" stroke="currentColor" stroke-width="1.2"/></svg></span><span class="tilt-word">Voar inclinando</span>', { type: 'button', 'aria-pressed': 'false', 'aria-label': 'Pilotar inclinando o celular' });
+  const fire = make('button', 'fire-btn', '', { type: 'button', 'aria-label': 'Disparar' });
   const near = make('button', 'btn btn-amber land-btn', '<span></span>', { type: 'button', tabindex: '-1' });
   const live = make('p', 'sr-only', '', { role: 'status' });
   bar.append(help, key, tilt);
-  root.append(bar, near, live);
+  root.append(bar, fire, near, live);
   document.body.append(root);
   hear(key, 'click', onKey);
   hear(near, 'click', onNear);
@@ -228,7 +229,7 @@ export function createControls({ hear, onKey, onNear, onTilt }) {
   const [icon, word] = tilt.children;
   let was = '', at = null, said = '';
   return {
-    root, bar, help, key, near, live, tilt,
+    root, bar, help, key, near, live, tilt, fire,
     flying(on) {
       root.classList.toggle('is-out', on);
       key.setAttribute('aria-pressed', String(on));
@@ -237,6 +238,9 @@ export function createControls({ hear, onKey, onNear, onTilt }) {
     },
     // (html; true if it is another than it was)
     say(t) { if (t === was) return false; was = t; help.innerHTML = t; return true; },
+    // whether there is something to fire with: not over a world's own card
+    armed: false,
+    arm(on) { if (on === this.armed) return; this.armed = on; root.classList.toggle('has-fire', on); },
     // the place it is at: { name } or none
     offer(o) {
       if (o === at) return;

@@ -1892,6 +1892,7 @@ html[data-sound="on"] .sound-bars i {
   border: 0;
   background: none;
   color: var(--foam);
+  -webkit-tap-highlight-color: transparent;
   transition: opacity 0.35s ease;
   will-change: transform;
 }
@@ -2336,6 +2337,46 @@ html[data-sound="on"] .sound-bars i {
   transition-duration: 0.08s;
   opacity: 0;
   pointer-events: none;
+}
+
+/* the key it fires with, on a phone (flight-hud.js: createFire); a keyboard has its own, and
+   a reader is told of this one all the same */
+.fire-btn {
+  position: absolute;
+  right: 14px;
+  bottom: 126px;
+  width: 80px;
+  height: 80px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.12s ease, visibility 0s linear 0.12s;
+  pointer-events: none;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.fire-btn canvas {
+  position: absolute;
+  top: -6px;
+  left: -6px;
+  width: 92px;
+  height: 92px;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .is-out.has-fire .fire-btn.is-thing {
+    opacity: 1;
+    visibility: visible;
+    transition: opacity 0.3s ease, visibility 0s;
+    pointer-events: auto;
+  }
 }
 
 /* at a place: the way in */
@@ -4144,8 +4185,9 @@ html.gate .hud-3d {
   opacity: 0;
 }
 
-html.gate.gate-3d :is(main, .topbar) {
+html.gate:is(.gate-3d, :not(.gate-ready)) :is(main, .topbar) {
   opacity: 0;
+  transition: none;
 }
 
 .gate-3d .sound-gate {
@@ -4178,8 +4220,18 @@ html.gate.gate-3d :is(main, .topbar) {
     padding: 40px 22px 34px;
   }
 
+  /* (the two answers side by side, on the narrowest too) */
   .has-flight .gate-actions {
     gap: 22px;
+    width: 100%;
+  }
+
+  .has-flight .gate-actions .btn {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 190px;
+    padding-inline: 8px;
+    white-space: nowrap;
   }
 }
 
@@ -5622,6 +5674,50 @@ html.gate .sound-gate[hidden],
   pointer-events: none;
 }
 
+/* What there is to see until it can be asked as it is to be (sound.js: ask): a star, far off,
+   that grows as it is neared. No plain question first, and then another in its place. */
+html.gate:not(.gate-ready) .gate-panel {
+  visibility: hidden;
+}
+
+.sound-gate::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: -1;
+  width: min(86vw, 520px);
+  aspect-ratio: 1;
+  margin: calc(min(86vw, 520px) / -2) 0 0 calc(min(86vw, 520px) / -2);
+  background:
+    radial-gradient(1.6% 1.6% at 50% 50%, #fff7ea 40%, rgba(255, 214, 158, 0.75) 70%, transparent),
+    radial-gradient(48% 0.45% at 50% 50%, rgba(255, 205, 140, 0.95), transparent),
+    radial-gradient(0.4% 22% at 50% 50%, rgba(255, 205, 140, 0.6), transparent),
+    radial-gradient(10% 10% at 50% 50%, rgba(255, 179, 92, 0.42), transparent),
+    radial-gradient(34% 34% at 50% 50%, rgba(255, 179, 92, 0.10), transparent);
+  opacity: 0;
+  transform: scale(0.2);
+  pointer-events: none;
+}
+
+html.gate:not(.gate-ready) .sound-gate::after {
+  opacity: 1;
+  transform: none;
+  transition: opacity 1.1s ease 0.15s, transform 9s cubic-bezier(0.12, 0.7, 0.2, 1);
+}
+
+@starting-style {
+  html.gate:not(.gate-ready) .sound-gate::after {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+}
+
+html.gate-ready .sound-gate::after {
+  transform: scale(2.4);
+  transition: opacity 0.5s ease-out, transform 0.7s ease-in;
+}
+
 .gate-panel {
   display: grid;
   justify-items: center;
@@ -5712,7 +5808,8 @@ html.gate :is(.hud-pod, .nav-link, .eyebrow, .hero-actions, .legend, .scroll-cue
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .gate-panel > * {
+  /* (from when there is something to be seen of it) */
+  html:not(.gate:not(.gate-ready)) .gate-panel > * {
     animation: rise 0.9s var(--ease-out) backwards;
   }
 
