@@ -82,15 +82,16 @@
       'phones-gather': { gain: 0.3, cool: 0.5, edge: true },
       'phones-clamp': { gain: 0.3, cool: 0.5, edge: true },
       'phones-away': { gain: 0.3, cool: 0.5, edge: true },
-      // The voice: one take, cut into its phrases (voice-1 to voice-5), so it is the
-      // same robot in every mood. 1 hello, up and back down; 2 a step down, held (sad);
-      // 3 a little tune; 4 an excited jumble; 5 one even note
-      'chirp-wave': { file: 'voice-1', gain: 0.38, cool: 0.4, voice: true },
-      'chirp-yes': { file: 'voice-5', gain: 0.38, cool: 0.4, voice: true },
-      'chirp-thumbs': { file: 'voice-5', gain: 0.38, cool: 0.4, voice: true },
-      'chirp-no': { file: 'voice-2', gain: 0.38, cool: 0.4, voice: true },
-      'chirp-jump': { file: 'voice-4', gain: 0.34, cool: 0.4, voice: true },
-      'chirp-dance': { file: 'voice-3', gain: 0.36, cool: 0.4, voice: true },
+      // The voice: grown up, about 80 to 160 Hz, and no words in it. All six come from the
+      // tone of one take, so it is the same robot in every mood: wave, two syllables going
+      // up; yes, one, short; thumbs, a low one and a higher; no, sinking; jump, one that
+      // climbs; dance, four on a beat
+      'chirp-wave': { file: 'voice-wave', gain: 0.42, cool: 0.4, voice: true },
+      'chirp-yes': { file: 'voice-yes', gain: 0.42, cool: 0.4, voice: true },
+      'chirp-thumbs': { file: 'voice-thumbs', gain: 0.42, cool: 0.4, voice: true },
+      'chirp-no': { file: 'voice-no', gain: 0.42, cool: 0.4, voice: true },
+      'chirp-jump': { file: 'voice-jump', gain: 0.4, cool: 0.4, voice: true },
+      'chirp-dance': { file: 'voice-dance', gain: 0.4, cool: 0.4, voice: true },
     },
     // The jets in its boots: a loop under the one-shots, as loud and as bright as the thrust
     // (lo, hi: where its low-pass sits with the jets barely lit and at full burn).
