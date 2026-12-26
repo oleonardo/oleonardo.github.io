@@ -147,6 +147,7 @@ export function createPanel({ space, bar }) {
     cam.updateMatrixWorld();
     for (const p of pods) p.box = { x: p.el.offsetLeft, y: p.el.offsetTop, w: p.el.offsetWidth, h: p.el.offsetHeight };
     const R = pods[1].box, seen = links.findIndex((a) => a.offsetWidth), n0 = links[seen], d0 = dots[seen];
+    way.first = way.xs[seen] || 0;
     way.y = R.y + n0.offsetTop + d0.offsetTop + d0.offsetHeight / 2;
     const L = way.to - way.from;
     P.line.position.set(X(R.x + (way.from + way.to) / 2), Y(way.y), 0);
@@ -173,9 +174,10 @@ export function createPanel({ space, bar }) {
   }
 
   // ---------- a moment of it ----------
+  let lampT = 0;
   function step(dt) {
     if (!ready || !size.w) return;
-    let move = 0;
+    let move = 0, lampMove = 0;
     const go = (o, k, to, sp) => { const d = to - o[k]; if (Math.abs(d) < 1e-3) { o[k] = to; return; } o[k] += d * damp(sp, dt); move = 1; };
     P.studs.forEach((S, i) => {
       const a = links[i], here = a.getAttribute('aria-current') === 'true';
@@ -198,8 +200,13 @@ export function createPanel({ space, bar }) {
     go(ship, 'lean', now.lean, 12);
     // (it looks the way it goes, and out at you when it is there)
     go(ship, 'yaw', now.level > 0.015 ? now.face * 1.05 : 0.30, 7);
-    if (Math.abs(lamp.to - lamp.x) > 0.004 || Math.abs(lamp.want - lamp.k) > 0.01) { go(lamp, 'x', lamp.to, 5); go(lamp, 'k', lamp.want, 5); }
-    if (move) dirty = 2;
+    if (Math.abs(lamp.to - lamp.x) > 0.004 || Math.abs(lamp.want - lamp.k) > 0.01) {
+      lamp.x += (lamp.to - lamp.x) * damp(5, dt);
+      lamp.k += (lamp.want - lamp.k) * damp(5, dt);
+      lampMove = 1;
+    }
+    if (move) { dirty = 2; lampT = 0; }
+    else if (lampMove && (lampT += dt) > 0.022) { dirty = Math.max(dirty, 1); lampT = 0; }
   }
 
   const beat = { how: '' };
@@ -218,7 +225,7 @@ export function createPanel({ space, bar }) {
       G.uHot.value = 0.5 * S.hot * S.lit;
     });
     // (a sector with no stop of its own here: just before the first there is)
-    const first = way.xs[links.findIndex((a) => a.offsetWidth)] || 0, hx = X(R.x + Math.max(ship.x, first - 11)), hy = Y(way.top);
+    const first = way.first || 0, hx = X(R.x + Math.max(ship.x, first - 11)), hy = Y(way.top);
     P.helm.position.set(hx, hy, 13);
     P.helm.rotation.set(0.10, ship.yaw, (-ship.lean * Math.PI) / 180);
     whole(P.helm, small ? 15.5 : 18);

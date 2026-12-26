@@ -358,8 +358,9 @@
         el.navLinks.forEach((a, i) => a.classList.toggle('is-past', i < past));
       }
     }
-    function frame(now) {
-      const dt = Math.min(0.05, Math.max(0.001, (now - P.last) / 1000));
+    function step(now) {
+      if (!P.on || !P.xs.length) return 0;
+      const dt = Math.min(0.05, Math.max(0.001, P.last ? (now - P.last) / 1000 : 1 / 60));
       P.last = now;
       const y = window.scrollY, raw = (y - P.y) / dt;
       P.y = y;
@@ -368,9 +369,9 @@
       P.x += (goal - P.x) * (reduced ? 1 : 1 - Math.exp(-dt * 11));
       if (Math.abs(P.v) > 60) P.face = P.v < 0 ? -1 : 1;
       const rest = Math.abs(P.v) < 4 && Math.abs(goal - P.x) < 0.15 && orbitState.rush < 0.01;
-      if (rest) { P.x = goal; P.v = 0; P.face = 1; }
+      if (rest) { P.x = goal; P.v = 0; P.face = 1; P.on = false; P.last = 0; }
       draw(rest || reduced ? 0 : Math.max(orbitState.rush, 1 - Math.exp(-Math.abs(P.v) / (layout.vh * 1.7))));
-      P.raf = rest ? 0 : requestAnimationFrame(frame);
+      return rest ? 0 : 1;
     }
     return {
       measure() {
@@ -392,10 +393,11 @@
         draw(0);
         tags.forEach((t) => { t.textContent = ''; });
       },
+      step,
       wake() {
-        if (P.raf || !P.xs.length) return;
-        P.last = performance.now();
-        P.raf = requestAnimationFrame(frame);
+        if (!P.xs.length) return;
+        if (!P.on) { P.on = true; P.last = performance.now(); }
+        wake();
       },
     };
   })();
@@ -524,28 +526,33 @@
     cancelAnimationFrame(raf);
   }
 
+  // (where there is no panel)
+  if (!panel.step) panel.step = () => 0;
+
   function frame(now) {
     const ms = last ? now - last : 16.7;
     last = now;
     let dt = ms / 1000 + carry;
     carry = 0;
 
-    // After 20 s without any input the sea drifts at half the frame rate.
-    if (!reduced && !s.roam && now - s.lastInput > 20000 && (tick++ & 1)) {
+    // After 20 s without any input the sea drifts at half the frame rate (only without the 3D
+    // flight, so high-refresh monitors keep locked 120–165+ Hz across the 3D world and guide).
+    if (!reduced && !flight && !s.roam && now - s.lastInput > 20000 && (tick++ & 1)) {
       carry = dt;
       raf = requestAnimationFrame(frame);
       return;
     }
 
-    const settling = update(dt) | stepDepth(dt);
+    const settling = update(dt) | stepDepth(dt) | panel.step(now);
     stepFlight(dt);
+    const guideBusy = window.avatarGuide && window.avatarGuide.tick ? (window.avatarGuide.tick(now) ? 1 : 0) : 0;
     // (with the space over all of it there is nothing of this one to see)
     if (sky && !(flight && flight.covers)) {
       sky.render(dt);
       if (!flight) watchQuality(ms, now);
     }
 
-    const keepGoing = engine || flight ? !reduced || !engine || engine.busy || settling : settling;
+    const keepGoing = engine || flight ? !reduced || !engine || engine.busy || settling || guideBusy : settling || guideBusy;
     if (keepGoing && !document.hidden) {
       raf = requestAnimationFrame(frame);
     } else {

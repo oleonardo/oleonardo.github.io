@@ -2358,7 +2358,7 @@ export async function start({ reduced = false } = {}) {
       const cs = getComputedStyle(canvas), px = (k, d) => parseFloat(cs.getPropertyValue(k)) || d;
       view.spot = { l: px('--dock-l', 0) + home.left - r.left, t: px('--dock-t', 0) + home.top - r.top, w: px('--dock-w', view.w), h: px('--dock-h', view.h) };
     }
-    view.dpr = Math.min(window.devicePixelRatio || 1, view.dock ? 2 : quality.dpr);
+    view.dpr = Math.min(window.devicePixelRatio || 1, view.dock ? 2 : quality.dpr, view.dock ? 2 : Math.sqrt(4.5e6 / Math.max(1, view.w * view.h)));
     // (a canvas given a size is emptied, be it the size it has: the bar of a phone's browser
     // coming and going is no reason to)
     if (canvas.width !== Math.floor(view.w * view.dpr) || canvas.height !== Math.floor(view.h * view.dpr) || renderer.getPixelRatio() !== view.dpr) {
@@ -2705,10 +2705,9 @@ export async function start({ reduced = false } = {}) {
     }
     C.x = cx; C.y = cy;
     C.n = Math.min(C.n + 1, 2);
-    hov.acc += dt;
-    while (hov.acc >= FLIGHT.step) {
-      hov.acc -= FLIGHT.step;
-      hoverStep(FLIGHT.step);
+    if (dt > 0) {
+      const n = Math.max(1, Math.ceil(dt / FLIGHT.step)), h = dt / n;
+      for (let i = 0; i < n; i++) hoverStep(h);
     }
     // drawn: its axis as a lean and a bank against the way it faces, and
     // the legs swinging behind the lean
@@ -2889,6 +2888,14 @@ export async function start({ reduced = false } = {}) {
         return;
       }
       outcome(ok ? 'dance' : 'no');
+    },
+    tick(now) {
+      if (!begun || document.hidden) return false;
+      if (running) { running = false; cancelAnimationFrame(raf); raf = 0; }
+      driven = now;
+      if (reduced && !trans && !dirty) return false;
+      stepFrame(now);
+      return !reduced || !!trans || dirty;
     },
   };
   function outcome(name) {
@@ -7276,10 +7283,10 @@ export async function start({ reduced = false } = {}) {
   evo.pale = new THREE.Color(0xbcd4ff);
   evo.warm = new THREE.Color(0xffa24a);
 
-  let raf = 0, running = false, last = 0, tick = 0;
+  let raf = 0, running = false, last = 0, tick = 0, driven = -1e9;
   let begun = false; // (nothing is drawn before the guide comes in: see Go)
   function wake() {
-    if (!begun || running || document.hidden) return;
+    if (!begun || running || document.hidden || performance.now() - driven < 60) return;
     running = true;
     last = 0;
     raf = requestAnimationFrame(frame);
@@ -7289,32 +7296,39 @@ export async function start({ reduced = false } = {}) {
     cancelAnimationFrame(raf);
   }
 
-  function frame(now) {
-    // After 20 s without input: half rate, like the sea. (Never in flight: a thumb held on
-    // the screen, or a phone leant over, is no input here, and the space goes on at full)
-    if (!reduced && last && !pilot.on && !roaming() && now - lastInput > 20000 && (tick++ & 1)) {
-      raf = requestAnimationFrame(frame);
-      return;
-    }
-
-    let dt = last ? (now - last) / 1000 : 1 / 60;
+  function stepFrame(now) {
+    const raw = last ? (now - last) / 1000 : 1 / 60;
     last = now;
-    dt = Math.min(dt, 0.05) * dbg.timeScale;
+    if (raw > 0.002 && raw < 0.0105) {
+      quality.hi = (quality.hi || 0) + 1;
+      if (quality.hi > 16) quality.hzDt = Math.min(quality.hzDt || 0.0167, Math.max(0.004, raw));
+    }
+    const dt = Math.min(raw, 0.05) * dbg.timeScale;
 
     if (quality.less) { quality.less = false; quality.dpr = quality.dpr > 1.5 ? 1.5 : 1.25; resize(); } // (before it is drawn, not after: that would leave it empty)
     update(dt, now);
     renderer.render(scene, camera);
     dirty = false;
-    // (a second and a half of frames too slow for the eye: one step less sharp, and look again)
+    // (on a high-Hz monitor, step supersampling down sooner so VSync stays locked at 120–165+ fps)
+    const slowDt = (quality.hzDt ? Math.max(0.011, quality.hzDt * 1.55) : 0.0235) * dbg.timeScale;
     if (!view.dock && quality.dpr > 1.25 && dt < 0.049 * dbg.timeScale) {
       quality.n++;
-      if (dt > 0.0235 * dbg.timeScale) quality.slow++;
-      if (quality.n >= 90) {
-        if (quality.slow > 60) quality.less = true;
+      if (dt > slowDt) quality.slow++;
+      if (quality.n >= (quality.hzDt ? 140 : 90)) {
+        if (quality.slow > (quality.hzDt ? 85 : 60)) quality.less = true;
         quality.n = quality.slow = 0;
       }
     }
+  }
 
+  function frame(now) {
+    if (now - driven < 60) { running = false; raf = 0; return; }
+    // After 20 s without input: half rate, like the sea (only when there is no space flight).
+    if (!reduced && last && !gameOn() && !pilot.on && !roaming() && now - lastInput > 20000 && (tick++ & 1)) {
+      raf = requestAnimationFrame(frame);
+      return;
+    }
+    stepFrame(now);
     if (!reduced || trans || dirty) {
       raf = requestAnimationFrame(frame);
     } else {

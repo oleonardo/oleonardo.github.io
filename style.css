@@ -4008,7 +4008,7 @@ html[data-sound="on"] .sound-bars i {
   .in-space .tl-item {
     top: 0;
     left: 0;
-    width: clamp(440px, 40.3vw, 580px);
+    width: clamp(400px, 33.5vw, 540px);
   }
 
   .in-space .tl-card {

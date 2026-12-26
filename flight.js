@@ -898,8 +898,9 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     landed();
   }
 
-  // (by the contact's card there is nothing under it to come down on)
-  const floor = (x) => x < 10.4;
+  // (on the pad at the start there is ground to set down on: out by the stations of the years,
+  // and by the contact's card, it hovers in the dark)
+  const floor = (x) => x < 0.3 || (x > 5.5 && x < 10.4);
   function stepHome(dt) {
     const H = landing;
     if (H.come) { stepCome(dt); return; }
@@ -1044,7 +1045,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // (where in the view the flight has it, at rest there: x, y, how far; none where it is not
   // the flight's to say)
   function home3(x, o) {
-    if (x > 0.3 && x < 5) return o.set(E.x, E.y, E.d);
+    if (x > 0.3 && x < 5) { yearSpot(x, AT0, V); return o.set(AT0.x, AT0.y, AT0.d); }
     if (O_tall && x >= 5.5 && x < 10.16) {
       const T = objects.post('beat', clamp(Math.round(x - 6), 0, 4));
       if (T) return o.set((T.x / view.w) * 2 - 1, 1 - ((T.y - T.h * 0.5) / view.h) * 2, (BODY * view.h) / 2 / tanV() / T.h);
@@ -2511,7 +2512,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     shown = on || by;
     if (shown) fly(dt, O);
     if (coming && (mode === 'home' ? landing.late : mode !== 'auto' || !leg || leg.t / leg.T > 0.62)) coming = null;
-    aid3.step(dt, mode === 'home' && landing.C ? landing.t / landing.T : mode === 'auto' && leg && leg.lit ? leg.t / leg.T : null, mode === 'home' && landing.kept && (landing.deck || floor(s)) ? foot3.copy(end3).addScaledVector(up3, -BODY * 0.5) : null, up3);
+    aid3.step(dt, mode === 'home' && landing.C ? landing.t / landing.T : mode === 'auto' && leg && leg.lit ? leg.t / leg.T : null, mode === 'home' && landing.kept && (landing.deck || floor(landing.s !== null ? landing.s : s)) ? foot3.copy(end3).addScaledVector(up3, -BODY * 0.5) : null, up3);
     if (busy && mode !== 'rise') { lens.p.copy(cam.p); lens.q.copy(cam.q); lens.fov = cam.fov; own = 0; } else stepVoyage(O);
     moved = stepCarry(dt);
     out.calm = Math.max(0, out.calm - dt);
@@ -2570,29 +2571,32 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // (E: where it is then, as it is drawn); and so on to where the projects begin.
   const E = { p: new V3(), was: new V3(), x: 0, y: 0, d: 13, v: 0, back: 0, rest: 0, dx: 0, roll: 0, on: false, at: -9 };
   // (at a station: where on the screen, how far off; [wide, tall])
-  const POST = { x: [0.19, 0.0], y: [-0.445, -0.12], d: [10.4, 13] }; // (its fire under it, all of it seen)
-  const AT0 = { d: 13, x: 0, y: -0.1 };
+  const POST = { x: [0.0, 0.0], y: [-0.09, -0.12], d: [9.8, 13] }; // (its fire under it, all of it seen)
+  const AT0 = { d: 13, x: 0, y: -0.1, r: 0 };
   let escorts = false;
   const HOLD = { D: 13, sx: 0, sy: -0.1 }; // (between them: where the flight over the projects takes it up, see reset)
-  function lead(dt) {
-    const th = tanV(lens.fov), i = clamp(Math.round(s), 1, 4), e = s - i, k = view.tall ? 1 : 0;
+  function yearSpot(x, out, P = lens) {
+    const th = tanV(P.fov), i = clamp(Math.round(x), 1, 4), e = x - i, k = view.tall ? 1 : 0;
     const r = 1 - (e < 0 ? ramp(-e, 0.05, 0.26) : ramp(e, 0.05, 0.22));
     // on its way it swings out, over to where the next one comes up
-    const sway = Math.sin(Math.PI * (s - Math.floor(s))) * (Math.floor(s) % 2 ? 1 : -1) * (s > 1 && s < 4 ? 1 : 0);
-    AT0.d = POST.d[k];
-    AT0.x = POST.x[k];
-    AT0.y = POST.y[k];
-    // (on a tall screen: over the corner of its card, as large as there is room for)
-    const T = objects.post('year', i - 1);
+    const sway = Math.sin(Math.PI * (x - Math.floor(x))) * (Math.floor(x) % 2 ? 1 : -1) * (x > 1 && x < 4 ? 1 : 0);
+    let ad = POST.d[k], ax = POST.x[k], ay = POST.y[k];
+    const T = objects.post('year', i - 1, P);
     if (T) {
-      AT0.d = (BODY * view.h) / 2 / th / T.h;
-      AT0.x = (T.x / view.w) * 2 - 1;
-      AT0.y = 1 - ((T.y - T.h * 0.5) / view.h) * 2;
+      ad = (BODY * view.h) / 2 / th / T.h;
+      ax = (T.x / view.w) * 2 - 1;
+      ay = 1 - ((T.y - T.h * 0.5) / view.h) * 2;
     }
-    const d = mix(HOLD.D, AT0.d, r), x = mix(HOLD.sx + 0.16 * sway, AT0.x, r), y = mix(HOLD.sy - 0.10 * Math.abs(sway), AT0.y, r);
-    E.x = x;
-    E.y = y;
-    E.d = d;
+    out.d = mix(HOLD.D, ad, r);
+    out.x = mix(HOLD.sx + 0.16 * sway, ax, r);
+    out.y = mix(HOLD.sy - 0.10 * Math.abs(sway), ay, r);
+    out.r = r;
+    return out;
+  }
+  function lead(dt) {
+    const th = tanV(lens.fov);
+    yearSpot(s, E, lens);
+    const { x, y, d, r } = E;
     E.p.set(x * th * (view.w / view.h) * d, y * th * d, -d).applyQuaternion(lens.q).add(lens.p);
     if (clock - E.at > 0.2) { E.was.copy(E.p); E.v = 0; E.dx = x; }
     E.at = clock;
@@ -2921,15 +2925,23 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     return out.set(a.x / d / (th * (view.w / view.h)), a.y / d / th, z);
   }
 
-  // Slow for a while: fewer pixels. (Never back up in the same visit: that would flicker.)
+  // Slow for a while: fewer pixels. On high-refresh monitors (120–165+ Hz), supersampling above
+  // 1.0x steps down sooner if frames miss the display's VSync cadence, keeping native pixels sharp
+  // while unlocking the monitor's full refresh rate.
   function watch(dt) {
+    if (dt > 0.002 && dt < 0.0105) {
+      quality.hi = (quality.hi || 0) + 1;
+      if (quality.hi > 16) quality.hzDt = Math.min(quality.hzDt || 0.0167, Math.max(0.004, dt));
+    }
     quality.hold += dt;
     quality.avg += (dt - quality.avg) * 0.05;
-    if (quality.hold < 2.5 || document.hidden) return;
-    if (quality.avg > 0.0225 && quality.step < quality.scale.length - 1) {
+    if (quality.hold < (quality.hzDt ? 1.8 : 2.5) || document.hidden) return;
+    const superSampled = quality.scale[quality.step] > 1.01 && (window.devicePixelRatio || 1) > 1.05;
+    const limit = quality.hzDt ? (superSampled ? Math.max(0.0095, quality.hzDt * 1.45) : 0.0185) : 0.0225;
+    if (quality.avg > limit && quality.step < quality.scale.length - 1) {
       quality.step++;
       quality.hold = 0;
-      quality.avg = 0.016;
+      quality.avg = quality.hzDt || 0.016;
       resize(view.w, view.h);
     }
   }
@@ -2983,7 +2995,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     marks.append(o.el);
     return o;
   });
-  const call = (o, name, n = '') => { if (o.said === name + n) return; o.said = name + n; o.word.innerHTML = `${n ? `<em>${n}</em> ` : ''}${name}`; };
+  const call = (o, name, n = '') => { if (o.said === name + n) return; o.said = name + n; o.tw = 0; o.word.innerHTML = `${n ? `<em>${n}</em> ` : ''}${name}`; };
   // By hand: which of all the places are marked. Of the area it is in, each; of those before
   // and after it, one for all of it, till they are near. (Any other is a link of the menu
   // away.) Of those out of sight, the two nearest and those two areas.
@@ -3158,14 +3170,18 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     const darts = [], discs = marked.filter((o) => o.i >= 0 && !o.hide && !o.off && !o.out && o.R > 70);
     const over = (b) => tagRects.some((q) => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]);
     // (two pointers to one side: the nearer of them; and no name on a pointer)
+    let tagKey = '';
     for (const o of order) {
       const crowd = o.out && darts.some((q) => Math.hypot((q[0] - o.mx) * 0.7, (q[1] - o.my) * 0.6) < 62);
       if (crowd !== o.crowd) { o.crowd = crowd; o.el.classList.toggle('is-crowd', crowd); }
       if (o.out && !crowd) { darts.push([o.mx, o.my]); tagRects.push([o.mx - 18, o.my - 18, o.mx + 18, o.my + 18]); }
     }
+    tagKey = `${view.w > 640} ${view.tall}`;
+    if (tagKey !== clearTags.key) { clearTags.key = tagKey; for (const o of marked) o.tw = 0; }
+    for (const o of order) if (!o.crowd && !o.tw) { o.tw = o.tag.offsetWidth; o.th = o.tag.offsetHeight; }
     for (const o of order) {
       if (o.crowd) continue;
-      const w = o.tag.offsetWidth, h = o.tag.offsetHeight;
+      const w = o.tw, h = o.th;
       // (at the edge of the screen its name keeps inside it)
       // (nor over a nearer world: then from the other end of its frame)
       const l0 = o.out ? o.mx - w / 2 : o.mx - o.s / 2, t = o.out ? o.my + 26 : o.my - o.s / 2 - 8 - h;

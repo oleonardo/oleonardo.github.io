@@ -301,7 +301,7 @@ export function createObjects({ space, voyage, view, low }) {
         for (let i = 0; i < a.count; i += step) {
           pt.fromBufferAttribute(a, i).applyMatrix4(m.matrixWorld).sub(P.p).applyQuaternion(qi);
           const x = pt.x / -pt.z / ta, y = pt.y / -pt.z / th();
-          if (x < e[0]) e[0] = x;
+          if (x < e[0]) { e[0] = x; e[4] = -pt.z; }
           if (x > e[1]) e[1] = x;
           if (y < e[2]) e[2] = y;
           if (y > e[3]) e[3] = y;
@@ -324,6 +324,7 @@ export function createObjects({ space, voyage, view, low }) {
     }
     seen(P, x, y, d, o.group.position);
     ball(o, T);
+    return extent(o, T, P);
   }
   // (from px of the screen)
   const boxed = (l, r, t, f) => [(l / view.w) * 2 - 1, (r / view.w) * 2 - 1, 1 - (f / view.h) * 2, 1 - (t / view.h) * 2];
@@ -338,7 +339,13 @@ export function createObjects({ space, voyage, view, low }) {
       seen(P0, ...wide(S.at), wide(S.d), o.group.position);
       o.group.quaternion.copy(P0.q).multiply(qa.setFromEuler(eul.set(...S.turn, 'YXZ')));
       o.group.scale.setScalar(wide(S.size));
-      if (R) fill(o, T, P0, boxed(...R.thing), wide(S.d)); else ball(o, T);
+      if (R) {
+        const d0 = wide(S.d), e = fill(o, T, P0, boxed(...R.thing), d0);
+        if (R.cardEdge !== undefined) {
+          R.guide.x = (R.cardEdge + ((e[0] + 1) * 0.5) * view.w) / 2;
+          seen(P0, e[0], (e[2] + e[3]) / 2, e[4] || d0, R.thingP);
+        }
+      } else ball(o, T);
     }, (o, t, dt, T) => {
       const n = o.nodes;
       if (i === 0) n.rim.rotation.y = t * 0.05;
@@ -881,11 +888,16 @@ export function createObjects({ space, voyage, view, low }) {
   // its inlays. They go with it, turned as it is.
   function setIn(S, dt) {
     if (!bits || S.kind === 'case' || S.kind === 'gift' || S.kind === 'dock' || S.kind === 'proof' || S.kind === 'film') return;
-    const host = going && S.card ? S.card : S.el, els = [...S.el.querySelectorAll('.tags li')], sign = `${host.offsetWidth} ${host.offsetHeight} ${els.length}`;
-    S.set = S.set || { chips: [], sign: '', bar: null };
+    const host = going && S.card ? S.card : S.el;
+    S.set = S.set || { chips: [], sign: '', bar: null, w: 0, h: 0 };
     const Q = S.set, u = S.px;
-    if (Q.sign !== sign) {
-      Q.sign = sign;
+    if (Q.sign && S.w > 1 && S.h > 1 && (Math.abs(S.w - Q.w) > 1.5 || Math.abs(S.h - Q.h) > 1.5)) Q.sign = '';
+    if (!Q.sign) {
+      const els = [...S.el.querySelectorAll('.tags li')];
+      Q.w = host.offsetWidth;
+      Q.h = host.offsetHeight;
+      if (!Q.w) return;
+      Q.sign = `${Q.w} ${Q.h} ${els.length}`;
       Q.at = els.map((el) => placeOf(el, host));
       while (Q.chips.length < els.length) { const m = bit('chip', [2, 0.5]); S.group.add(m); Q.chips.push(m); }
       const track = S.el.querySelector('.tl-span-track');
@@ -901,7 +913,7 @@ export function createObjects({ space, voyage, view, low }) {
       had.forEach((q) => { if (q) { S.group.remove(q.m); q.m.material.dispose(); } });
       S.el.classList.add('is-set');
     }
-    const k = S.on * S.text, W = host.offsetWidth, H = host.offsetHeight;
+    const k = S.on * S.text, W = Q.w, H = Q.h;
     const put = (m, b, z) => m.position.set((b.x + b.w / 2 - W / 2) * u, (H / 2 - b.y - b.h / 2) * u, z * u);
     va.set(-0.3 * W * u, 0.1 * H * u, 150 * u).applyQuaternion(S.q).add(S.p);
     vb.copy(WORK).multiplyScalar(1.1);
@@ -1417,6 +1429,7 @@ export function createObjects({ space, voyage, view, low }) {
     for (let i = 0; i < 5; i++) voyage.pose(6 + i, B[i]);
     for (const S of slates) {
       S.last = '';
+      if (S.set) S.set.sign = '';
       S.unit = UNIT[S.kind][slim() ? 1 : 0];
       if (!view.tall && (S.beat === 1 || S.beat === 3) && S.wasO) { S.wasO = ''; S.el.style.opacity = S.el.style.visibility = S.el.style.pointerEvents = ''; }
     }
@@ -1426,12 +1439,17 @@ export function createObjects({ space, voyage, view, low }) {
         const w = S.el.offsetWidth, h = S.el.offsetHeight;
         // (clear of the rail of years, on a narrow window)
         if (view.tall) {
-          // at the foot of the stage; its station has what is left over it
+          // at the foot of the stage; its station above, and the guide centered between the two
           const H = groups.stage.clientHeight, foot = H - 84, top0 = placeOf(groups.head, groups.head.offsetParent).y + groups.head.offsetHeight;
           const k = clamp((H * 0.60) / h, 0.8, 1), cy = foot - (h * k) / 2, top = foot - h * k - 12;
-          // (the guide at the right of it, on the edge of the card)
-          const free = Math.max(80, top - top0), gh = clamp(free * 0.5, 60, 142);
-          room[`y${S.i}`] = { thing: [10, view.w - gh * 0.66 - 18, top0 + 6, top - 10], guide: { x: view.w - gh * 0.36 - 10, y: top + gh * 0.02, h: gh } };
+          const free = Math.max(80, top - top0), pad = Math.max(16, view.w * 0.045);
+          if (free >= 200) {
+            const gh = clamp(free * 0.34, 58, 118);
+            room[`y${S.i}`] = { thing: [pad, view.w - pad, top0 + 6, top - gh - 10], guide: { x: view.w / 2, y: top - 2, h: gh } };
+          } else {
+            const gh = clamp(free * 0.5, 58, 126);
+            room[`y${S.i}`] = { thing: [pad, view.w - pad - gh * 0.68 - 14, top0 + 6, top - 8], guide: { x: view.w - pad - gh * 0.34, y: top, h: gh } };
+          }
           stand(S, P0, view.w / 2, cy, w, h, YEAR_AT.d[1], 0, -0.04, k);
           S.ox = S.oy = 0;
           S.home = S.p.clone();
@@ -1439,13 +1457,24 @@ export function createObjects({ space, voyage, view, low }) {
           S.q0 = S.q.clone();
           continue;
         }
-        const cx = Math.max(YEAR_AT.x[0] * view.w, (groups.rail ? boxOf(groups.rail).right : 0) + 106 + w / 2), cy = YEAR_AT.y[0] * view.h;
+        // centered across the stage: the card on the left, the station on the right, and the guide between them
+        const bar = Math.max(0, boxOf(groups.bar).bottom), cy = YEAR_AT.y[0] * view.h;
+        const leftMin = (groups.rail ? boxOf(groups.rail).right : 0) + clamp(view.w * 0.04, 40, 76);
+        const rightMax = view.w - Math.max(36, view.w * 0.04), avail = Math.max(640, rightMax - leftMin);
+        const cw = w + 0.56 * S.unit, rest = Math.max(240, avail - cw);
+        const gh = Math.min(clamp(view.h * 0.215, 124, 260), rest * 0.35);
+        const lane = Math.min(clamp(gh * 1.24, 152, 270), rest * 0.38);
+        const topPad = bar + Math.max(28, view.h * 0.055), botPad = view.h - Math.max(76, view.h * 0.095);
+        const th1 = clamp(botPad - topPad, 260, Math.max(420, view.h * 0.64)), midY = (topPad + botPad) / 2;
+        const tw = clamp(Math.min(rest - lane, th1 * 1.05), 210, Math.max(460, view.h * 0.70));
+        const total = cw + lane + tw, startX = clamp((view.w - total) / 2, leftMin, Math.max(leftMin, rightMax - total));
+        const cx = startX + cw / 2, cardEdge = startX + cw, thingL = cardEdge + lane, thingR = thingL + tw;
         stand(S, P0, cx, cy, w, h, YEAR_AT.d[0], YEAR_AT.yaw[0], 0);
-        // beside it: the station, off to the right and up, and the guide under it
-        const edge = cx + w * 0.53 + 26, bar = Math.max(0, boxOf(groups.bar).bottom), gh = clamp(view.h * 0.225, 130, 300), foot = view.h * 0.965;
-        room[`y${S.i}`] = { thing: [edge, view.w * 1.035, bar + 12, foot - gh - 42], guide: { x: edge + Math.max(gh * 0.42, Math.min((view.w - edge) * 0.36, view.w - 290 - gh * 0.24 - edge)), y: foot, h: gh } }; // (short of how to fly, in its corner)
+        const cardP = new V3((cw / 2) * S.px, 0, 0).applyQuaternion(S.q).add(S.p);
+        const thingP = seen(P0, (thingL / view.w) * 2 - 1, 1 - (midY / view.h) * 2, wide(STATIONS[S.i].d), new V3());
+        room[`y${S.i}`] = { cardEdge, cardP, thingP, thing: [thingL, thingR, midY - th1 / 2, midY + th1 / 2], guide: { x: cardEdge + lane / 2, y: cy + gh * 0.56, h: gh } };
         const px2 = (l, r, t, f) => boxed(l, r, t, f);
-        S.view = { p: P0.p.clone(), q: P0.q.clone(), th: th(), asp: view.w / view.h, boxes: [px2(cx - w * 0.56, cx + w * 0.56, cy - h * 0.58, cy + h * 0.56), px2(0, 330, 0, 190), px2(edge, view.w, bar, view.h)] };
+        S.view = { p: P0.p.clone(), q: P0.q.clone(), th: th(), asp: view.w / view.h, boxes: [px2(cx - cw * 0.54, cx + cw * 0.54, cy - h * 0.58, cy + h * 0.56), px2(0, 330, 0, 190), px2(cardEdge, thingR + 24, bar, view.h)] };
         // (the line of the years too: where it is in the stage that holds it, wherever the page is)
         if (groups.rail) { const R = boxOf(groups.rail), y = R.top - boxOf(groups.rail.offsetParent || groups.rail).top; S.view.boxes.push(px2(R.left - 20, R.right + 20, y - 16, y + R.height + 16)); }
         S.ox = S.oy = 0;
@@ -1493,7 +1522,7 @@ export function createObjects({ space, voyage, view, low }) {
   //    page: how much of the page there is, fade: of all of it, the ship's own things too;
   //    free: flown by hand; keys, help, offer, marks: which of the ship's things are up }
   let ctx = { phase: 0, layer: 0, road: 0, b: 0 };
-  let main = null, frameN = 0, stirred = -9, asking = null;
+  let main = null, frameN = 0, shadowT = 0, stirred = -9, asking = null;
   function step(dt, C) {
     ctx = C;
     frameN++;
@@ -1537,10 +1566,13 @@ export function createObjects({ space, voyage, view, low }) {
       if (T.tick) T.tick(T.o, t, dt, T);
       if (T.casts) { const d = lens.p.distanceTo(T.c) / T.r; if (d < 9 && (!best || d < best.d)) best = { T, d }; }
     }
-    // its shadow: of the nearest one, as it moves
+    // its shadow: of the nearest one, as it moves (at ~30 Hz rather than every 2nd frame, so 165 Hz
+    // monitors don't pay 3x the 2048x2048 shadow passes)
+    shadowT += dt;
     if (best) {
-      const T = best.T, fresh = main !== T;
-      if (fresh || (!T.opt.still && frameN % (low ? 4 : 2) === 0) || !T.cast) {
+      const T = best.T, fresh = main !== T, due = !T.opt.still && shadowT >= (low ? 0.066 : 0.032);
+      if (fresh || due || !T.cast) {
+        shadowT = 0;
         if (fresh && main && main.o) for (const U of main.o.all) U.uShadowK.value.x = 0;
         main = T;
         T.cast = true;
@@ -1771,12 +1803,31 @@ export function createObjects({ space, voyage, view, low }) {
     }
   }
   // (the text goes over them the moment they are laid out: the lens is known by then)
-  // where the guide keeps itself on a tall screen: by the station of a year, or by what a
-  // beat shows ({ x, y its feet, h: px })
-  function post(kind, i) {
+  // where the guide keeps itself: between a year's card and its station, or on a tall screen by
+  // what a beat shows ({ x, y its feet, h: px })
+  const pCard = new V3(), pThing = new V3(), qPost = new THREE.Quaternion(), postOut = { x: 0, y: 0, h: 0 };
+  function post(kind, i, P) {
     const R = room[kind === 'year' ? `y${i}` : i];
     if (!R) return null;
-    if (kind === 'year') return R.guide;
+    if (kind === 'year') {
+      if (P && R.cardP && R.thingP) {
+        qPost.copy(P.q).invert();
+        const tv = Math.tan(((P.fov || view.fov) * Math.PI) / 360), ta = tv * (view.w / view.h);
+        pCard.copy(R.cardP).sub(P.p).applyQuaternion(qPost);
+        pThing.copy(R.thingP).sub(P.p).applyQuaternion(qPost);
+        if (pCard.z < -1 && pThing.z < -1) {
+          const cR = ((pCard.x / -pCard.z / ta) * 0.5 + 0.5) * view.w;
+          const tL = ((pThing.x / -pThing.z / ta) * 0.5 + 0.5) * view.w;
+          const cY = (0.5 - (pCard.y / -pCard.z / tv) * 0.5) * view.h;
+          const gh = R.guide.h, minX = cR + gh * 0.38 + 20, maxX = tL - gh * 0.32 - 12, midX = (cR + tL) / 2;
+          postOut.x = minX <= maxX ? clamp(midX, minX, maxX) : Math.max(cR + gh * 0.35 + 16, midX);
+          postOut.y = cY + gh * 0.56;
+          postOut.h = gh;
+          return postOut;
+        }
+      }
+      return R.guide;
+    }
     if (!view.tall) return null;
     const h = clamp(R.h * [0.62, 0.52, 0.36, 0.42, 0.58][i], 56, 210);
     return { x: view.w * [0.445, 0.5, 0.86, 0.5, 0.5][i], y: [R.foot - R.h * 0.12, (R.top + R.foot) / 2 + h * 0.5, R.foot - R.h * 0.1, R.foot - R.h * 0.42, R.foot - R.h * 0.25][i], h };
