@@ -515,7 +515,7 @@ export function createObjects({ space, voyage, view, low }) {
   }
   // The keyboard's own keys, where the page names them: they go down with the real ones.
   let letters = [], asked = [];
-  const CODES = { W: 'KeyW', A: 'KeyA', S: 'KeyS', D: 'KeyD', E: 'KeyE', Q: 'KeyQ', Shift: 'Shift' };
+  const CODES = { W: 'KeyW', A: 'KeyA', S: 'KeyS', D: 'KeyD', E: 'KeyE', Q: 'KeyQ', Shift: 'Shift', '↑': 'ArrowUp', '↓': 'ArrowDown', 'Espaço': 'Space' };
   function hints(els) {
     asked = els;
     if (!held) return;

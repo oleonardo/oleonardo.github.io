@@ -284,15 +284,38 @@ export async function start({ reduced = false } = {}) {
     pm.dispose();
     scene.environment = envs.deep;
   }
-  // Out of one place and into the other: the mirrors go dark for a moment and come up on
-  // the new one (in the jump it is a speck in the streaks then).
-  const sky = { k: 1 };
+  // Out of one place and into the other: the one runs over into the other in its mirrors, and
+  // they never go dark. (Both are filtered into pictures laid out alike: what is between the
+  // two is drawn from them, as long as it lasts.)
+  //   k  how far over: 0 the deep, 1 the orbit
+  const sky = { k: 0, to: null, quad: null };
+  function mixSky(k) {
+    if (!sky.to) {
+      const A = envs.deep, t = new THREE.WebGLRenderTarget(A.image.width, A.image.height, { type: A.type, format: A.format, colorSpace: A.colorSpace, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false, depthBuffer: false });
+      t.texture.mapping = A.mapping;
+      const m = new THREE.ShaderMaterial({
+        depthTest: false, depthWrite: false, uniforms: { uA: { value: envs.deep }, uB: { value: envs.orbit }, uK: { value: 0 } },
+        vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+        fragmentShader: 'uniform sampler2D uA, uB; uniform float uK; varying vec2 vUv; void main() { gl_FragColor = mix(texture2D(uA, vUv), texture2D(uB, vUv), uK); }',
+      });
+      const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m);
+      q.frustumCulled = false;
+      sky.quad = { m, scene: new THREE.Scene().add(q), cam: new THREE.Camera() };
+      sky.to = t;
+    }
+    sky.quad.m.uniforms.uK.value = k;
+    const was = renderer.getRenderTarget();
+    renderer.setRenderTarget(sky.to);
+    renderer.render(sky.quad.scene, sky.quad.cam);
+    renderer.setRenderTarget(was);
+    return sky.to.texture;
+  }
   function stepSky(dt) {
     const want = (section === 'ai-governada' && !(jr.on && warpS.q >= 0 && warpS.q < 0.56)) || pilot.lit > 0.5 ? envs.orbit : envs.deep; // (out there, the sunrise is what the armour mirrors)
-    const here = scene.environment === want;
-    sky.k = here ? Math.min(1, sky.k + dt * 3.2) : Math.max(0, sky.k - dt * 7);
-    if (!here && (sky.k <= 0 || reduced)) { scene.environment = want; if (reduced) sky.k = 1; }
-    scene.environmentIntensity = smooth(sky.k);
+    const to = want === envs.orbit ? 1 : 0;
+    if (sky.k === to) { scene.environment = want; return; }
+    sky.k = reduced ? to : to ? Math.min(1, sky.k + dt * 1.7) : Math.max(0, sky.k - dt * 1.7);
+    scene.environment = sky.k === to ? want : mixSky(smooth(sky.k));
   }
 
   // ---------------------------------------------------------------------------
@@ -2607,7 +2630,7 @@ export async function start({ reduced = false } = {}) {
     arm: 1.2, // its hands on the card: how much of the card's give they pass on to the body
     idle: 0.3, // the jets' flame wherever it rests in space, under all the rest (see stepJet)
   };
-  const hov = { on: false, lift: 0, s: 0, p: [0, BODY_C, 0], v: [0, 0, 0], u: [0, 1, 0], om: [0, 0, 0], T: 0, Tn: 1, t: 0, acc: 0, tilt: 0, bank: 0, lag: 0, card: { n: 0, x: 0, y: 0, vx: 0, vy: 0 } };
+  const hov = { on: false, lift: 0, s: 0, p: [0, BODY_C, 0], v: [0, 0, 0], u: [0, 1, 0], om: [0, 0, 0], T: 0, Tn: 1, t: 0, acc: 0, tilt: 0, bank: 0, lag: 0, heavy: 0, card: { n: 0, x: 0, y: 0, vx: 0, vy: 0 } };
   const hUc = [0, 1, 0];
   function hoverStart(lift) {
     const floor = lift > 0; // (on the hero: from its feet)
@@ -2622,14 +2645,15 @@ export async function start({ reduced = false } = {}) {
     hov.Tn = hov.T / FLIGHT.G;
     hov.acc = 0;
     hov.card.n = 0;
-    hov.tilt = hov.bank = hov.lag = 0;
+    hov.tilt = hov.bank = hov.lag = hov.heavy = 0;
+    if (floor && gather.pin > 0.3) hov.s = -0.5; // (just down: a moment on its feet, and then up)
     hov.t = Math.random() * 100; // (its own unevenness each time)
   }
   function hoverStep(dt) {
     const F = FLIGHT, H = HOVER, p = hov.p, v = hov.v, u = hov.u, om = hov.om, uc = hUc, t = (hov.t += dt);
     // where it holds: over its spot, its height eased up off its feet
     hov.s = Math.min(1, hov.s + dt / H.rise);
-    const ty = BODY_C + hov.lift * smooth(hov.s);
+    const ty = BODY_C + hov.lift * smooth(clamp01(hov.s));
     // the computer: back to the spot and still there, against gravity and drag
     const sp = Math.hypot(v[0], v[1], v[2]);
     const c0 = -H.kp * p[0] - H.kd * v[0] + F.drag * sp * v[0];
@@ -2722,6 +2746,8 @@ export async function start({ reduced = false } = {}) {
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
     const tl = Math.atan2(u[0] * fx + u[2] * fz, u[1]);
     if (dt > 0) hov.lag += (clamp((hov.tilt - tl) / dt * 0.25, -1, 1) - hov.lag) * damp(5, dt);
+    // (they are heavy: they follow what the thrust does in the long run, not its every breath)
+    if (dt > 0) hov.heavy += (clamp((hov.Tn - 1) * 3, -1, 1) - hov.heavy) * damp(2, dt);
     hov.tilt = tl;
     hov.bank = -Math.asin(clamp(u[0] * fz - u[2] * fx, -1, 1));
   }
@@ -2788,9 +2814,9 @@ export async function start({ reduced = false } = {}) {
   const hovP = newPose();
   function hoverPose() {
     mixPose(hovP, POSE.drift, POSE.drift, 0);
-    const heavy = clamp((hov.Tn - 1) * 3, -1, 1);
-    hovP.thigh[2] += -0.12 * heavy + 0.35 * hov.lag;
-    hovP.shin[2] += 0.1 * heavy + 0.25 * hov.lag;
+    const heavy = hov.heavy;
+    hovP.thigh[2] += -0.07 * heavy + 0.35 * hov.lag;
+    hovP.shin[2] += 0.05 * heavy + 0.25 * hov.lag;
     // (flying on: legs together and trailing, arms swept back; fast, one fist out ahead)
     if (cruise.k > 0) {
       mixPose(hovP, hovP, POSE.skim, cruise.k);
@@ -4583,8 +4609,8 @@ export async function start({ reduced = false } = {}) {
     air: { pitch: -0.1, thigh: [0.4, -0.62, 0.62], shin: [0.2, -0.6, -0.75], kick: 1, flat: 0, up: 1, back: 0, scull: 0, seat: 0, push: 0 },
     // caught in mid-air: arms up, the legs just dangling
     hang: { pitch: -0.1, thigh: [0.4, -0.62, 0.62], shin: [0.2, -0.6, -0.75], kick: 0.2, flat: 0, up: 1, back: 0, scull: 0, seat: 0, push: 0 },
-    hover: { pitch: 0.06, thigh: [0.16, -0.86, 0.42], shin: [0.08, -0.92, -0.3], kick: 0.45, flat: 0, up: 0, back: 0, scull: 1, seat: 0, push: 0 },
-    fly: { pitch: -0.12, thigh: [0.055, -1, -0.05], shin: [0.025, -1, -0.10], kick: 0.12, flat: 0, up: 0, back: 1, lead: 1, scull: 0, seat: 0, push: 0 },
+    hover: { pitch: 0.05, thigh: [0.15, -0.94, 0.24], shin: [0.08, -0.98, -0.12], kick: 0, loose: 1, flat: 0, up: 0, back: 0, scull: 1, seat: 0, push: 0 },
+    fly: { pitch: -0.12, thigh: [0.055, -1, -0.05], shin: [0.025, -1, -0.10], kick: 0, loose: 0.8, flat: 0, up: 0, back: 1, lead: 1, scull: 0, seat: 0, push: 0 },
     seat: { pitch: -0.14, thigh: [0.17, -0.06, 1], shin: [0.13, -0.16, 1], kick: 0, flat: 0, up: 0, back: 0, scull: 0, seat: 1, push: 0 },
     crouch: { pitch: 0.32, thigh: [0.2, -0.5, 0.85], shin: [0.06, -0.92, -0.38], kick: 0, flat: 1, up: 0, back: 0, scull: 0, seat: 0.5, push: 0 },
     push: { pitch: 0.45, thigh: [0.22, -0.32, 0.92], shin: [0.06, -0.96, -0.28], kick: 0, flat: 1, up: 0, back: 0, scull: 0, seat: 0, push: 1 },
@@ -4602,16 +4628,17 @@ export async function start({ reduced = false } = {}) {
     hoist: { pitch: 0.12, thigh: [0.2, -0.3, 0.95], shin: [0.08, -0.95, -0.3], kick: 0, flat: 1, up: 0, back: 1, scull: 0, seat: 0, push: 0 },
     // Hovering at rest on the jets (see stepHover): the legs hanging easy, knees a little
     // bent, the feet riding on the shins; the arms left to the clips (and the card).
-    drift: { pitch: 0.03, thigh: [0.14, -0.9, 0.3], shin: [0.07, -0.95, -0.22], kick: 0.08, flat: 0, up: 0, back: 0, scull: 0, seat: 0, push: 0 },
+    // (its soles down, where they burn: with the shins drawn back it was a stride, not a hover)
+    drift: { pitch: 0.03, thigh: [0.14, -0.95, 0.19], shin: [0.07, -0.98, -0.10], kick: 0, loose: 1, flat: 0, up: 0, back: 0, scull: 0, seat: 0, push: 0 },
     // Flying upright from beat to beat (see stepCruise): one knee a little ahead of the
     // other, the shins trailing, the arms swept back and out.
-    skim: { pitch: 0.05, thigh: [0.09, -0.97, 0.08], shin: [0.05, -0.86, -0.5], kick: 0.16, flat: 0, up: 0, back: 0.92, scull: 0, seat: 0, push: 0 },
+    skim: { pitch: 0.05, thigh: [0.09, -0.97, 0.08], shin: [0.05, -0.86, -0.5], kick: 0, loose: 1, flat: 0, up: 0, back: 0.92, scull: 0, seat: 0, push: 0 },
     // Stopping itself with its hands (see brakeArms): sat back into it, the legs thrown out
     // ahead, one knee higher than the other; and held still on them, hanging easy.
     brace: { pitch: 0.16, thigh: [0.24, -0.60, 0.80], shin: [0.15, -0.92, 0.10], kick: 0, flat: 0, up: 0, back: 0, scull: 0, seat: 0, push: 0 },
     // Taking in what it has flown into the middle of the weather for: hung there, its chest up
     // to it and its arms wide (openArms).
-    awe: { pitch: -0.20, thigh: [0.13, -0.97, 0.10], shin: [0.08, -0.93, -0.26], kick: 0.05, flat: 0, up: 0, back: 0, scull: 0, seat: 0, push: 0 },
+    awe: { pitch: -0.20, thigh: [0.13, -0.97, 0.10], shin: [0.08, -0.93, -0.26], kick: 0, loose: 0.6, flat: 0, up: 0, back: 0, scull: 0, seat: 0, push: 0 },
     // Loading its core (novaArms): drawn in round it, knees up; and as it goes off, thrown open.
     load: { pitch: -0.06, thigh: [0.22, -0.74, 0.55], shin: [0.13, -0.80, -0.56], kick: 0, flat: 0, up: 0, back: 0, scull: 0, seat: 0, push: 0 },
     burst: { pitch: -0.30, thigh: [0.34, -0.92, -0.16], shin: [0.26, -0.90, -0.34], kick: 0, flat: 0, up: 0, back: 0, scull: 0, seat: 0, push: 0 },
@@ -4619,10 +4646,14 @@ export async function start({ reduced = false } = {}) {
     // behind it, to stop it with)
     thrown: { pitch: -0.10, thigh: [0.30, -0.56, 0.78], shin: [0.22, -0.66, 0.72], kick: 0, flat: 0, up: 0, back: 0, scull: 0, seat: 0, push: 0 },
     caught: { pitch: 0.10, thigh: [0.24, -0.93, -0.12], shin: [0.15, -0.70, -0.70], kick: 0, flat: 0, up: 0, back: 0, scull: 0, seat: 0, push: 0 },
-    aloft: { pitch: 0.02, thigh: [0.17, -0.93, 0.26], shin: [0.10, -0.94, -0.30], kick: 0.10, flat: 0, up: 0, back: 0, scull: 0, seat: 0, push: 0 },
+    aloft: { pitch: 0.02, thigh: [0.17, -0.94, 0.20], shin: [0.10, -0.97, -0.13], kick: 0, loose: 1, flat: 0, up: 0, back: 0, scull: 0, seat: 0, push: 0 },
+    // Down on its feet (stepGather): the knees take the weight, over soles flat on the floor. And
+    // the same in the air, for a knock or before it springs off: the knees drawn up under it.
+    land: { pitch: 0.30, thigh: [0.27, -0.50, 0.84], shin: [0.13, -0.90, -0.42], kick: 0, flat: 1, up: 0, back: 0.55, scull: 0, seat: 0, push: 0 },
+    tuck: { pitch: 0.12, thigh: [0.20, -0.62, 0.72], shin: [0.10, -0.84, -0.52], kick: 0, flat: 0, up: 0, back: 0, scull: 0, seat: 0, push: 0 },
   };
-  const POSE_KEYS = ['pitch', 'kick', 'flat', 'up', 'back', 'lead', 'scull', 'seat', 'push', 'dangle'];
-  function newPose() { return { pitch: 0, thigh: [0, -1, 0], shin: [0, -1, 0], kick: 0, flat: 0, up: 0, back: 0, lead: 0, scull: 0, seat: 0, push: 0, dangle: 0 }; }
+  const POSE_KEYS = ['pitch', 'kick', 'loose', 'flat', 'up', 'back', 'lead', 'scull', 'seat', 'push', 'dangle'];
+  function newPose() { return { pitch: 0, thigh: [0, -1, 0], shin: [0, -1, 0], kick: 0, loose: 0, flat: 0, up: 0, back: 0, lead: 0, scull: 0, seat: 0, push: 0, dangle: 0 }; }
   function mixPose(out, a, b, k) {
     for (const key of POSE_KEYS) { const x = a[key] || 0; out[key] = x + ((b[key] || 0) - x) * k; }
     for (let j = 0; j < 3; j++) {
@@ -4664,6 +4695,10 @@ export async function start({ reduced = false } = {}) {
   // back the legs swing out, the shins after them, how hard it turns (turn, -1..1); look: how
   // far round its head is already.
   const drag = { k: 0, leg: 0, legZ: 0, shin: 0, shinZ: 0, turn: 0, look: 0 };
+  // On its jets it never hangs quite still: it rocks, slowly, and its legs (loose) come after
+  // that, both of them, the shins last, as anything does that hangs. (One forward as the
+  // other goes back is walking.) t: when.
+  const rock = (t) => 0.62 * Math.sin(t * 1.25) + 0.38 * Math.sin(t * 0.77 + 1.9), roll1 = (t) => 0.6 * Math.sin(t * 0.93 + 0.7) + 0.4 * Math.sin(t * 0.58 + 2.6);
   function applyPose(P, w) {
     if (w < 0.001) return;
     model.updateMatrixWorld(true);
@@ -4674,12 +4709,13 @@ export async function start({ reduced = false } = {}) {
       const s = leg.side;
       const kick = P.kick * Math.sin(time * 4.4 + (s > 0 ? 0 : Math.PI));
       const tuck = drag.k * clamp01(-s * drag.turn); // (the knee on the inside of the turn comes up)
-      leg.upper.getWorldPosition(vT).add(modelDir(P.thigh[0] * s + drag.k * drag.leg, P.thigh[1], P.thigh[2] + 0.22 * kick + drag.k * drag.legZ + 0.34 * tuck, vD));
+      const L1 = P.loose || 0, late = s > 0 ? 0 : 0.16, lz = 0.030 * L1 * rock(time - 0.35 - late), lx = 0.014 * L1 * roll1(time - 0.35), sz1 = 0.044 * L1 * rock(time - 0.75 - late), sx1 = 0.022 * L1 * roll1(time - 0.75);
+      leg.upper.getWorldPosition(vT).add(modelDir(P.thigh[0] * s + lx + drag.k * drag.leg, P.thigh[1], P.thigh[2] + lz + 0.22 * kick + drag.k * drag.legZ + 0.34 * tuck, vD));
       swing(leg.upper, leg.lower, vT, w);
       // (sat on an edge, the shin hangs from the knee at the angle its swing has it,
       // a touch forward of straight down at rest)
       const a = perch.legs[i].a + PERCH.rest;
-      const sx = P.shin[0] * s + drag.k * drag.shin, sy = P.shin[1], sz = P.shin[2] + 0.3 * kick + drag.k * drag.shinZ - 0.42 * tuck;
+      const sx = P.shin[0] * s + sx1 + drag.k * drag.shin, sy = P.shin[1], sz = P.shin[2] + sz1 + 0.3 * kick + drag.k * drag.shinZ - 0.42 * tuck;
       leg.lower.getWorldPosition(vT).add(modelDir(sx, sy + (-Math.cos(a) - sy) * dangle, sz + (Math.sin(a) - sz) * dangle, vD));
       swing(leg.lower, leg.end, vT, w);
     });
@@ -4712,7 +4748,7 @@ export async function start({ reduced = false } = {}) {
         if (ld > 0) add(P.back * ld, vS.x + (s * 0.08 - 0.15 * drag.k * drag.turn) * Hm, vS.y + 0.55 * Hm, vS.z + (0.25 + 0.015 * fl) * Hm, s, 0, -1);
       }
       if (P.scull) {
-        const sc = Math.sin(time * 2.6 + i * Math.PI);
+        const sc = Math.sin(time * 1.6 + i * 0.5); // (both of them, to steady it)
         add(P.scull, vS.x + s * (0.18 + 0.05 * sc) * Hm, vS.y - (0.07 - 0.06 * sc) * Hm, vS.z + (0.2 + 0.04 * sc) * Hm, s, -0.6, -0.4);
       }
       if (P.seat) add(P.seat, vHip.x + s * 0.32 * Hm, vHip.y + 0.03 * Hm, vHip.z - 0.12 * Hm, s * 0.5, 0.1, -1);
@@ -4960,6 +4996,27 @@ export async function start({ reduced = false } = {}) {
   }
   // the lowest point of the body down onto the floor (the anchor), weighted
   const vPin = new THREE.Vector3();
+  // Down on the floor (flight.js: guide.touch, how many times by now). Its boots stay where they
+  // came down and all of it above sinks between its knees, its head after that, and comes up
+  // again: nothing of it is ever pressed flat.
+  //   x, v  how far down, a spring   pin  its soles on the floor   t  since then
+  const gather = { x: 0, v: 0, pin: 0, t: 9, n: -1 };
+  function stepGather(dt) {
+    const G = gather, F = gameOn() ? window.abissalFlight : null, n = F ? F.guide.touch || 0 : 0;
+    if (G.n >= 0 && n > G.n) { G.t = 0; G.v += 20; nod.v += 3; }
+    G.n = n;
+    if (G.t > 3) { G.x = G.v = G.pin = 0; return; }
+    G.t += dt;
+    for (let k = dt; k > 1e-6; k -= 1 / 120) { const h = Math.min(k, 1 / 120); G.v += (-G.x * 90 - G.v * 14) * h; G.x += G.v * h; }
+    const on = pilot.on || hov.on ? 1 : 0; // (off again already)
+    G.pin += ((G.t < 0.62 ? on : 0) - G.pin) * damp(G.t < 0.62 ? 34 : 4.5, dt);
+  }
+  function applyGather() {
+    const G = gather;
+    if (G.t > 3) return;
+    if (G.x > 1e-3) applyPose(POSE.land, Math.min(1, G.x));
+    pinToFloor(G.pin);
+  }
   function pinToFloor(w) {
     if (w < 0.001 || !floorPts.length) return;
     root.updateMatrixWorld(true);
@@ -4985,6 +5042,7 @@ export async function start({ reduced = false } = {}) {
       applyPose(jr.pose, jr.w);
       pinToFloor(jr.pin);
       pinSeat(perch.seat);
+      applyGather();
       if (jr.hop) { pivot.position.y += jr.hop; pivot.updateMatrixWorld(true); }
       brakeArms();
       openArms();
@@ -4992,6 +5050,7 @@ export async function start({ reduced = false } = {}) {
       aimArms();
     } else if (hov.on) { // (hovering at rest: its legs hang)
       applyPose(hoverPose(), 1);
+      applyGather();
       applyShow();
     }
     presentHand();
@@ -5396,6 +5455,8 @@ export async function start({ reduced = false } = {}) {
     vel.x = vel.y = 0;
     mixPose(P, POSE.hover, POSE.fly, fly);
     if (rest > 0) mixPose(P, P, POSE.drift, rest);
+    // (a knock, or about to spring off: its knees give; and out straight as the jets push)
+    if (S.give) mixPose(P, P, POSE.tuck, clamp(S.give * 3.4, -0.16, 0.62));
     const stop = G && G.brake.k > 1e-3 ? G.brake : null;
     if (G && G.evo && G.evo.k > 1e-3) mixPose(P, P, POSE.awe, clamp01(G.evo.k));
     if (stop) mixPose(P, P, mixPose(braced, POSE.aloft, POSE.brace, stop.load), Math.min(1, stop.k));
@@ -5417,7 +5478,12 @@ export async function start({ reduced = false } = {}) {
     jr.tilt *= up1;
     jr.bank *= up1;
     at.y += 0.022 * h * stand; // (looked down on a little: its soles, not its ankles, on the floor)
-    jr.squash = S.give || 0;
+    jr.squash = 0;
+    // (standing still out there it rocks a little, and its legs after it: see rock)
+    const still = G ? (1 - fly) * (1 - fly) * (1 - rest) * up1 * (1 - clamp01(G.brake.k)) * (1 - clamp01(G.core ? G.core.face : 0)) : 0;
+    jr.tilt += 0.024 * rock(time) * still;
+    jr.bank += 0.026 * roll1(time) * still;
+    at.y += 0.011 * h * Math.sin(time * 1.4 + 0.6) * still;
     if (G && G.sway) {
       const W = G.sway;
       drag.k = jr.w * (1 - rest);
@@ -7578,7 +7644,10 @@ export async function start({ reduced = false } = {}) {
     else if (!mixer.time) mixer.update(0.5);
     for (const r of restPose) { r.q.copy(r.bone.quaternion); r.p.copy(r.bone.position); }
     model.updateMatrixWorld(true);
+    stepGather(dt);
     applyRig();
+    // (whatever the rest of it gives, its helmet is hard: it keeps its shape)
+    if (headBone) { headBone.scale.set(1 / pivot.scale.x, 1 / pivot.scale.y, 1 / pivot.scale.z); headBone.updateMatrixWorld(true); }
     // The Running clip bounds high: keep most of each stride down on the card.
     const wRun = actions.run && actions.run.isRunning() ? actions.run.getEffectiveWeight() : 0;
     const stride = !jr.on && wRun > 0.01 && soles.length > 0;

@@ -390,7 +390,9 @@ export function createTrack({ scene, time, low, kit, relics }) {
       const d = a.subVectors(o.p, ship.p).length(), on = a.dot(F) / Math.max(1, d);
       // (one it is right before, and looks at, is that one)
       const k = api.count ? (d * (1.6 - on) + ((o.i - api.last - 1 + api.n) % api.n) * 130) * (d < 420 && on > 0.9 ? 0.3 : 1) : o.i * 1e4;
-      if (k < least) { least = k; best = o; }
+      // (nor does it change its mind: on the run it is the one after the last, seen or not)
+      const m = k * (api.count && o.i === api.last + 1 && api.since < 4 && d < 480 ? 0.25 : o === api.next ? 0.8 : 1);
+      if (m < least) { least = m; best = o; }
     }
     return best;
   }
