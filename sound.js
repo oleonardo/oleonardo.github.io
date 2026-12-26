@@ -79,6 +79,18 @@
       boots: { file: 'wings', gain: 0.13, cool: 0.35, vary: 0.04 }, // its boots, coming apart to fly and shutting again (avatar-boots.js): the same blades, smaller
       // stopping itself with its hands (flight.js, stepBrake)
       'palm-brake': { gain: 0.5, cool: 0.3, vary: 0.04 },
+      // the core in its chest (flight.js, stepNova): let go of; loaded; ready again; not yet.
+      // (several at once, each at its own pitch, level and moment (s after): with)
+      nova: { file: 'thunder', gain: 0.62, cool: 1, rate: 0.62, with: [
+        { id: 'stunt-impact', gain: 0.75, rate: 0.55 }, { id: 'rock-break', gain: 0.6, rate: 0.5, late: 0.02 },
+        { id: 'portal-out', gain: 0.45, rate: 0.6, late: 0.10 }, { id: 'thunder', gain: 0.34, rate: 0.42, late: 0.32 },
+      ] },
+      'nova-full': { file: 'shield', gain: 0.36, cool: 0.5, rate: 0.72, with: [{ id: 'zap', gain: 0.18, rate: 0.7 }] },
+      'nova-ready': { file: 'relic', gain: 0.2, cool: 1, rate: 1.25, with: [{ id: 'wings', gain: 0.16, rate: 1.2 }] },
+      // the training track (flight-track.js): each ring a step up from the last; and the cradle, open
+      ring: { file: 'signal', gain: 0.34, cool: 0.15, with: [{ id: 'jet-burst', gain: 0.16, rate: 1.15 }, { id: 'relic', gain: 0.10, rate: 0.9, late: 0.03 }] },
+      cradle: { file: 'evolve', gain: 0.42, cool: 1, rate: 0.72, with: [{ id: 'wings', gain: 0.34, rate: 0.55, late: 0.5 }, { id: 'portal-out', gain: 0.26, rate: 0.7, late: 0.62 }, { id: 'relic', gain: 0.3, rate: 0.75, late: 1.1 }] },
+      'nova-no': { file: 'jet-off', gain: 0.26, cool: 0.4, rate: 0.8 },
       'phones-gather': { gain: 0.3, cool: 0.5, edge: true },
       'phones-clamp': { gain: 0.3, cool: 0.5, edge: true },
       'phones-away': { gain: 0.3, cool: 0.5, edge: true },
@@ -98,6 +110,10 @@
     // And the jets in its palms, when it is them that hold it: brighter, and under those.
     jet: { id: 'jet-loop', gain: 0.34, xfade: 0.6, lo: 420, hi: 5200 },
     palms: { id: 'palm-loop', gain: 0.34, xfade: 0.6, lo: 1100, hi: 8000 },
+    // And its core, being loaded: the roar of its palms and that of the storm, both climbing
+    // with how much there is in it, opening up, beating faster and faster
+    // (each: its loop, how loud, how fast it runs with nothing in it and with all of it)
+    core: { gain: 0.36, beat: [5, 24], loops: [['palm-loop', 1, 0.42, 1.55], ['jet-loop', 0.8, 0.5, 1.2], ['sky-storm', 0.7, 0.55, 1.3]] },
     // What each of the three skies sounds like from inside it, by how far in it is
     // (flight-weather.js: the storm, the solar wind, the fog).
     skies: [
@@ -158,6 +174,7 @@
     play() { return false; }, // an effect by its id (see SOUND.fx)
     jet() {}, // the thrust of the jets in its boots, 0 to 1 and a little over: told every frame
     palms() {}, // and that of the jets in its palms
+    core() {}, // how far its core is loaded, and whether it is held so
     sky() {}, // and how far into which of the skies it is
     place() {}, // where the guide is across the page (-1 to 1), and whether behind a card
   };
@@ -405,7 +422,7 @@
 
   const live = []; // the one-shots sounding now
   const lastAt = {}; // id (or 'voice') -> when it last started, on the audio clock
-  const MAX_LIVE = 10;
+  const MAX_LIVE = 16;
   function letGo(one, t) { // early, and without a click
     one.g.gain.cancelScheduledValues(t);
     one.g.gain.setTargetAtTime(0, t, 0.015);
@@ -432,21 +449,25 @@
     if (def.voice) for (const o of live) if (o.voice) letGo(o, t);
     if (live.length >= MAX_LIVE) letGo(live.shift(), t);
     const v = def.vary || 0;
-    const src = ctx.createBufferSource();
-    const g = ctx.createGain();
-    src.buffer = buffer;
-    src.playbackRate.value = ((opt && opt.rate) || 1) * (1 + (Math.random() * 2 - 1) * v);
-    g.gain.value = def.gain * (opt && opt.gain != null ? opt.gain : 1) * (1 - Math.random() * 2 * v);
-    src.connect(g);
-    g.connect(def.edge ? edge : fxIn);
-    src.start(t);
-    const one = { src, g, voice: !!def.voice };
-    live.push(one);
-    src.onended = () => {
-      g.disconnect();
-      const i = live.indexOf(one);
-      if (i >= 0) live.splice(i, 1);
+    const say = (buffer, gain, rate, when) => {
+      const src = ctx.createBufferSource();
+      const g = ctx.createGain();
+      src.buffer = buffer;
+      src.playbackRate.value = rate * ((opt && opt.rate) || 1) * (1 + (Math.random() * 2 - 1) * v);
+      g.gain.value = gain * (opt && opt.gain != null ? opt.gain : 1) * (1 - Math.random() * 2 * v);
+      src.connect(g);
+      g.connect(def.edge ? edge : fxIn);
+      src.start(when);
+      const one = { src, g, voice: !!def.voice };
+      live.push(one);
+      src.onended = () => {
+        g.disconnect();
+        const i = live.indexOf(one);
+        if (i >= 0) live.splice(i, 1);
+      };
     };
+    say(buffer, def.gain, def.rate || 1, t);
+    if (def.with) for (const o of def.with) if (fx[o.id]) say(fx[o.id], o.gain, o.rate || 1, t + (o.late || 0));
     return true;
   }
 
@@ -501,6 +522,71 @@
   }
   const jets = burner(SOUND.jet), palms = burner(SOUND.palms), skies = SOUND.skies.map(burner);
 
+  // The core: its loops one over another, through a filter that opens, all of it beating. Made
+  // when it is first loaded, and let go of a while after.
+  const core = (() => {
+    const J = SOUND.core, now = { v: 0 };
+    let one = null, at = -1;
+    function make() {
+      const t = ctx.currentTime, out = ctx.createGain(), low = ctx.createBiquadFilter(), am = ctx.createGain(), lfo = ctx.createOscillator(), depth = ctx.createGain(), all = [lfo], runs = [];
+      out.gain.value = 0;
+      low.type = 'lowpass';
+      low.Q.value = 2.5;
+      low.frequency.value = 180;
+      am.gain.value = 0.72;
+      lfo.frequency.value = J.beat[0];
+      depth.gain.value = 0.28;
+      lfo.connect(depth);
+      depth.connect(am.gain);
+      for (const [id, g, a, b] of J.loops) {
+        if (!fx[id]) continue;
+        const s = ctx.createBufferSource(), v = ctx.createGain();
+        s.buffer = fx[id];
+        s.loop = true;
+        s.playbackRate.value = a;
+        v.gain.value = g;
+        s.connect(v);
+        v.connect(low);
+        all.push(s);
+        runs.push([s, a, b]);
+      }
+      low.connect(am);
+      am.connect(out);
+      out.connect(fxIn);
+      for (const o of all) o.start(t);
+      return { out, low, lfo, runs, all };
+    }
+    function drop() {
+      if (!one) return;
+      for (const o of one.all) { try { o.stop(); } catch (e) { /* already stopped */ } }
+      one.out.disconnect();
+      one = null;
+    }
+    return {
+      // v: 0..1; held: all of it in there, and kept
+      set(v, held) {
+        if (state !== 'on' || !ctx || ctx.state !== 'running') return;
+        const t = ctx.currentTime;
+        if (v < 0.01) {
+          if (one && now.v) { now.v = 0; at = t; one.out.gain.cancelScheduledValues(t); one.out.gain.setTargetAtTime(0, t, 0.03); } else if (one && t - at > 0.6) drop();
+          return;
+        }
+        if (one && t - at < 0.03) return;
+        if (!one) one = make();
+        now.v = v;
+        at = t;
+        for (const [s, a, b] of one.runs) s.playbackRate.setTargetAtTime(a * Math.pow(b / a, v) * (held ? 1.05 : 1), t, 0.05);
+        one.low.frequency.setTargetAtTime(180 + 4200 * v * v + (held ? 1600 : 0), t, 0.05);
+        one.lfo.frequency.setTargetAtTime(J.beat[0] + (J.beat[1] - J.beat[0]) * v, t, 0.05);
+        one.out.gain.cancelScheduledValues(t);
+        one.out.gain.setTargetAtTime(J.gain * (0.25 + 0.75 * v), t, 0.06);
+        one.out.gain.setTargetAtTime(0, t + 0.4, 0.1); // (should the telling stop: see burner)
+      },
+      hush() { drop(); now.v = 0; },
+      get now() { return now.v; },
+    };
+  })();
+
   // Where the guide is across the page (-1 left, 1 right) and whether it is behind a
   // card: its effects come from there, never hard to one side.
   let panNow = 0, hidNow = 0;
@@ -520,6 +606,7 @@
   function stopEffects() {
     jets.hush();
     palms.hush();
+    core.hush();
     for (const J of skies) J.hush();
     for (const one of live.splice(0)) {
       one.src.onended = null;
@@ -764,6 +851,7 @@
   api.play = play;
   api.jet = jets.set;
   api.palms = palms.set;
+  api.core = core.set;
   api.sky = (i, v) => { if (skies[i]) skies[i].set(v); };
   api.place = place;
 

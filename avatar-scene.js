@@ -20,6 +20,7 @@ import { makeHolo, makeCinema } from './avatar-holo.js';
 import { makeRepulse } from './avatar-repulse.js';
 import { makeEvolution, castOf } from './avatar-evo.js';
 import { makeBoots } from './avatar-boots.js';
+import { makeNova } from './avatar-nova.js';
 
 const MODEL = {
   url: 'assets/avatar/placeholder-robot.glb',
@@ -631,7 +632,7 @@ export async function start({ reduced = false } = {}) {
       model.add(c);
       torsoBone.attach(c);
       c.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
-      Object.assign(chest, { group: c, ring: ringM, mid: midM, halo: haloM, light });
+      Object.assign(chest, { group: c, ring: ringM, mid: midM, halo: haloM, light, z0: R * 1.3, zFar: R * 3 });
     }
   }
 
@@ -1119,6 +1120,7 @@ export async function start({ reduced = false } = {}) {
         c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), nrm);
         c.userData.lens.position.z = seat - floor;
         c.userData.halo.position.z = 0.003 * T - floor;
+        c.userData.face = -floor; // (how far over its floor the plate is: avatar-nova.js)
         body.attach(c);
       }
       if (visor.stock) visor.stock.push(stock(g));
@@ -1388,6 +1390,11 @@ export async function start({ reduced = false } = {}) {
     if (jet.group) visor.evolve = () => makeEvolution({
       T, plate, ball, turned, fuse, frames, back: jet.group, root, occ: shared.uOcc.value, low: view.dock,
       look: (name, dis, arm) => { const m = Object.assign(abyssalize(new THREE.MeshPhysicalMaterial({ name, clearcoat: name === 'Under' ? 0 : 1, clearcoatRoughness: 0.07 }), { ...shared, uDissolve: dis }), { side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }); if (arm) m.userData[arm > 0 ? 'uClip' : 'uArm'].value = 1; return m; },
+    });
+    // And the core it finds for its chest (avatar-nova.js).
+    if (jet.group && chest.group && visor.trunk) visor.nova = () => makeNova({
+      R: (tb.max.x - tb.min.x) * MODEL.suit.core[1], T, tw: tb.max.x - tb.min.x, core: chest.group, face: chest.group.userData.face, back: jet.group, trunk: visor.trunk, plate, turned, fuse, low: view.dock,
+      look: (name, dis) => Object.assign(abyssalize(new THREE.MeshPhysicalMaterial({ name, clearcoat: 1, clearcoatRoughness: 0.07 }), { ...shared, uDissolve: dis }), { side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }),
     });
     // (QA: the old parts' boxes and the joints, in body heights)
     const nb = (b) => (b ? [b.min, b.max].map((v) => v.toArray().map((x) => +(x / modelH).toFixed(3))) : null);
@@ -2862,6 +2869,8 @@ export async function start({ reduced = false } = {}) {
     cinema: { can: () => cine.can(), open: (video, frame) => cine.open(video, frame), close: (gone, done) => cine.close(gone, done), get k() { return cine.k; }, get on() { return cine.on; } },
     // (where the palm it fires from is while it is out: px, or none)
     palm: () => (aimed.k > 0.3 ? aimed.at : null),
+    // (and where the core in its chest is)
+    heart: () => (nova.fx ? toCanvas(nova.at) : null),
     // (in the middle of something it cannot be flown out of: a message going out, a case)
     tied: () => !!trans && trans.kind !== 'hop',
     away: () => gameOn() && !view.dock && section !== 'projetos' || !!trans || scrub.mid, // (not out there yet)
@@ -4603,6 +4612,13 @@ export async function start({ reduced = false } = {}) {
     // Taking in what it has flown into the middle of the weather for: hung there, its chest up
     // to it and its arms wide (openArms).
     awe: { pitch: -0.20, thigh: [0.13, -0.97, 0.10], shin: [0.08, -0.93, -0.26], kick: 0.05, flat: 0, up: 0, back: 0, scull: 0, seat: 0, push: 0 },
+    // Loading its core (novaArms): drawn in round it, knees up; and as it goes off, thrown open.
+    load: { pitch: -0.06, thigh: [0.22, -0.74, 0.55], shin: [0.13, -0.80, -0.56], kick: 0, flat: 0, up: 0, back: 0, scull: 0, seat: 0, push: 0 },
+    burst: { pitch: -0.30, thigh: [0.34, -0.92, -0.16], shin: [0.26, -0.90, -0.34], kick: 0, flat: 0, up: 0, back: 0, scull: 0, seat: 0, push: 0 },
+    // (thrown by that, its arms and legs left behind, to where it was; then its boots swung in
+    // behind it, to stop it with)
+    thrown: { pitch: -0.10, thigh: [0.30, -0.56, 0.78], shin: [0.22, -0.66, 0.72], kick: 0, flat: 0, up: 0, back: 0, scull: 0, seat: 0, push: 0 },
+    caught: { pitch: 0.10, thigh: [0.24, -0.93, -0.12], shin: [0.15, -0.70, -0.70], kick: 0, flat: 0, up: 0, back: 0, scull: 0, seat: 0, push: 0 },
     aloft: { pitch: 0.02, thigh: [0.17, -0.93, 0.26], shin: [0.10, -0.94, -0.30], kick: 0.10, flat: 0, up: 0, back: 0, scull: 0, seat: 0, push: 0 },
   };
   const POSE_KEYS = ['pitch', 'kick', 'flat', 'up', 'back', 'lead', 'scull', 'seat', 'push', 'dangle'];
@@ -4825,6 +4841,81 @@ export async function start({ reduced = false } = {}) {
     });
     chest.flare = Math.max(chest.flare, k * smooth(clamp01(E.t / E.HIT)) * 0.9 + 1.4 * taut);
   }
+  // The core in its chest, loaded (flight.js, stepNova): its hands come in on either side of what
+  // it gathers there, the nearer the more there is of it, and shake with holding it; let go of,
+  // they are thrown wide.
+  const nova = { fx: null, wait: 0, at: new THREE.Vector3(), out: new THREE.Vector3(0, 0, 1), k: 0, flash: 0 };
+  function novaArms() {
+    const C = pilot.on && window.abissalFlight ? window.abissalFlight.guide.core : null, k = C ? clamp01(C.face) * jr.w : 0;
+    if (k < 1e-3 || !chest.group) return;
+    chest.group.getWorldPosition(nova.at);
+    modelDir(0, 0, 1, rD);
+    arms.forEach((arm, i) => {
+      modelDir(armSide[i], 0, 0, rS);
+      arm[0].getWorldPosition(vT);
+      const len = vT.distanceTo(arm[1].getWorldPosition(vS)) + vS.distanceTo(arm[2].getWorldPosition(vD)), w = clamp01(C.wide), L = C.k, z = clamp01(C.back), q = clamp01(C.hold) * (1 - z);
+      const shake = (0.006 + 0.022 * L * L) * Math.sin(time * 71 + i * 2.3) * (1 - w);
+      // (holding it)
+      vS.copy(nova.at).addScaledVector(rD, (0.50 + 0.16 * L) * len).addScaledVector(rS, (0.98 - 0.42 * L + shake) * len);
+      vS.y += (-0.16 + 0.10 * L + 0.02 * Math.sin(time * 3.1 + i * 2)) * len + shake * len;
+      // (letting go)
+      vT.addScaledVector(rS, 0.86 * len).addScaledVector(rD, -0.34 * len);
+      vT.y += (0.30 + 0.03 * Math.sin(time * 47 + i)) * len;
+      vT.lerpVectors(vS, vT, w);
+      // (thrown: they are left hanging out to where it was; and spread low, as it catches itself)
+      if (z + q > 1e-3) {
+        arm[0].getWorldPosition(vD);
+        vS.copy(vD).addScaledVector(rS, 0.60 * len).addScaledVector(rD, 0.66 * len);
+        vS.y += (0.16 + 0.10 * i) * len;
+        vT.lerp(vS, z);
+        vS.copy(vD).addScaledVector(rS, 0.80 * len).addScaledVector(rD, 0.16 * len);
+        vS.y -= 0.40 * len;
+        vT.lerp(vS, q);
+      }
+      vPo.copy(rS).multiplyScalar(0.9).addScaledVector(rD, -0.5 - 0.3 * w);
+      vPo.y -= 0.55 - 0.3 * w;
+      reach(arm, vT, k, vPo);
+      rTo.copy(rS).multiplyScalar(-1).addScaledVector(rD, -0.25).lerp(rUp.copy(rD).addScaledVector(rS, 0.55), w);
+      rUp.set(0, 0.5 + 0.5 * w, 0).addScaledVector(rD, 0.85 * (1 - w)).addScaledVector(rS, 0.5 * w);
+      squarePalm(i, rTo.normalize(), k, rUp);
+      openHand(i, k);
+    });
+  }
+  // (what that is built of, and its light: once the body is where it is to be this frame)
+  function stepNova(dt) {
+    const C = gameOn() && window.abissalFlight ? window.abissalFlight.guide.core : null;
+    if (!C || !chest.group) return;
+    if (!nova.fx) {
+      // (made while nothing happens: see stepEvo)
+      if (reduced || !rigOK || !visor.nova || !(C.has || (roaming() && evo.parts))) return;
+      if (!C.k && !(C.has && pilot.on) && (nova.wait += dt) < 1.2) return;
+      const t0 = Date.now();
+      nova.fx = visor.nova();
+      scene.add(nova.fx.group);
+      const was = nova.fx.meshes.map((o) => o.visible);
+      for (const o of [nova.fx.group, ...nova.fx.meshes]) o.visible = true;
+      renderer.compile(scene, camera);
+      nova.fx.meshes.forEach((o, i) => { o.visible = was[i]; });
+      nova.cost = Date.now() - t0;
+    }
+    const on = C.has && !tun.hidden && shared.uDissolve.value < 0.98, live = pilot.on && on;
+    chest.group.updateWorldMatrix(true, false);
+    chest.group.getWorldPosition(nova.at);
+    nova.out.set(0, 0, 1).transformDirection(chest.group.matrixWorld);
+    nova.k = live ? C.k : 0;
+    nova.go = live ? C.go : 99;
+    nova.flash = nova.go < 1.2 ? Math.exp(-nova.go * 5.5) : 0;
+    nova.fx.step(dt, { on, melt: shared.uDissolve.value, k: nova.k, full: live ? C.full : 0, go: nova.go, rest: C.has ? C.rest : 0, ready: C.ready, no: live ? C.no : 0, at: nova.at, out: nova.out, H: at.h * view.wpp, time });
+    // (its own lamp: next to nothing just after, and then it comes back)
+    const s = root.scale.x, low1 = 0.18 + 0.82 * (C.has ? C.rest : 1), K = 1 + 2.6 * nova.k + 7 * nova.flash;
+    chest.ring.emissiveIntensity *= low1 * K;
+    chest.mid.emissiveIntensity *= low1 * K;
+    chest.halo.opacity = Math.min(1, chest.halo.opacity * low1 + 0.7 * nova.k + 1.2 * C.ready);
+    // (and on all of it, from there)
+    chest.light.position.z = chest.z0 + (chest.zFar || 0) * smooth(nova.k);
+    chest.light.distance = (2.2 + 3.4 * Math.max(nova.k, nova.flash)) * modelH * s;
+    chest.light.intensity = chest.light.intensity * low1 + (3.0 * nova.k * nova.k * (0.9 + 0.1 * Math.sin(time * 53)) + 2.6 * nova.flash) * s * s * (1 - shared.uDissolve.value);
+  }
   // (what the palms throw, once the body is where it is to be this frame)
   function stepRepel(dt) {
     const R = repel, B = window.abissalFlight ? window.abissalFlight.guide.brake : null, snd = window.abissalAudio;
@@ -4897,6 +4988,7 @@ export async function start({ reduced = false } = {}) {
       if (jr.hop) { pivot.position.y += jr.hop; pivot.updateMatrixWorld(true); }
       brakeArms();
       openArms();
+      novaArms();
       aimArms();
     } else if (hov.on) { // (hovering at rest: its legs hang)
       applyPose(hoverPose(), 1);
@@ -5307,6 +5399,7 @@ export async function start({ reduced = false } = {}) {
     const stop = G && G.brake.k > 1e-3 ? G.brake : null;
     if (G && G.evo && G.evo.k > 1e-3) mixPose(P, P, POSE.awe, clamp01(G.evo.k));
     if (stop) mixPose(P, P, mixPose(braced, POSE.aloft, POSE.brace, stop.load), Math.min(1, stop.k));
+    if (G && G.core && G.core.face > 1e-3) { mixPose(braced, POSE.load, POSE.burst, clamp01(G.core.wide)); mixPose(braced, braced, POSE.thrown, clamp01(G.core.back)); mixPose(P, P, mixPose(braced, braced, POSE.caught, clamp01(G.core.hold)), clamp01(G.core.face)); }
     jr.on = true;
     jr.w = view.dock ? smooth(clamp01(pilot.k * 4)) : 1;
     jr.pin = jr.hop = jr.pitch = 0;
@@ -7229,12 +7322,15 @@ export async function start({ reduced = false } = {}) {
     N.x = Math.max(evo.net, evo.scan);
     N.y = scan >= 0 && scan < 1 ? -0.08 + 1.4 * scan : 2;
     N.z = Math.max(evo.zap * 0.7, evo.scan * 0.4) + 0.25 * jet.dash;
+    // (and with its core being loaded, whatever it has: all of it on its way there)
+    if (nova.k > 0.01 || nova.flash > 0.02) { N.x = Math.max(N.x, 0.9 * smooth(nova.k * 1.5), nova.flash); N.z = Math.max(N.z, 0.7 * nova.k * nova.k, 0.8 * nova.flash); }
     N.w = 0.55 * evo.flash;
     rimLight.intensity += 7 * evo.flash;
     if (evo.flash > 0.02) rimLight.color.lerp(evo.pale, Math.min(0.8, evo.flash));
     // (and from each ring of the way through the gate, as it goes by: flight-gate.js)
     const glow = pilot.on ? G.glow || 0 : 0;
     if (glow > 0.02) { rimLight.intensity += 6 * glow; rimLight.color.lerp(evo.warm, Math.min(0.85, glow)); }
+    if (nova.k + nova.flash > 0.02) { const q = Math.max(0.5 * nova.k, nova.flash); rimLight.intensity += 7 * q; rimLight.color.lerp(sun.teal, Math.min(0.9, 2 * q)); }
     stepStrip(dt, out ? G.strip : -1);
     const X = evo.parts, kick = G.aim ? G.aim.kick * (G.aim.k > 0.5 ? 1 : 0) : 0;
     const S = { G, time, dash: jet.dash, kick, fast: clamp01((G.thrust - 1.05) / 0.3) * clamp01(G.fly), H: modelH, zap: evo.zap, net: out ? Math.max(E.has[0] ? 1 : 0, now1 > 0.4 && now1 < E.HIT + 0.3 ? 0.8 : 0) : 0, on: 0, born: 0 };
@@ -7303,7 +7399,8 @@ export async function start({ reduced = false } = {}) {
       quality.hi = (quality.hi || 0) + 1;
       if (quality.hi > 16) quality.hzDt = Math.min(quality.hzDt || 0.0167, Math.max(0.004, raw));
     }
-    const dt = Math.min(raw, 0.05) * dbg.timeScale;
+    // (held still with all the rest of it for the blow its core strikes: flight.js, burst)
+    const slow = gameOn() && window.abissalFlight ? window.abissalFlight.guide.slow : 1, dt = Math.min(raw, 0.05) * dbg.timeScale * (slow || 1);
 
     if (quality.less) { quality.less = false; quality.dpr = quality.dpr > 1.5 ? 1.5 : 1.25; resize(); } // (before it is drawn, not after: that would leave it empty)
     update(dt, now);
@@ -7497,6 +7594,7 @@ export async function start({ reduced = false } = {}) {
     perchHold(dt);
     stepSalvo(dt);
     stepChest(dt);
+    stepNova(dt);
     maskTunnel();
     stepPhones(dt);
     stepShade();

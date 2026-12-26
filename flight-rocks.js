@@ -19,8 +19,15 @@ export const LAMPS = 4;
 const LAMP = `
 uniform vec4 uLampP[${LAMPS}]; // what burns near it: where, and how far that reaches
 uniform vec3 uLampC[${LAMPS}];
+uniform vec4 uWave;  // the guide's core, let go of (flight-nova.js): from where, how far it has got
+uniform vec2 uWaveK; // how bright that is where it is, and at its front
 vec3 lamps(vec3 alb, vec3 N, vec3 w) {
   vec3 c = vec3(0.0);
+  if (uWaveK.x + uWaveK.y > 0.002) {
+    vec3 l = uWave.xyz - w;
+    float d = length(l), at = (d - uWave.w) / (9.0 + 0.07 * uWave.w), f = 0.10 + max(dot(N, l / max(d, 1e-3)), 0.0);
+    c += vec3(0.20, 1.0, 0.86) * f * (uWaveK.x * 5.0 / (1.0 + d * d * 0.0011) + uWaveK.y * exp(-at * at) * 14.0);
+  }
   for (int i = 0; i < ${LAMPS}; i++) {
     vec3 l = uLampP[i].xyz - w;
     float d = length(l), k = d / max(uLampP[i].w, 1e-3);
@@ -245,13 +252,14 @@ function rockGeometry(split, shape) {
 // ---------------------------------------------------------------------------
 // T: { scene, parts: { NOISE, LIGHT }, time, sun, low, dice, ground: the old world's cube,
 //      worlds, balls: [{ c, r }] what stands in the sun's way }
-export function createRocks({ scene, parts, time, sun, low, dice, ground, worlds, balls }) {
-  const Q = low ? { rocks: 124, big: 16, spare: 3, fine: 6, plain: 2, chunks: 72, grit: 110, roam: 5 } : { rocks: 380, big: 48, spare: 6, fine: 10, plain: 4, chunks: 180, grit: 420, roam: 8 };
+// track: what the rings to be flown through are laid along (flight-map.js)
+export function createRocks({ scene, parts, time, sun, low, dice, ground, worlds, balls, track }) {
+  const Q = low ? { rocks: 124, big: 16, spare: 3, fine: 6, plain: 2, chunks: 72, grit: 110, roam: 5, track: 44 } : { rocks: 380, big: 48, spare: 6, fine: 10, plain: 4, chunks: 180, grit: 420, roam: 8, track: 150 };
   const rnd = dice(7741), rocks = [], shapes = [0, 1, 2].map((k) => shapeOf(dice(91 + k * 7), 5, 6));
   const lampP = Array.from({ length: LAMPS }, () => new THREE.Vector4(0, 0, 0, 1)), lampC = Array.from({ length: LAMPS }, () => new V3());
   const lampK = new Float32Array(LAMPS), lampFade = new Float32Array(LAMPS).fill(8);
   const shared = {
-    uSun: sun, uTime: time, uA: { value: ground }, uLampP: { value: lampP }, uLampC: { value: lampC },
+    uSun: sun, uTime: time, uA: { value: ground }, uLampP: { value: lampP }, uLampC: { value: lampC }, uWave: { value: new THREE.Vector4() }, uWaveK: { value: new THREE.Vector2() },
     uBall: { value: balls.map((b) => new THREE.Vector4(b.c.x, b.c.y, b.c.z, b.r)) },
   };
   const rockMat = (defines = '') => new THREE.ShaderMaterial({
@@ -290,6 +298,20 @@ export function createRocks({ scene, parts, time, sun, low, dice, ground, worlds
       spots.push({ p: v, r });
     }
     for (let i = 0; i < Q.roam; i++) spots.push({ p: new V3(0, -9e3, 0), r: 2.4 + rnd() * 4.6, roam: true });
+    // (and a gorge of them round the training track, by dice of its own: the large ones farther out)
+    const own = dice(5151), t = new V3(), n = new V3(), end = track.end.p;
+    for (let i = 0; i < Q.track; i++) {
+      const big = i % 6 === 0, r = big ? 11 + 17 * Math.pow(own(), 1.5) : 1.3 + 7 * Math.pow(own(), 3), v = new V3();
+      for (let k = 0; k < 12; k++) {
+        const u = 0.02 + 0.98 * own(), away = (big ? 82 : 52) + r * 1.4 + (big ? 130 : 105) * Math.pow(own(), 1.5);
+        t.copy(track.at(track.n * Math.min(1, u + 0.004))).sub(track.at(track.n * Math.max(0, u - 0.004))).normalize();
+        n.set(own() - 0.5, (own() - 0.5) * 0.9, own() - 0.5).cross(t).normalize();
+        v.copy(track.at(track.n * u)).addScaledVector(n, away);
+        if (v.distanceTo(end) > 105 + r && !track.line.some((p) => p.distanceTo(v) < 47 + r * 1.3)) break;
+        v.set(0, -9e3, 0);
+      }
+      if (v.y > -8e3) spots.push({ p: v, r, big, dice: own });
+    }
   }
 
   // (each shape twice: worked out finely for the big ones, plainly for the others)
@@ -303,12 +325,12 @@ export function createRocks({ scene, parts, time, sun, low, dice, ground, worlds
     const geo = rockGeometry(big ? Q.fine : Q.plain, shape), m = new THREE.InstancedMesh(geo, mat, n);
     const spin = new Float32Array(n * 4), look = new Float32Array(n * 4), hot = new Float32Array(n * 4);
     mine.forEach((o, i) => {
-      const die = rnd();
+      const rnd1 = o.dice || rnd, die = rnd1();
       Object.assign(o, {
         mesh: m, i, shape, k: 1, v: null, gone: !!(o.child || o.roam), back: Infinity, home: o.p.clone(),
-        q: new THREE.Quaternion().setFromEuler(e.set(rnd() * TAU, rnd() * TAU, 0)),
-        ax: new V3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5), w: (rnd() - 0.5) * (big ? 0.16 : 0.5), s: new V3(),
-        kind: die < 0.56 ? 0 : die < 0.76 ? 1 : die < 0.90 ? 2 : 3, stretch: [0.8 + rnd() * 0.4, 0.7 + rnd() * 0.5], die: [rnd(), rnd()],
+        q: new THREE.Quaternion().setFromEuler(e.set(rnd1() * TAU, rnd1() * TAU, 0)),
+        ax: new V3(rnd1() - 0.5, rnd1() - 0.5, rnd1() - 0.5), w: (rnd1() - 0.5) * (big ? 0.16 : 0.5), s: new V3(),
+        kind: die < 0.56 ? 0 : die < 0.76 ? 1 : die < 0.90 ? 2 : 3, stretch: [0.8 + rnd1() * 0.4, 0.7 + rnd1() * 0.5], die: [rnd1(), rnd1()],
       });
       size(o, o.r);
       spin.set([o.ax.x, o.ax.y, o.ax.z, o.w], i * 4);
@@ -435,13 +457,14 @@ export function createRocks({ scene, parts, time, sun, low, dice, ground, worlds
     return o.hp <= 0;
   }
   // In pieces: some of it goes on as smaller rocks, some as chunks that fly off and are lost
-  // sight of. It is back where it was once nobody is there to see that.
-  function smash(o, dir) {
+  // sight of. It is back where it was once nobody is there to see that. (whole: false, when
+  // nothing is to be left of it; n: so many chips)
+  function smash(o, dir, whole = true, n = -1) {
     o.gone = true;
     o.back = time.value + 26 + 20 * Math.random();
     put(o);
     const r = o.r, v = o.v || none;
-    if (r > 4.2) {
+    if (whole && r > 4.2) {
       const n = r > 9 ? 3 : 2;
       for (let i = 0; i < n; i++) {
         const c = kids.find((k) => k.gone);
@@ -465,7 +488,7 @@ export function createRocks({ scene, parts, time, sun, low, dice, ground, worlds
         put(c);
       }
     }
-    chips(o.p, Math.round((low ? 7 : 13) + Math.min(12, r)), r * 0.30, v, 9 + r * 1.5, r * 0.45, dir, o.kind);
+    if (n) chips(o.p, n > 0 ? n : Math.round((low ? 7 : 13) + Math.min(12, r)), r * (n > 0 ? 0.36 : 0.30), v, (whole ? 9 : 26) + r * 1.5, r * 0.45, dir, o.kind);
   }
 
   // ---------- the pieces ----------
@@ -569,8 +592,9 @@ export function createRocks({ scene, parts, time, sun, low, dice, ground, worlds
       lampC[i].set(1, 0.50, 0.17).multiplyScalar(lampK[i]);
     }
     for (const B of bits) if (B.m.visible && B.till < t) B.m.visible = false;
-    const thick = S.on * Math.min(1, 0.16 + about * 0.07);
-    gritU.uThick.value += (thick - gritU.uThick.value) * damp(1.6, dt);
+    // (swept away with all the rest of it, for a while)
+    const swept = api.calm > t, thick = swept ? 0 : S.on * Math.min(1, 0.16 + about * 0.07);
+    gritU.uThick.value += (thick - gritU.uThick.value) * damp(swept ? 5 : 1.6, dt);
     grit.visible = gritU.uThick.value > 0.01;
     gritU.uEye.value.copy(S.eye);
   }
@@ -587,7 +611,7 @@ export function createRocks({ scene, parts, time, sun, low, dice, ground, worlds
       }
       const P = S.ship;
       if (o.gone) {
-        if (!P.roams || Math.random() > dt * 1.6) continue;
+        if (!P.roams || api.calm > time.value || Math.random() > dt * 1.6) continue;
         F.copy(P.aim);
         side.set(Math.random() - 0.5, (Math.random() - 0.5) * 0.7, Math.random() - 0.5).addScaledVector(F, -0.2);
         side.addScaledVector(F, -side.dot(F)).normalize();
@@ -608,5 +632,7 @@ export function createRocks({ scene, parts, time, sun, low, dice, ground, worlds
     }
   }
 
-  return { rocks, meshes, clearRoad, clearView, cast, strike, smash, chips, lamp, step, uniforms: shared, LAMP };
+  // (calm: till then none comes along; wave: see LAMP)
+  const api = { rocks, meshes, clearRoad, clearView, cast, strike, smash, chips, lamp, step, uniforms: shared, LAMP, calm: 0, wave: shared };
+  return api;
 }

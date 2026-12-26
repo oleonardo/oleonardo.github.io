@@ -133,6 +133,7 @@ uniform samplerCube uEnv;
 uniform float uTime;
 uniform float uLit;    // its own lights, 0..1
 uniform float uHot;    // the one in focus: brighter
+uniform vec3 uTurn;    // what changes its colour (material 13): how far round it has, from where (rad), and how bright the edge of that is
 uniform float uGhost;  // how far it is from being there (built up out of light)
 uniform vec4 uLampP[3]; // lamps by it: where, and how far they reach
 uniform vec3 uLampC[3];
@@ -250,6 +251,11 @@ void main() {
   } else if (m == 10) { // working light, white
     glow = vec3(0.86, 0.94, 1.0) * 1.9 * uLit;
     alb = vec3(0.2);
+  } else if (m == 13) { // a strip that changes: amber, till it is flown through; and the agents' from there on, both ways round from where that was
+    float a = abs(mod(atan(vP.y, vP.x) - uTurn.y + 9.42477796, 6.28318531) - 3.14159265) / 3.14159265;
+    float on = uTurn.x * 1.3, k = smoothstep(a, a + 0.10, on), w = (on - a - 0.05) * 12.0, run = 0.80 + 0.20 * sin(uTime * 2.2 + dot(vP, vec3(0.7, 0.5, 0.9)));
+    glow = (mix(vec3(1.0, 0.42, 0.085) * (0.8 + 1.5 * uHot), vec3(0.10, 0.92, 0.76) * (0.8 + 1.0 * uHot), k) * run + vec3(0.75, 1.0, 0.95) * 6.0 * uTurn.z * exp(-w * w) * smoothstep(0.0, 0.04, uTurn.x)) * uLit;
+    alb = mix(vec3(0.10, 0.06, 0.03), vec3(0.02, 0.06, 0.06), k);
   } else if (m == 12) { // enamel: the guide's own colour
     alb = vec3(0.010, 0.190, 0.205);
     rough = 0.24;
@@ -347,7 +353,7 @@ export function createKit(T) {
   // the material: one program for all of them, the state of each its own
   function hull(k, extra = {}, defines = {}) {
     const U = {
-      uSun: sun, uTime: time, uEnv: { value: env }, uK: { value: k }, uLit: { value: 1 }, uHot: { value: 0 }, uGhost: { value: 0 },
+      uSun: sun, uTime: time, uEnv: { value: env }, uK: { value: k }, uLit: { value: 1 }, uHot: { value: 0 }, uTurn: { value: new V3() }, uGhost: { value: 0 },
       uLampP: { value: [0, 1, 2].map(() => new THREE.Vector4()) }, uLampC: { value: [0, 1, 2].map(() => new V3()) },
       uShadow: SH.map, uShadowM: SH.m, uShadowK: { value: new THREE.Vector4(0, 1 / SIZE, 0, SIZE) }, uDeck: deck, ...extra,
     };

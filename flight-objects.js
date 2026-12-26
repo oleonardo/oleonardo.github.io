@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { DECK_TONE } from './flight-kit.js';
 import { createVessel } from './flight-ship.js';
+import { coreGeometry } from './flight-nova.js';
 
 const V3 = THREE.Vector3;
 const TAU = Math.PI * 2;
@@ -1038,6 +1039,11 @@ export function createObjects({ space, voyage, view, low }) {
           space.deck.add(m);
           return m;
         });
+        // (and the core of its chest: flight-nova.js)
+        const m = new THREE.Mesh(coreGeometry(low), kit.hull(1, {}, { DECKED: 1 }));
+        m.frustumCulled = m.visible = false;
+        space.deck.add(m);
+        gifts.heart = m;
       }).catch((e) => console.warn('[space] gift', e));
     }
     // (all five of them: one after the other)
@@ -1055,7 +1061,7 @@ export function createObjects({ space, voyage, view, low }) {
       lampOf(U, 1, va, vb.copy(WORK).multiplyScalar(2.0), 6 * size);
     });
     gifts.core.forEach((m, i) => {
-      m.visible = gifts.was >= 5 && S.group.visible;
+      m.visible = gifts.was >= 5 && gifts.was < 10 && S.group.visible;
       if (!m.visible) return;
       const u = S.px, t = clock.value, size = 21 * u, U = m.material.uniforms, s = i ? -1 : 1;
       m.position.set((-S.w / 2 + (view.tall ? 49 : 58)) * u, 0, 0.55 * size).applyQuaternion(S.q).add(S.p);
@@ -1067,6 +1073,19 @@ export function createObjects({ space, voyage, view, low }) {
       va.set(-1.6, 2.2, 2.6).multiplyScalar(size).applyQuaternion(S.q).add(m.position);
       lampOf(U, 1, va, vb.copy(WORK).multiplyScalar(2.0), 6 * size);
     });
+    const H = gifts.heart;
+    if (H) {
+      H.visible = gifts.was === 10 && S.group.visible;
+      if (!H.visible) return;
+      const u = S.px, t = clock.value, size = 27 * u, U = H.material.uniforms;
+      H.position.set((-S.w / 2 + (view.tall ? 49 : 58)) * u, 0, 0.55 * size).applyQuaternion(S.q).add(S.p);
+      H.quaternion.copy(S.q).multiply(qa.setFromEuler(eul.set(0.22, 0.55 * Math.sin(t * 0.9) + 1.1 * (1 - S.on), t * 0.4, 'XYZ')));
+      H.scale.setScalar(size * 0.98 * (0.6 + 0.4 * S.on));
+      U.uGhost.value = 1 - S.on;
+      U.uHot.value = 0.35 + 0.25 * Math.sin(t * 2.4);
+      va.set(-1.6, 2.2, 2.6).multiplyScalar(size).applyQuaternion(S.q).add(H.position);
+      lampOf(U, 1, va, vb.copy(WORK).multiplyScalar(2.0), 6 * size);
+    }
   }
 
   // ---------------------------------------------------------------------------

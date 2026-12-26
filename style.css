@@ -2383,9 +2383,39 @@ html[data-sound="on"] .sound-bars i {
   height: 76px;
 }
 
+/* (and over that, the one it loads its core with; in its place, where there is none) */
+.nova-btn {
+  right: 18px;
+  bottom: 222px;
+  width: 72px;
+  height: 72px;
+}
+
+.nova-btn canvas {
+  width: 84px;
+  height: 84px;
+}
+
+.has-dash .nova-btn {
+  bottom: 304px;
+}
+
+@media (max-height: 560px) {
+  .nova-btn {
+    right: 108px;
+    bottom: 114px;
+  }
+
+  .has-dash .nova-btn {
+    right: 186px;
+    bottom: 114px;
+  }
+}
+
 @media (hover: none), (pointer: coarse) {
-  .is-out.has-fire .fire-btn.is-thing:not(.dash-btn),
-  .is-out.has-fire.has-dash .dash-btn.is-thing {
+  .is-out.has-fire .fire-btn.is-thing:not(.dash-btn, .nova-btn),
+  .is-out.has-fire.has-dash .dash-btn.is-thing,
+  .is-out.has-fire.has-nova .nova-btn.is-thing {
     opacity: 1;
     visibility: visible;
     transition: opacity 0.3s ease, visibility 0s;

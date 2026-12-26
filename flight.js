@@ -22,7 +22,7 @@
 // lands.
 import * as THREE from 'three';
 import { createSpace } from './flight-scene.js';
-import { createVoyage, WORLDS, GATE, SUN, START, HOME, GOV, MOON } from './flight-map.js';
+import { createVoyage, WORLDS, GATE, SUN, START, HOME, GOV, MOON, TRACK } from './flight-map.js';
 import { createChart, createControls, wholeRoad, ringsOf, upThere, behind, SOLID } from './flight-free.js';
 import { createObjects } from './flight-objects.js';
 import { createAid } from './flight-aid.js';
@@ -561,9 +561,25 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // ping); what its card says, and for how long yet (card: { i, k }); told: what there is to
   // look for has been said
   const relics = space.relics, gifts = { has: new Set(), dash: 9, rest: 0, charge: 0, hop: null, near: null, ping: 0, card: null, told: 0, guard: 9 };
-  try { (sessionStorage.getItem('abissal_relics') || '').split(',').forEach((k) => { const C = relics.cores.find((o) => o.key === k); if (C) { C.got = true; gifts.has.add(k); } }); } catch (e) { /* private mode */ }
+  try { (sessionStorage.getItem('abissal_relics') || '').split(',').forEach((k) => { const C = relics.cores.find((o) => o.key === k && !o.special); if (C) { C.got = true; gifts.has.add(k); } }); } catch (e) { /* private mode */ }
+  // The core for its chest (flight-nova.js; none of the five): has; by: who is holding it, held:
+  // for how long (s); k: how far it is loaded, 0..1, full: for how long it has been all of it;
+  // go: since it went off, rest: till it can again; stop: held still, for the blow; face, near,
+  // wide: how far round to us it is, how near we are, how far its arms are thrown open
+  // off: how far it has been pushed from us by that (loading it, and as it goes off), off0: as the
+  // camera last had it, u: how fast it is being thrown; back, hold: how much of its pose is
+  // that, and then its catching itself on its boots
+  const nova = { off: 0, off0: 0, u: 0, back: 0, hold: 0, has: false, by: new Set(), held: 0, k: 0, full: 0, go: 99, rest: 0, stop: 0, face: 0, near: 0, wide: 0, v: { face: 0, near: 0, wide: 0, back: 0, hold: 0 }, side: 1, no: 0, ready: 0, asked: false, still: false, let: -9, ear: 0, seen: 0, c: new V3(), x: 0, y: 0 };
+  try { nova.has = sessionStorage.getItem('abissal_core') === '1'; } catch (e) { /* private mode */ }
+  // (and that is not out there to be found till all the rings of the training track have been
+  // flown through: flight-track.js. As far as that has been got with is kept, for the visit)
+  const BLOOM = 2.5, line2 = new V3(), u2 = new V3(); // (how long the cradle takes, till the core is there to be taken)
+  const track = space.track, core1 = relics.cores.find((C) => C.special), trained = { said: false };
+  core1.got = nova.has;
+  try { track.set(nova.has, nova.has, (sessionStorage.getItem('abissal_track') || '').split(',').filter(Boolean).map(Number)); } catch (e) { track.set(nova.has, nova.has); }
+  core1.hid = !track.all;
   if (gifts.has.size) gifts.told = 1;
-  const got = (k) => gifts.has.has(k), lure = { core: true, d: 0, c: new V3() };
+  const got = (k) => (k === 'core' ? nova.has : gifts.has.has(k)), lure = { core: true, d: 0, c: new V3() };
   // The weather (flight-weather.js), and what it has made of the guide: has, by its key. arc: till
   // it next reaches out by itself; turn: how far round to its front the view has gone, to see
   // it change (side: which way; cut: sent back); wind: what it is carried along by; jolt: till
@@ -659,7 +675,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     const asked = !!course;
     course = null;
     if (pilot) stickOut(false);
-    if (o && !o.ship) sync(o);
+    if (o && !o.ship && !o.line) sync(o);
     if (o ? o.world : near1) {
       const i = o ? o.i : near1.i;
       lastIndex = i;
@@ -669,10 +685,13 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     }
     reframe(UP);
     landing = descent(o);
+    // (to the line: no place of the page either. It is held to where that is now, and hangs there)
+    if (o && o.line) note = null;
+    if (o && o.line) Object.assign(landing, { s: null, line: { c: o.c.clone(), dir: o.dir.clone(), n: track.count }, going: o.going, yaw: 0 });
     if (o && o.ship) Object.assign(landing, { s: null, deck: true, yaw: 0.46 });
     mode = 'home';
     controls.offer(null);
-    if (o) controls.live.textContent = `Pousando: ${o.name}`;
+    if (o) controls.live.textContent = o.line ? o.going : `Pousando: ${o.name}`;
     say();
   }
   const descent = (o) => ({ t: 0, T: 0, C: null, wait: 0, s: o ? o.s : null, name: o ? o.name : '', turn: null, yaw: 0.72, kept: false, back: false, turns: false, palms: false, down: false, late: false, come: false, deck: false, on: false, still: 0 });
@@ -784,7 +803,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // (a short way: we need not turn after it, only round to where we are to look)
     H.calm = H.back ? 1 : (1 - ramp(L, 160, 420)) * (1 - ramp(turn, 0.6, 1.4));
     // round whatever stands in the way (what it is in the middle of, only once it is out of it)
-    const stand = [...round, { c: MOON.c, keep: MOON.r * 1.35 }, { c: GATE.c, keep: GATE.r * 1.4 }, ...chart.places.filter((o) => !o.world).map((o) => ({ c: o.c, keep: Math.min(o.r * 0.95 + (H.back ? 12 : 5), o.c.distanceTo(end3) - 2) })), ...(H.deck ? BULK.map((o) => ({ c: o.c, keep: Math.min(o.keep, o.c.distanceTo(end3) - 2.5) })) : [])].filter((o) => o.keep > 4 && o.c.distanceTo(end3) > o.keep + 1);
+    const stand = [...round, { c: MOON.c, keep: MOON.r * 1.35 }, { c: GATE.c, keep: GATE.r * 1.4 }, ...chart.places.filter((o) => !o.world).map((o) => ({ c: o.c, keep: Math.min(o.r * 0.95 + (H.back ? 12 : 5), o.c.distanceTo(end3) - 2) })), ...(H.line ? [...TRACK.rings.map((o) => ({ c: o.p, keep: o.r * 1.35 })), { c: TRACK.end.p, keep: TRACK.end.r * 1.6 }] : []), ...(H.deck ? BULK.map((o) => ({ c: o.c, keep: Math.min(o.keep, o.c.distanceTo(end3) - 2.5) })) : [])].filter((o) => o.keep > 4 && o.c.distanceTo(end3) > o.keep + 1);
     for (const W of stand) W.in = W.c.distanceTo(from) < W.keep + 1;
     for (let n = 0; n < 14; n++) {
       let ok = true;
@@ -915,6 +934,15 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       if (H.on) H.still += dt;
       objects.vessel.berth(V, seat3, view, BODY * 0.46, H.still);
       H.kept = true;
+    } else if (H.line) {
+      // (the view it is flown with, at rest, right behind it as it stands there)
+      const q = H.line, D = 12, y = view.tall ? -0.06 : -0.12, yaw = yawOf(q.dir), pitch = pitchOf(q.dir);
+      V.fov = view.fov + (soft && view.tall ? 8 : 0);
+      basis(yaw, pitch);
+      V.p.copy(q.c).addScaledVector(F, -D).addScaledVector(U, -y * tanV(V.fov) * D);
+      face(yaw, pitch, 0, V.q);
+      seat3.set(0, y, D);
+      seat3.yaw = 0;
     } else {
       voyageAt(at1, look1);
       H.kept = seatIn(at1, seat3);
@@ -937,7 +965,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     ship.speed = ship.v.length();
     // it looks where it goes, till it is about there
     const go = ramp(ship.speed, 8, 40) * (1 - ramp(u, 0.6, 0.9));
-    if (H.back) head(yaw1, 0, 2.5, dt); else head(go > 0.02 ? mixAngle(ship.yaw, yawOf(ship.v), go) : ship.yaw, pitchOf(ship.v) * go, mix(3, 6, go), dt);
+    if (H.back) head(yaw1, 0, 2.5, dt); else if (H.line) head(mixAngle(yaw1, yawOf(ship.v), go), mix(pitch1, pitchOf(ship.v), go), mix(3.4, 6, go), dt); else head(go > 0.02 ? mixAngle(ship.yaw, yawOf(ship.v), go) : ship.yaw, pitchOf(ship.v) * go, mix(3, 6, go), dt);
     // the view: behind it, and from there round into the page's own
     const K = H.cam, v = H.rate, k = clamp01(ship.speed / FLY.boost);
     pull(K, 'yaw', v, K.yaw + wrapPi(mixAngle(ship.yaw, yaw1, H.calm) - K.yaw), H.turns ? 4 : mix(5.6, 2.6, H.calm), 1, dt);
@@ -961,7 +989,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     frameCam();
     // its hands stop it: before it turns back, and before it stands
     H.palms = H.back ? u < 0.72 : (H.turns && u < 0.24) || (u > 0.5 && u < 0.88 && H.T > 1.75);
-    ship.rest = ramp(u, 0.74, 1);
+    ship.rest = H.line ? 0 : ramp(u, 0.74, 1);
     ship.thrust += ((H.palms ? 0 : u < 0.5 ? 1.05 : 0.5) - ship.thrust) * damp(H.palms ? 16 : 6, dt);
     if (!H.down && u > 0.93) {
       H.down = true;
@@ -973,8 +1001,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     }
     // (the page comes back as it gets there; where the guide has a way of its own to its place,
     // it goes down to that by itself)
-    if (!H.late && !H.deck && u > (H.first ? (O_tall || O_stacked ? 0.84 : 0.72) : 0.62)) { H.late = true; landed(); }
-    if (u >= 1 && H.deck) H.on = true;
+    if (!H.late && !H.deck && !H.line && u > (H.first ? (O_tall || O_stacked ? 0.84 : 0.72) : 0.62)) { H.late = true; landed(); }
+    if (u >= 1 && H.deck) H.on = true; else if (u >= 1 && H.line) lined(H.line);
     else if (u >= 1) {
       landing = null;
       if (at1 > 5.5) { place(worlds.length - 1); lastIndex = worlds.length - 1; } else { reset(); lastIndex = -1; }
@@ -983,10 +1011,36 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // What E takes it to: the place it is at; the one ahead; or, with none there, the nearest,
   // which is as a rule the one it has come from (back).
   const aid = { o: null, back: false, t: 0 };
+  // As long as the training track has not been flown there is one more: the line before its first
+  // ring; halfway round, before the next one of them; and with them all flown through, before the
+  // cradle. It hangs there, looking right at that, and is the visitor's again.
+  //   gap: how far before it; at: it is there already (so E is for the others)
+  const line1 = { line: true, name: track.name, c: new V3(), dir: new V3(), d: 1e9, open: false, at: false, gap: [130, 150], ask: '', going: '', key: '' };
+  function stepLine() {
+    const L = line1, o = track.next, q = o ? TRACK.rings[o.i] : TRACK.end;
+    L.c.copy(q.p).addScaledVector(L.dir.copy(q.dir), -L.gap[o ? 0 : 1]);
+    L.d = ship.p.distanceTo(L.c);
+    L.name = !o ? 'Núcleo central' : track.count ? `Argola ${o.i + 1}` : track.name;
+    L.key = !o ? 'vai ao núcleo' : track.count ? 'vai à argola' : 'vai à largada';
+    L.ask = !o ? 'Ir ao núcleo' : track.count ? `Ir à argola ${o.i + 1}` : 'Ir à largada';
+    L.going = !o ? 'Indo ao núcleo' : track.count ? `Indo à argola ${o.i + 1}` : 'Indo à largada do circuito';
+    L.at = L.d < 30 && a.copy(L.dir).dot(aim(ship.yaw, ship.pitch, b)) > 0.8;
+    L.open = !nova.has && !core1.got && !relics.taking && !weather.taking && (track.near < 3200 || gifts.has.size >= 5);
+  }
+  // (there: from rest)
+  function lined(q) {
+    takeOff();
+    out.set = null; // (a touch of the stick here is no way back to anywhere)
+    if (track.count || q.n) return;
+    trained.said = true;
+    note = { t: `Passe pelas ${track.n} argolas`, till: clock + 4 };
+  }
   function pick(dt) {
     if ((aid.t -= dt) > 0) return;
     aid.t = 0.12;
     let o = near >= 0 ? chart.world(near) : out.near, back = false;
+    stepLine();
+    const L = line1, lined1 = L.open && !L.at;
     aim(ship.yaw, ship.pitch, F);
     if (!o) {
       let best = 1e9;
@@ -996,6 +1050,11 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
         if (ang > 0.6 || d > 4600 || k >= best || behind(ship.p, q.c)) continue;
         best = k;
         o = q;
+      }
+      // (looked at, more or less, it comes before what is behind it; and right by it, whichever way it looks)
+      if (lined1) {
+        const d = a.subVectors(L.c, ship.p).length(), ang = Math.min(Math.acos(clamp(a.dot(F) / Math.max(d, 1e-3), -1, 1)), Math.acos(clamp(b.subVectors(track.point, ship.p).normalize().dot(F), -1, 1)));
+        if ((ang < 0.7 && ang / 0.6 + d / 2600 - (aid.o === L ? 0.75 : 0.5) < best && !behind(ship.p, L.c)) || (track.near < 1200 && d < 1.3 * out.d)) o = L;
       }
     }
     if (!o) { o = chart.nearest(ship.p, out.here); back = true; }
@@ -1091,7 +1150,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     mx = clamp(mx, -1, 1);
     my = clamp(my, -1, 1);
     // (the stick taken: it is the visitor's from there)
-    if (course && (go || key.brake)) { course = null; say(); }
+    if (course && (go || key.brake || nova.k > 0)) { course = null; say(); }
     if (course) { go = 1; course.t += dt; }
     const thrown = gifts.dash < 0.5; // (all it has, for that long)
     if (thrown && !key.brake) go = 1;
@@ -1103,13 +1162,16 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (pass) { stepPass(dt, mx, my); return; }
     // (held on the brake it stays where it is: it lands once that is let go of)
     // (nor while it is becoming something else)
-    if (key.brake || weather.taking) out.idle = 0;
-    stepBrake(dt, !!key.brake);
+    const loads = nova.k > 0.01 || nova.go < 1.3;
+    if (key.brake || weather.taking) out.idle = 0; else if (loads) out.idle = soft ? 9 : 0; // (by touch: nor does it glide on from there)
+    stepBrake(dt, !!key.brake && !loads);
     stepLeft(dt, go);
     // (by a world, whichever side of it: its card is up, and let go of it stops there)
     // (with somebody on the trigger it stays; off only to shoot, it goes back down after)
-    const busy1 = gun.idle < 1;
+    // (and where its core went off it stays, till it is flown on: that was no landing)
     if (gun.still && (go || course)) gun.still = false;
+    if (go || course) out.stay = false; else if (loads && !gun.still) out.stay = true;
+    const busy1 = gun.idle < 1 || loads || nova.by.size > 0 || out.stay;
     if (gun.still && !busy1) { gun.still = false; out.moved = true; out.idle = 9; }
     // (nor is a touch of the stick a take-off: it is back where it was)
     if (out.moved && !go && !course && !busy1 && out.idle > 0.4) {
@@ -1123,7 +1185,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     for (const S of SOLID) { const d = a.subVectors(S.c, ship.p).length(); clear = Math.min(clear, d - S.r + 760 * ramp(-a.dot(F) / d, 0.1, 0.6)); }
     clear = Math.min(clear, VESSEL.d + 760 * ramp(-a.subVectors(VESSEL.c, ship.p).normalize().dot(F), -0.45, 0.2));
     // (nor so fast by what there is to be found that it is missed)
-    if (!course) for (const C of relics.cores) if (!C.got) clear = Math.min(clear, C.d + 60);
+    if (!course) for (const C of relics.cores) if (!C.got && !C.hid) clear = Math.min(clear, C.d + 60);
+    if (!course) clear = Math.min(clear, track.near * 0.8);
     // (and a course to the other side of the gate goes through it: ax, how far off its plane that is)
     const ax = course ? a.subVectors(ship.p, GATE.c).dot(GATE.n) : 0, thro = course && ax * b.subVectors(course.pts[course.pts.length - 1], GATE.c).dot(GATE.n) < 0;
     if (thro) clear = Math.min(clear, (a.length() - 260) * 0.6);
@@ -1136,10 +1199,19 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // (thrown: less of it right by a place, that is not to be gone past, or into, unmeant)
     if (thrown && !key.brake) want = Math.max(want, mix(want, G.boost * (soft ? 1.9 : 1.75) * mix(1, 1.5, ramp(clear, 190, 620)), ramp(clear, 20, 150)));
     if (relics.taking) want *= mix(1, 0.42, ramp(relics.opened, 0, 0.25)); // (time to see it open)
+    // (from ring to ring it gathers way; and as the cradle opens it comes on at
+    // just the pace that has it there with that wide open, and the core out, however fast it was)
+    if (!course && track.near < 300 && !fast) want *= 1 + 0.045 * Math.min(8, track.since < 4.5 ? track.run : 0);
+    if (!course && !nova.has && track.end.t >= 0 && track.end.t < BLOOM + 0.4) {
+      const t1 = track.end.t, d = line2.subVectors(TRACK.end.p, ship.p).length(), pace = Math.max((d - 68) / Math.max(BLOOM - t1, 0.3), 45);
+      if (want > pace) want = mix(want, pace, ramp(t1, 0, 0.25) * (1 - ramp(t1, BLOOM, BLOOM + 0.4)) * ramp(line2.dot(aim(ship.yaw, ship.pitch, u2)) / Math.max(d, 1), 0.4, 0.75));
+    }
     // (against the weather it is harder going: less so on wings)
     if (!course) want *= 1 - (swift > 1 ? 0.08 : 0.24) * weather.feel.rough;
     // (what it has come for is opening: it all but stops, unless it is flown on)
     if (weather.taking) want *= mix(1, 0.2, ramp(weather.t, 0, 0.3) * (1 - ramp(weather.t, weather.END - 1.2, weather.END - 0.3)) * (evo.cut ? 0 : 1));
+    // (loading its core it hangs where it is; and a moment longer, once that has gone off)
+    want *= (1 - ramp(nova.k, 0.02, 0.55)) * ramp(nova.go, 0.6, 1.5);
     let yv = mx * G.turn * (soft ? mix(1, swift, 0.5) : swift), pv = my * G.climb * (soft ? 1 : swift);
     if (course) {
       const C = course, end = C.pts[C.pts.length - 1], rest = ship.p.distanceTo(end);
@@ -1161,7 +1233,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       // (at full tilt it takes a way to slow down: that much sooner)
       want = Math.min(want * mix(1, 1.6, ramp(rest, 420, 1100)), 70 + Math.max(0, rest - 0.9 * Math.max(0, ship.speed - 500)) * 1.3) * mix(1, 0.3, ramp(Math.hypot(dy, dp), 0.45, 1.5));
     }
-    pull(ship, 'speed', pace1, want, want > ship.speed ? (thrown ? 11 : fast ? 5.2 : 4.4) : key.brake ? mix(0.8, mix(BRAKE.w[0], BRAKE.w[1], ramp(brk.from, 220, 900)), brk.jet) : soft && !course ? 4.4 : 2.8, 1, dt);
+    pull(ship, 'speed', pace1, want, want > ship.speed ? (thrown ? 11 : fast ? 5.2 : 4.4) : key.brake ? mix(0.8, mix(BRAKE.w[0], BRAKE.w[1], ramp(brk.from, 220, 900)), brk.jet) : loads ? 3.4 : soft && !course ? 4.4 : 2.8, 1, dt);
     if (ship.speed < 0) ship.speed = pace1.speed = 0;
     ship.lean = mx;
     if (fast && !wasFast && !course && ship.speed > 40) whirl(3);
@@ -1178,7 +1250,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     }
     // (and a core, near enough and about ahead, before any place that is behind it)
     if (!course) for (const o of relics.cores) {
-      if (o.got || o.d > 640) continue;
+      if (o.got || o.hid || o.d > 640) continue;
       const d = a.subVectors(o.c, ship.p).length();
       if (a.divideScalar(d).dot(F) < (soft ? 0.86 : 0.94) || (to && to.core && to.d < o.d)) continue;
       // (to a little under it: it is seen over the guide's head, not hidden by its back)
@@ -1198,21 +1270,26 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       lure.c.copy(Z.c).y -= Math.min(9, 0.08 * d);
       to = lure;
     }
+    // (and on the training track the next of its rings, before anything: in line with it first,
+    // then through the middle. k1: how much of the help there is with that)
+    const ringed = course || weather.taking || relics.taking ? 0 : toRing(best);
+    if (ringed > 0) { to = lure; best = Math.max(best, 0.975); }
     if (soft && !course) {
       // (the less it is steered the more it is drawn to the place ahead)
-      const w = 1 - ramp(hard, 0.12, 0.6);
+      const w = mix(1 - ramp(hard, 0.12, 0.6), 1 - 0.65 * ramp(hard, 0.4, 1), ringed);
       if (to && (go || glides)) {
         a.subVectors(to.c, ship.p);
-        yv += clamp(wrapPi(yawOf(a) - ship.yaw) * 1.6, -0.6, 0.6) * w;
-        pv += clamp((pitchOf(a) - ship.pitch) * 1.6, -0.5, 0.5) * w;
+        yv += clamp(wrapPi(yawOf(a) - ship.yaw) * mix(1.6, 2.2, ringed), -mix(0.6, 0.42, ringed), mix(0.6, 0.42, ringed)) * w;
+        pv += clamp((pitchOf(a) - ship.pitch) * mix(1.6, 2.2, ringed), -0.42, 0.42) * w;
       } else pv -= ship.pitch * 0.6 * w;
       // (let go of: on to what is right ahead, if that is near; or else it stops where it is, and
       // there is a key to be taken down with: see stepOffer)
       if (out.moved && !go && !glides && !busy1 && out.idle < G.let + 0.3 && to && !to.core && to !== GATE && best > 0.93 && to.d < 640) { land(to); return; }
     } else if (to && go) {
       a.subVectors(to.c, ship.p);
-      if (!my) pv += clamp((pitchOf(a) - ship.pitch) * 1.3, -0.5, 0.5);
-      if (!mx) yv += clamp(wrapPi(yawOf(a) - ship.yaw) * 1.1, -0.35, 0.35) * ramp(best, 0.93, 0.975);
+      const by1 = hold ? 0.5 * ringed : 0, dy = wrapPi(yawOf(a) - ship.yaw), dp = pitchOf(a) - ship.pitch; // (with the mouse there is always some of the stick)
+      if (!my || by1) pv += clamp(dp * mix(1.3, 2.2, ringed), -mix(0.5, 0.75, ringed), mix(0.5, 0.75, ringed)) * (my ? by1 : 1);
+      if (!mx || by1) yv += clamp(dy * mix(1.1, 2.0, ringed), -mix(0.35, 0.55, ringed), mix(0.35, 0.55, ringed)) * Math.max(ringed, ramp(best, 0.93, 0.975)) * (mx ? by1 : 1);
     } else if (!my && !course) pv -= ship.pitch * 0.5;
     // too far from the road: brought round to it
     // (and so are the turns off it, to the regions of weather)
@@ -1226,6 +1303,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     };
     for (let i = 0; i < road.length - 1; i++) along(road[i], road[i + 1]);
     for (const Z of weather.zones) along(Z.from, Z.c);
+    along(START.p, TRACK.rings[0].p);
+    for (let i = 0; i < TRACK.line.length - 8; i += 8) along(TRACK.line[i], TRACK.line[i + 8]);
     const stray = course ? 0 : clamp01((off - FLY.stray) / 160);
     if (stray > 0) {
       a.subVectors(U, ship.p);
@@ -1250,7 +1329,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     }
     // (stopped, it looks round; off again, it turns into what it was looking at, whatever the
     // stick adds to that)
-    stepGaze(dt, !soft && !go && !key.brake && !course && !gun.still && !weather.taking && !relics.taking && brk.k < 0.35 && ship.speed < 34, go || course || key.brake ? 1 : 0);
+    stepGaze(dt, !soft && !go && !key.brake && !course && !gun.still && !loads && !weather.taking && !relics.taking && brk.k < 0.35 && ship.speed < 34, go || course || key.brake || loads ? 1 : 0);
     if (gaze.to) {
       gaze.to.yaw += yv * dt;
       gaze.to.pitch += pv * dt;
@@ -1270,6 +1349,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (swift > 1) { const l = a.dot(F); a.addScaledVector(F, -l).multiplyScalar(0.35).addScaledVector(F, Math.max(0, l) * 1.7); }
     evo.wind.lerp(a, damp(1.8, dt));
     ship.p.addScaledVector(evo.wind, dt);
+    // (pushed off by its core, away from us: we are where we were. Not into a place, right behind it)
+    if (nova.u > 0.01) ship.p.addScaledVector(F, nova.u * dt * mix(0.15, 1, ramp(clear, 14, 60)));
     const rough = weather.taking ? 0 : weather.feel.rough;
     if (rough > 0.05 && (evo.jolt -= dt) < 0) {
       evo.jolt = 0.22 + 0.7 * Math.random();
@@ -1280,6 +1361,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       shake = Math.max(shake, 0.26 * j * (soft ? 0.6 : 1));
     }
 
+    if (!course) stepTrack(dt);
     // the worlds: flown at, it goes in; grazed, it slides round
     for (const W of worlds) {
       const d = a.subVectors(ship.p, W.c).length();
@@ -1394,9 +1476,16 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     pull(evo, 'turn', evo.v, W.taking && !evo.cut ? evo.side * (W.which === 1 ? 2.9 : 2.5) * ramp(W.t, W.HIT - 0.75, W.HIT + 0.55) * (1 - ramp(W.t, W.END - 1.15, W.END - 0.1)) : 0, evo.cut ? 5.5 : 7.5, 1, dt);
     const face1 = clamp01(Math.abs(evo.turn) / 2.5), near1 = W.taking && !evo.cut ? ramp(W.t, 0.1, 0.8) * (1 - ramp(W.t, W.END - 1.15, W.END - 0.1)) : 0;
     pan(ship.yaw + round2 * mix(0.42, 0.82, brk.load) + evo.turn + gaze.cy * (1 - face1), mix(ship.pitch - 0.04 * stop + gaze.cp, -0.05, face1), mix(mix(3.3, 3.9, stop), 5, face1), dt);
-    ease(mix(mix(mix(12, 15.5, k), 8.6 - 0.8 * brk.load, stop) - (relics.taking ? 1.8 : 0) + clamp(ship.push * 0.011, -1.6, 2.6) * (1 - 0.7 * stop), mix(view.tall ? 9 : 8, view.tall ? 8.2 : 6.6, face1), near1), (clamp(ship.yawV * 0.15, -0.22, 0.22) + (view.tall ? 0.10 : 0.13) * round2 - (view.tall ? 0.17 : 0.10) * by1) * (1 - face1), mix((view.tall ? -0.06 : -0.12) - (view.tall ? 0.17 : 0.23) * by1 + clamp(ship.pitchV * 0.13, -0.14, 0.14), view.tall ? mix(0.04, -0.20, face1) : -0.02, near1), e0, dt); // (tall: under the card with its name)
+    // (loading its core it is come a little nearer to, and then pushed off by what is in there; let
+    // go of, it is thrown the whole way back from us, and we only come after it once it has caught
+    // itself: how far off it is, is that, and no spring's)
+    const in1 = nova.near, back1 = nova.go < 1.9 ? ramp(nova.go, 0, 0.10) * (1 - ramp(nova.go, 0.5, 1.9)) : 0;
+    cam.D -= nova.off0;
+    ease(mix(mix(mix(mix(12, 15.5, k), 8.6 - 0.8 * brk.load, stop) - (relics.taking ? 1.8 : 0) + clamp(ship.push * 0.011, -1.6, 2.6) * (1 - 0.7 * stop), mix(view.tall ? 9 : 8, view.tall ? 8.2 : 6.6, face1), near1), view.tall ? 8.2 : 7.4, in1), (clamp(ship.yawV * 0.15, -0.22, 0.22) + (view.tall ? 0.10 : 0.13) * round2 - (view.tall ? 0.17 : 0.10) * by1) * (1 - face1) * (1 - in1), mix(mix((view.tall ? -0.06 : -0.12) - (view.tall ? 0.17 : 0.23) * by1 + clamp(ship.pitchV * 0.13, -0.14, 0.14), view.tall ? mix(0.04, -0.20, face1) : -0.02, near1), -0.03, in1), nova.go < 1.6 ? 2.2 : Math.max(e0 * (1 - in1), 3.4 * in1), dt); // (tall: under the card with its name)
+    nova.off0 = nova.off;
+    cam.D += nova.off;
     // (a narrow screen sees more to its sides then)
-    pull(cam, 'fov', swing, view.fov + (soft && view.tall ? 8 : 0) + 18 * k + (thrown ? 9 : 0) - 4 * brk.load, 6, 1, dt);
+    pull(cam, 'fov', swing, view.fov + (soft && view.tall ? 8 : 0) + 18 * k + (thrown ? 9 : 0) - 4 * brk.load - (view.tall ? 3 : 4) * in1 + 7 * back1, nova.go < 1 ? 11 : 6, 1, dt);
     ship.thrust += ((key.brake ? 0 : go || glides ? (fast ? 1.4 : 0.95) : 0.4) - ship.thrust) * damp(key.brake ? 18 : 6, dt);
   }
   let lost = false, wasFast = false;
@@ -1591,7 +1680,9 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   function stepGun(dt) {
     const on = fires(), A = guide.aim;
     if (!on && mode !== 'home') { gun.by.clear(); gun.owed = 0; gun.lock = gun.point = null; gun.idle = 99; }
-    const wants = on && (gun.by.size > 0 || gun.owed > 0);
+    // (its hands are taken)
+    if (loading()) { gun.owed = 0; gun.idle = Math.max(gun.idle, GUN.up); }
+    const wants = on && !loading() && (gun.by.size > 0 || gun.owed > 0);
     gun.next -= dt;
     gun.idle = wants ? 0 : gun.idle + dt;
     A.kick *= 1 - damp(12, dt);
@@ -1652,7 +1743,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // ---------- what it can do for having found it ----------
   // Thrown forward, all its jets at once.
   function dash() {
-    if (!got('thrust') || gifts.rest > 0 || pass || (mode !== 'hand' && !takeOff())) return;
+    if (!got('thrust') || gifts.rest > 0 || pass || loading() || (mode !== 'hand' && !takeOff())) return;
     gifts.rest = 1.25;
     gifts.dash = 0;
     boostT = Math.max(boostT, 1.0);
@@ -1725,6 +1816,154 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       sfx('shot', { rate: 1.55, gain: 0.4 });
     });
   }
+  // ---------- the core in its chest ----------
+  // Held, it is loaded: the guide stops, turns its chest to us and gathers all there is about it
+  // into that, between its hands, and we are drawn in to it; let go of once it is full, all of
+  // that goes off at once, and out to the end of what there is to be seen every rock is broken as
+  // it gets there (flight-nova.js). Let go of before, it only sinks back. And ten seconds till it
+  // can again, which the lamps round it count.
+  //   tap: shorter than that it was a click, and that is a shot; T: how long it takes to load;
+  //   fit: from there on it is loaded; keep: how long it can be held then; gap: till it can
+  //   again; stop: how long all of it stands still as it goes off (s)
+  const NOVA = { tap: 0.17, T: 1.55, fit: 0.985, keep: 2.2, gap: 10, stop: 0.12 };
+  const loading = () => nova.k > 0.01 || nova.stop > 0 || nova.go < 0.9;
+  // who: the mouse, or the key on the screen (true: it is that it was pressed for)
+  function prime(who) {
+    if (!got('core') || pass || relics.taking || weather.taking || nova.stop > 0) return false;
+    if (!nova.by.size) nova.held = 0;
+    nova.asked = false;
+    nova.by.add(who);
+    return true;
+  }
+  function let1(who) {
+    if (!nova.by.delete(who) || nova.by.size) return;
+    nova.let = clock;
+    if (nova.held <= NOVA.tap) { if (who === 'mouse' && mode === 'hand') trigger(null, 1); } else if (nova.k >= NOVA.fit) burst();
+    nova.held = 0;
+  }
+  function burst() {
+    nova.by.clear();
+    nova.held = 0;
+    nova.stop = NOVA.stop;
+    nova.rest = NOVA.gap;
+    guide.slow = 0.04; // (and not a sound: it is heard as it lands)
+  }
+  // (once it has stood still)
+  function boom() {
+    guide.slow = 1;
+    sfx('nova');
+    nova.k = nova.full = 0;
+    nova.go = 0;
+    nova.heard = 0;
+    nova.ear = 0;
+    space.nova.fire(nova.c, R0.R, R0.U, a.crossVectors(R0.R, R0.U));
+    flash = Math.max(flash, 0.06);
+    nova.flash = view.tall ? 0.26 : 0.3;
+    shake = 1.9;
+    body.v.give += 9;
+    swing.fov += 120;
+    // (and it is thrown back by it, off from us)
+    nova.u = view.tall ? 33 : 43;
+    if (snd2().thud) snd2().thud();
+    controls.live.textContent = 'Super ataque disparado';
+  }
+  const snd2 = () => window.abissalAudio || {};
+  function stepNova(dt, real) {
+    const N = nova, C = guide.core, by = mode === 'hand' && !pass && !relics.taking && !weather.taking;
+    N.go += dt;
+    N.no *= 1 - damp(5, real);
+    N.ready *= 1 - damp(2.4, real);
+    N.flash = (N.flash || 0) * (1 - damp(13, dt));
+    if (N.rest > 0 && N.stop <= 0) {
+      const was = N.rest;
+      N.rest = Math.max(0, N.rest - real);
+      if (was > 0 && !N.rest) { N.ready = 1; if (roams()) { sfx('nova-ready'); chest1(); } }
+    }
+    if (N.by.size) {
+      N.held += real;
+      // (held at rest on the page, it takes off for it, and goes back down after)
+      if (N.held > NOVA.tap && mode !== 'hand') { if (takeOff()) gun.still = true; else { N.by.clear(); N.held = 0; } }
+    }
+    const holds = N.by.size > 0 && N.held > NOVA.tap && by, on = holds && N.rest <= 0 && N.stop <= 0;
+    if (holds && !on && N.stop <= 0 && !N.asked && N.go > 1) {
+      N.asked = true;
+      N.no = 1;
+      sfx('nova-no');
+      note = { t: `Núcleo recarregando: ${Math.ceil(N.rest)} s`, till: clock + 1.6 };
+    }
+    if (N.stop > 0) { /* (as it is) */ } else if (on) {
+      if (N.k < 0.01) { N.side = Math.abs(ship.lean) > 0.1 ? Math.sign(ship.lean) : ship.yawV < 0 ? -1 : 1; gun.by.clear(); if (!N.seen) N.seen = 1; }
+      // (hard at first, and harder the more there is in it already)
+      N.k = Math.min(1, N.k + (dt / NOVA.T) * mix(1.25, 0.8, N.k));
+      if (N.k >= 1) {
+        if (!N.full) { sfx('nova-full'); N.ready = Math.max(N.ready, 0.6); }
+        N.full += dt;
+        if (N.full > NOVA.keep) burst();
+      }
+      shake = Math.max(shake, (0.10 + 0.32 * N.k * N.k) * (soft ? 0.7 : 1));
+    } else {
+      if (N.k > 0.2 && N.full === 0 && !N.by.size && N.sunk !== true) { N.sunk = true; sfx('nova-no', { gain: 0.7 }); }
+      N.k = Math.max(0, N.k - dt * 2.6);
+      N.full = 0;
+      if (!N.k) N.sunk = false;
+    }
+    if (mode !== 'hand' && N.stop <= 0) { N.k = N.full = 0; N.by.size && N.held > NOVA.tap && N.by.clear(); }
+    // how it stands, and how near we are
+    const turned1 = N.k > 0.01 || N.go < 1.12;
+    pull(N, 'face', N.v, turned1 && mode === 'hand' ? 1 : 0, turned1 ? 9.5 : 5.2, 1, dt);
+    pull(N, 'near', N.v, N.k > 0.01 && N.go > 1 ? smooth(clamp01(0.35 + N.k * 1.6)) : N.go < 0.7 ? 0.6 : 0, N.go < 2 ? 3.2 : 5.2, 1, dt);
+    pull(N, 'wide', N.v, N.go < 0.8 ? 1 : 0, N.go < 0.8 ? 30 : 6, 1, dt);
+    if (mode !== 'hand') { N.near = N.v.near = 0; }
+    // What it does to it: the more there is in there the harder it is pushed off, beat by beat; and
+    // as that goes off it is thrown, flies on, catches itself, and hangs there till we are with it.
+    if (mode !== 'hand' || pass) N.off = N.off0 = N.u = 0; else if (N.stop <= 0) {
+      if (N.go < 2.6) {
+        N.off += N.u * dt;
+        N.u *= Math.exp(-dt * mix(2.9, 6.5, ramp(N.go, 0.38, 0.8)));
+        N.off *= 1 - damp(3.4 * ramp(N.go, 0.72, 1.9), dt);
+      } else {
+        const beat = Math.pow(0.5 + 0.5 * Math.sin(N.held * 8.4 - 1.2), 3), to = N.k * N.k * ((view.tall ? 3.6 : 4.8) + 0.5 * beat), was = N.off;
+        N.off += (to - N.off) * damp(to > N.off ? 7 : 3.4, dt);
+        N.u = N.k > 0.01 ? Math.max(0, (N.off - was) / Math.max(dt, 1e-4)) : 0;
+      }
+    }
+    pull(N, 'back', N.v, N.go > 0.05 && N.go < 0.42 ? 1 : 0, N.go < 0.42 ? 19 : 9, 1, dt);
+    pull(N, 'hold', N.v, N.go > 0.36 && N.go < 0.98 ? 1 : 0, N.go < 0.98 ? 10 : 6, 0.85, dt);
+    // the rocks, heard to go: the near ones each for itself, and then so many at once that it is one long roll
+    if (N.go < 2.2 && space.nova.T.all > N.heard && (N.ear -= dt) < 0) {
+      N.heard = space.nova.T.all;
+      N.ear = 0.13;
+      const far = clamp01(space.nova.T.R / 1700);
+      sfx('rock-break', { gain: mix(0.95, 0.22, far), rate: mix(0.78, 1.18, Math.random()) * mix(1, 0.8, far) });
+    }
+    if (N.go < 1.6) shake = Math.max(shake, 0.8 * Math.exp(-N.go * 3.2));
+    if (snd2().core) snd2().core(N.stop > 0 ? 0 : N.k, N.full > 0 ? 1 : 0);
+    Object.assign(C, { has: N.has, k: smooth(N.k), full: N.full > 0 || N.stop > 0 ? 1 : 0, face: clamp01(N.face), wide: clamp01(N.wide), back: clamp01(N.back), hold: clamp01(N.hold), go: N.go, rest: 1 - N.rest / NOVA.gap, ready: N.ready, no: N.no });
+  }
+  const chest1 = () => { guide.gift = Math.max(guide.gift || 0, 0.45); };
+  // (what is drawn of it: where on the screen it is; how far the bend it puts in the picture has got)
+  const NV = { k: 0, c: nova.c, x: 0, y: 0, r: 0, s: 0, pull: 0, dark: 0, flash: 0 };
+  function blast1() {
+    const N = nova, t = N.go, him = window.avatarGuide, q = him && him.heart ? him.heart() : null, x = q ? q[0] : guide.x, y = q ? q[1] : guide.y;
+    if (t > 0.05) {
+      N.x = (x / view.w) * 2 - 1;
+      N.y = 1 - (y / view.h) * 2;
+      project(ship.p, a);
+      into(x, y, Math.max(2, a.z), N.c);
+    }
+    const hush = N.stop > 0 ? 1 - N.stop / NOVA.stop : 0;
+    NV.k = mode === 'hand' ? smooth(N.k) : 0;
+    NV.x = N.x;
+    NV.y = N.y;
+    NV.r = 0.05 + 3.3 * (1 - Math.exp(-t * 1.35));
+    NV.s = t < 1.8 ? 0.20 * Math.exp(-t * 2.2) * (soft ? 0.75 : 1) : 0;
+    NV.pull = NV.k * (0.050 * NV.k + 0.012 * Math.sin(clock * 41) * NV.k) + 0.20 * hush;
+    NV.dark = Math.min(0.92, 0.70 * NV.k + 0.35 * hush + 0.75 * Math.exp(-t * 4.5));
+    NV.flash = N.flash || 0;
+    return NV;
+  }
+  guide.slow = 1;
+  guide.core = { has: nova.has, k: 0, full: 0, face: 0, wide: 0, back: 0, hold: 0, go: 99, rest: 1, ready: 0, no: 0 };
   // What is out there to be found: near enough it is the guide's, and says so.
   function stepGifts(dt) {
     const by = mode === 'hand' && !pass, g = gifts;
@@ -1736,13 +1975,14 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     guide.gift = (guide.gift || 0) * (1 - damp(1.7, dt));
     guide.gifts = g.has.size;
     g.near = null;
-    for (const C of relics.cores) if (!C.got && (!g.near || C.d < g.near.d)) g.near = C;
+    for (const C of relics.cores) if (!C.got && !C.hid && (!g.near || C.d < g.near.d)) g.near = C;
     const N1 = g.near;
     if (by && N1 && !relics.taking) {
-      if (N1.d < 66 + ship.speed * 0.05) {
+      // (not with its core loaded, or going off: that comes first)
+      if (N1.d < 66 + ship.speed * 0.05 && !(nova.k > 0.01 || nova.stop > 0 || nova.go < 1.6)) {
         relics.take(N1.i, ship);
         sfx('relic');
-        controls.live.textContent = `Sinal de IA encontrado: ${N1.name}`;
+        controls.live.textContent = `${N1.special ? 'Núcleo encontrado' : 'Sinal de IA encontrado'}: ${N1.name}`;
       } else if (N1.d < 900 && (g.ping -= dt) < 0) {
         // (the nearer the sooner again)
         const k = clamp01(N1.d / 900);
@@ -1751,12 +1991,12 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       }
     }
     // (once in a visit, a moment after it is off)
-    if (by && !g.told && out.t > 3.2 && !course && N1 && N1.d > 420) { g.told = 1; note = { t: coarse.matches ? 'Procure os 5 sinais de IA' : 'Procure os 5 sinais de IA pela galáxia', till: clock + 5 }; }
+    if (by && !g.told && track.near > 1100 && out.t > 3.2 && !course && N1 && N1.d > 420) { g.told = 1; note = { t: coarse.matches ? 'Procure os 5 sinais de IA' : 'Procure os 5 sinais de IA pela galáxia', till: clock + 5 }; }
     if (g.card) {
       // (after the card of a world, never over it)
       g.clear = near >= 0 || g.way > 0 ? 0 : (g.clear || 0) + dt;
       const up = by && g.clear > 0.7 && !relics.taking && !(weather.taking && weather.t < weather.HIT + 0.6);
-      if (up && (g.card.k -= dt) < 0) { g.card = g.card.i >= 5 ? stepOn(g.card.i) : g.card.i === 4.5 || g.has.size < 5 || g.closed ? null : { i: 4.5, k: 6.5 }; if (g.card && g.card.i > 5) { /* (the weather's: stepOn) */ } else if (g.card) { g.closed = true; giftCard(null); } else if (g.has.size < 5 && !note) { const n = 5 - g.has.size; g.told = 1; note = { t: `${n > 1 ? `Faltam ${n} sinais` : 'Falta 1 sinal'} de IA${coarse.matches ? '' : ' pela galáxia'}`, till: clock + 5 }; } }
+      if (up && (g.card.k -= dt) < 0) { g.card = g.card.i >= 5 ? stepOn(g.card.i) : g.card.i === 4.5 || g.has.size < 5 || g.closed ? null : { i: 4.5, k: 6.5 }; if (g.card && g.card.i > 5) { /* (the weather's: stepOn) */ } else if (g.card) { g.closed = true; giftCard(null); } else if (g.has.size === 5 && !got('core') && !note) note = { t: 'Falta a última melhoria: ela está no Circuito de treino', till: clock + 5 }; else if (g.has.size < 5 && !note) { const n = 5 - g.has.size; g.told = 1; note = { t: `${n > 1 ? `Faltam ${n} sinais` : 'Falta 1 sinal'} de IA${coarse.matches ? '' : ' pela galáxia'}`, till: clock + 5 }; } }
       controls.showGift(up && !!g.card);
     } else controls.showGift(false);
     stage.classList.toggle('has-gift', controls.given);
@@ -1767,6 +2007,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // Into the middle of it, and what comes of that. (Of all three: one more card, for the whole.)
   const evoCard = (Z) => { const o = Z || ALL_THREE; controls.give({ count: Z ? `Evolução · ${evo.has.size} de 3` : 'Evolução · 3 de 3', name: o.name, say: o.say }); };
   function stepOn(i) {
+    if (i === 10) { note = { t: coarse.matches ? 'Segure o botão do núcleo para carregar e solte' : 'Segure o botão direito para carregar e solte', till: clock + 6 }; return null; }
     if (i < 8 && evo.has.size === 3 && !evo.whole) { evo.whole = true; evoCard(null); controls.live.textContent = `${ALL_THREE.name}. ${ALL_THREE.say}`; return { i: 8, k: 7 }; }
     const n = 3 - evo.has.size;
     if (n) note = { t: n > 1 ? `Faltam ${n} climas na galáxia` : `Falta 1 clima: ${weather.zones.find((Z) => !Z.got).where}`, till: clock + 5 };
@@ -1835,7 +2076,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   //   from, to: the ring on its way up (s); end: the arms back, and the card with it
   const BAY = { from: 0.9, to: 3.5, end: 4.5, sure: 5 };
   const bay = { on: false, sure: 0, t: -1, list: [], n: 0, done: false, here: 0 };
-  const carried = () => gifts.has.size + evo.has.size;
+  const carried = () => gifts.has.size + evo.has.size + (nova.has ? 1 : 0);
   function bayCard() {
     const n = carried(), many = n > 1, sure = bay.sure > 0, busy = bay.t >= 0;
     const t = busy ? ['Voltando ao original', 'Os braços da nave retiram cada melhoria do robô.']
@@ -1852,6 +2093,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     evo.has.delete(key);
     evo.said.delete(key);
     if (key === 'thrust') controls.dashes(false);
+    if (key === 'core') { nova.has = false; nova.rest = 0; controls.novas(false); track.set(false); core1.hid = true; trained.said = false; try { sessionStorage.removeItem('abissal_track'); } catch (e) { /* private mode */ } }
     guide.gift = Math.max(guide.gift || 0, 0.5);
     body.v.give += 1.1;
     sfx('signal', { gain: 0.55, rate: 1.1 - 0.07 * bay.n });
@@ -1862,7 +2104,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     bay.done = true;
     Object.assign(evo, { whole: false, arc: 0 });
     Object.assign(gifts, { rest: 0, charge: 0, hop: null, card: null, closed: false, told: 1 });
-    try { sessionStorage.removeItem('abissal_relics'); sessionStorage.removeItem('abissal_evo'); } catch (e) { /* private mode */ }
+    try { sessionStorage.removeItem('abissal_relics'); sessionStorage.removeItem('abissal_evo'); sessionStorage.removeItem('abissal_core'); } catch (e) { /* private mode */ }
     controls.live.textContent = 'Melhorias zeradas. O robô voltou ao original.';
   }
   function askReset() {
@@ -1872,8 +2114,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     bay.t = 0;
     bay.n = 0;
     // (from its feet up: what it runs on, what goes round it, what it wears, what it thinks with)
-    const from = ['thrust', 'agents', 'chain', 'guard', 'search', 'gen', 'wings', 'neural'], at1 = (k) => { const i = from.indexOf(k); return i < 0 ? 3 : i; };
-    bay.list = [...gifts.has, ...evo.has].sort((p, q) => at1(p) - at1(q));
+    const from = ['thrust', 'agents', 'chain', 'guard', 'search', 'gen', 'core', 'wings', 'neural'], at1 = (k) => { const i = from.indexOf(k); return i < 0 ? 3 : i; };
+    bay.list = [...gifts.has, ...evo.has, ...(nova.has ? ['core'] : [])].sort((p, q) => at1(p) - at1(q));
     sfx('boots', { rate: 0.7, gain: 0.8 });
     bayCard();
   }
@@ -1938,13 +2180,22 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       controls.live.textContent = `${Z.name}. ${Z.say}`;
     },
   });
-  const giftCard = (C) => { const o = C || ALL_FIVE; controls.give({ count: C ? `Melhoria de IA · ${gifts.has.size} de 5` : 'Melhorias de IA · 5 de 5', name: o.name, say: o.say[coarse.matches ? 1 : 0] || o.say[0] }); };
+  const giftCard = (C) => { const o = C || ALL_FIVE; controls.give({ count: C && C.special ? 'Melhoria do núcleo' : C ? `Melhoria de IA · ${gifts.has.size} de 5` : 'Melhorias de IA · 5 de 5', name: o.name, say: o.say[coarse.matches ? 1 : 0] || o.say[0] }); };
   guide.mates = relics.mates; // (its agents are drawn with it: avatar-scene.js)
   relics.on.got = (i) => {
     const C = relics.cores[i];
-    gifts.has.add(C.key);
+    if (C.special) {
+      nova.has = true;
+      nova.rest = 0;
+      nova.ready = 1;
+      try { sessionStorage.setItem('abissal_core', '1'); } catch (e) { /* private mode */ }
+      controls.novas(true);
+      track.taken = true;
+      sfx('evolve', { rate: 0.8 });
+      if (note && /Treino/.test(String(note.t))) note = null;
+    } else gifts.has.add(C.key);
     try { sessionStorage.setItem('abissal_relics', [...gifts.has].join(',')); } catch (e) { /* private mode */ }
-    gifts.card = { i, k: 7 };
+    gifts.card = { i: C.special ? 10 : i, k: C.special ? 8.5 : 7 };
     gifts.charge = 2;
     if (note && /sina(l|is) de IA/.test(note.t)) note = null;
     giftCard(C);
@@ -1978,6 +2229,77 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     round1.yaw += clamp(wrapPi(yawOf(b) - ship.yaw) * 3, -1.4, 1.4) * k;
     round1.pitch += clamp((pitchOf(b) - ship.pitch) * 3, -1.2, 1.2) * k;
   }
+
+  // ---------- the training track ----------
+  // The next ring, as something to fly for (lure): → how much of the help with it there is.
+  function toRing(best) {
+    const o = track.next;
+    if (!o && track.all && !nova.has && !core1.got) {
+      // (all of them flown through: on to the cradle)
+      const d = a.subVectors(TRACK.end.p, ship.p).length();
+      if (d > 1500 || a.dot(F) < (d < 500 ? 0.3 : 0.85) * d) return 0;
+      lure.d = d;
+      lure.c.copy(TRACK.end.p);
+      return 1;
+    }
+    if (!o || (track.taken && !track.lap)) return 0;
+    const d = a.subVectors(o.p, ship.p).length(), on = a.dot(F) / Math.max(d, 1);
+    if (d < 760 ? on < (soft ? 0.3 : 0.5) : d > 2600 || on < Math.max(0.93, best)) return 0;
+    // (come at from in front: to a point before it, till it is close)
+    const into = a.dot(o.dir) > 0 ? mix(-0.32 * d, 24, 1 - ramp(d, 50, 190)) : 0;
+    lure.d = d;
+    lure.c.copy(o.p).addScaledVector(o.dir, Math.max(-80, into));
+    return Math.max(0.01, 1 - ramp(d, 430, 800));
+  }
+  // Flown through; or all but: right by the rim it is drawn in to where it is clear of it.
+  function stepTrack(dt) {
+    for (const o of track.rings) {
+      const side = a.subVectors(ship.p, o.p).dot(o.dir);
+      if (Math.abs(side) > 90) { o.side = side; continue; }
+      a.addScaledVector(o.dir, -side);
+      const l = a.length(), keep = 0.72 * o.r, wide = o.r * (soft ? 2.1 : 1.65);
+      if (l > keep && l < wide && side * ship.v.dot(o.dir) < 0) ship.p.addScaledVector(a, -((l - keep) / l) * damp(5.5, dt) * (1 - ramp(Math.abs(side), 25, 90)));
+      // (on its way through, for sure: it lights up)
+      const pace = -Math.sign(side) * ship.v.dot(o.dir), in1 = Math.abs(side) / Math.max(pace, 1);
+      if (!o.done && pace > 30 && in1 < 0.42) {
+        c.copy(ship.v).addScaledVector(o.dir, -ship.v.dot(o.dir)).multiplyScalar(in1).add(a);
+        if (c.length() < o.r * 1.1) track.near1(o, c.add(o.p));
+      }
+      if (o.side * side < 0 && Math.abs(o.side) < 60 && l < o.r * 1.02) track.through(o, c.copy(ship.p), ship);
+      o.side = side;
+    }
+    if (!trained.said && !track.all && !nova.has && track.near < 900) { trained.said = true; note = { t: coarse.matches || !line1.open ? `${track.name}: passe pelas ${track.n} argolas` : [`${track.name}: passe pelas ${track.n} argolas · <kbd>E</kbd> ${line1.key}`, `${track.name} · <kbd>E</kbd> ${line1.key}`], till: clock + 5 }; }
+  }
+  // (five notes, and the same an octave up: from ring to ring it rises)
+  const NOTES = [0, 2, 4, 7, 9];
+  track.on.through = (o, again) => {
+    const i = Math.max(0, track.count - 1), free1 = again && !track.lap;
+    sfx('ring', { rate: 0.72 * Math.pow(2, (NOTES[i % 5] + 12 * Math.floor(i / 5)) / 12), gain: free1 ? 0.5 : 1 });
+    pace1.speed = Math.max(pace1.speed, 0);
+    ship.speed = Math.max(ship.speed, (soft ? 128 : 150) + 7 * track.run);
+    body.v.give += 1.6;
+    guide.gift = Math.max(guide.gift || 0, 0.5);
+    relics.ring(o.p, o.dir, W1.v0, o.r * 0.9, o.r * 1.9, 0.6);
+    whirl(3.4);
+    choose(out.near || chart.nearest(ship.p));
+    if (free1) return;
+    controls.live.textContent = `Argola ${track.count} de ${track.n}`;
+    note = { t: `Argola ${track.count} de ${track.n}`, till: clock + 2 };
+    if (!nova.has) try { sessionStorage.setItem('abissal_track', track.rings.filter((q) => q.done).map((q) => q.i).join(',')); } catch (e) { /* private mode */ }
+    if (!track.all) return;
+    shake = Math.max(shake, 0.25);
+    if (nova.has) { note = { t: 'Volta completa', till: clock + 3.5 }; sfx('nova-ready'); return; }
+    note = { t: 'Treino completo: pegue o núcleo', till: clock + 4.5 };
+    controls.live.textContent = note.t;
+  };
+  track.on.opening = () => { sfx('cradle'); };
+  track.on.there = () => {
+    core1.hid = false;
+    relics.ring(TRACK.end.p, TRACK.end.dir, W1.v0, 6, 95, 1.1);
+    flash = Math.max(flash, 0.05);
+    shake = Math.max(shake, 0.35);
+    choose(out.near || chart.nearest(ship.p));
+  };
 
   // ---------- the hoops ----------
   let hoops = [], rings = [];
@@ -2451,6 +2773,9 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   //    guide is not here yet }
   function frame(dt, O) {
     dt = Math.min(dt, 0.05);
+    // (for the blow its core strikes all of it stands still a moment; and then it lands)
+    const real = dt;
+    if (nova.stop > 0) { nova.stop -= dt; if (nova.stop <= 0) { nova.stop = 0; boom(); } else dt *= 0.04; }
     clock += dt;
     born = Math.min(1, born + dt / 1.3);
     canvas.style.opacity = smooth(born).toFixed(3);
@@ -2485,7 +2810,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       pick(dt);
       // (on a phone there is no E: come to a halt, it is offered what that would take it to)
       const halt = soft && !course && near < 0 && out.moved && out.idle > 0.8 && ship.speed < 40 && !weather.taking && !relics.taking ? aid.o : null;
-      const to = out.near && !out.near.world && (out.near !== out.start || out.t > 2.5) ? out.near : halt;
+      const to = out.near && !out.near.world && (out.near !== out.start || out.t > 2.5) ? out.near : soft && aid.o === line1 && !course && !track.count && track.near < 900 && out.t > 1 && !weather.taking && !relics.taking ? line1 : halt;
       controls.offer(to, !!to && (to === out.start || to === out.set));
     }
     out.k += ((by ? 1 : 0) - out.k) * damp(5, dt);
@@ -2519,6 +2844,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (s < 4.4 && mode === 'auto' && out.calm <= 0) { reset(); lastIndex = -1; }
     if (s < 5 && !busy) lead(dt);
     stepRoad(dt);
+    stepNova(dt, real);
     see(dt, O);
     if (orbits) tend(dt, O);
   }
@@ -2666,6 +2992,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     } else if (mode === 'rise') { if (show.t / FLY.rise > 0.7) n = dest; }
     if (warp > 0.02) n = -1;
     // (what it is turning into, and the name of that, before any world it happens by)
+    if (mode === 'hand' && loading()) n = -1;
     if (mode === 'hand' && (weather.taking || (gifts.card && gifts.card.i >= 5 && gifts.card.i < 8 && gifts.card.k > 4.5))) n = -1;
     // (the card of what it has just been given goes first, and then this one comes)
     if (mode === 'hand' && n >= 0 && near < 0 && (controls.given || gifts.way > 0)) { gifts.way = gifts.way > 0 ? gifts.way - dt : 0.36; if (gifts.way > 0) n = near; } else gifts.way = 0;
@@ -2742,6 +3069,19 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
         guide.fly *= 1 - guide.evo.k;
         guide.roll *= 1 - guide.evo.k;
       }
+      // (loading its core: its chest to us, bent in over it, shaking with it; and off it goes, thrown
+      // open and back)
+      const C1 = guide.core, c1 = C1.face * (1 - r);
+      if (c1 > 1e-3) {
+        const q1 = nova.k * nova.k;
+        guide.yaw = mix(guide.yaw, nova.side > 0 ? 0.26 : 2 * Math.PI - 0.26, c1);
+        guide.tilt = mix(guide.tilt, mix(mix(0.05 - 0.10 * C1.k, -0.30, C1.wide), -0.40, C1.back) * (1 - C1.hold) + 0.26 * C1.hold + 0.012 * q1 * Math.sin(clock * 67), c1);
+        guide.fly *= 1 - c1;
+        guide.roll = mix(guide.roll, 0.018 * q1 * Math.sin(clock * 53 + 1) + nova.side * (0.15 * C1.back - 0.07 * C1.hold), c1);
+        guide.x += guide.h * 0.006 * q1 * Math.sin(clock * 73) * c1;
+        guide.y += guide.h * (0.02 * C1.k - 0.03 * C1.wide + 0.006 * q1 * Math.sin(clock * 61 + 2)) * c1;
+        guide.thrust = mix(guide.thrust, mix(0.55 + 0.6 * C1.k + 0.3 * C1.wide, 0.35, C1.back) + 0.95 * C1.hold, c1);
+      }
       if (escorts) {
         // (with us on the road, all of it or in part: coming back from the first world)
         const w = mode === 'wait' ? 1 : own, f1 = smooth(E.v / 150) * (1 - E.rest);
@@ -2800,12 +3140,15 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     stepGifts(dt);
     stepWeather(dt);
     stepGun(dt);
-    stepTeam(dt, mode === 'hand' && gun.idle < 0.2);
+    stepTeam(dt, mode === 'hand' && gun.idle < 0.2 && !loading());
     controls.arm(mode === 'hand' && !(near >= 0 && api.pinned));
     if (fireKey) fireKey.step(dt, gun.by.has('key') ? 1 : 0, gun.idle < 0.25 ? 1 : 0);
     if (!dashKey && coarse.matches && got('thrust')) dashKey = createFire({ space, button: controls.dash, thrust: true });
     // (dark till it can again)
     if (dashKey) dashKey.step(dt, gifts.dash < 0.16 ? 1 : 0, gifts.dash < 0.4 ? 1 : gifts.rest > 0 ? 0 : 0.45);
+    // (its own light says how much of it there is: gone dark, coming back, ready)
+    if (!novaKey && coarse.matches && got('core')) novaKey = createFire({ space, button: controls.nova, nova: true });
+    if (novaKey) novaKey.step(dt, nova.by.has('key') ? 1 : 0, nova.k > 0.01 ? 0.4 + 0.6 * nova.k : nova.rest > 0 ? 0 : 0.42 + 0.58 * nova.ready, nova.k > 0.01 ? 2 + 14 * nova.k : nova.rest > 0 ? 0 : 0.5, nova.rest > 0 ? 0.42 * (1 - nova.rest / NOVA.gap) : 1);
     say();
     if (shown) hud(dt, O);
 
@@ -2827,6 +3170,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     recLamp.paint();
     if (fireKey) fireKey.paint();
     if (dashKey && got('thrust')) dashKey.paint();
+    if (novaKey && got('core')) novaKey.paint();
     if (thumbs) { thumbs.paint(); thumbs.at(mode === 'hand' && hold && hold.touch && hold.dx !== undefined ? hold : null, STICK, stick.x, stick.y); }
     // (a change of its size empties the picture: only ever right before it is drawn again)
     watch(dt);
@@ -2838,9 +3182,11 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       calm: looking,
       wild: wild(),
       relics: crew(),
+      track: R0, // (the same: who flies, and which way)
       weather: sky1(),
       pass: thro1,
       grain: evo.grain,
+      nova: blast1(),
     }, idle);
     drawOver(idle, O);
     space.showDeck({ ...objects.deck, dim: Math.pow(1 - 0.94 * smooth(cut.k), 1.5) });
@@ -2850,7 +3196,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   let veil = 1;
   // What is out there besides the places: all of it where it is flown by hand, some of it
   // round the projects, next to nothing where there is something to be read.
-  const W0 = { on: 0, sky: 0, roams: false, ship: null, keep: [] }, W1 = { p: ship.p, v: ship.v, aim: new V3(), roams: false };
+  const W0 = { on: 0, sky: 0, roams: false, ship: null, keep: [] }, W1 = { p: ship.p, v: ship.v, aim: new V3(), roams: false, v0: new V3() };
   function wild() {
     const by = mode === 'hand';
     W0.on = roams() ? 1 : shown && mode !== 'inside' ? 0.5 : 0;
@@ -2859,7 +3205,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     W0.aim = aim(cam.yaw, cam.pitch, W1.aim);
     W0.ship = by ? W1 : null;
     W1.roams = by && !course && !pass && out.t > 0.8;
-    if (!W0.keep.length) W0.keep = [...chart.places, ...SOLID.map((S) => ({ c: S.c, r: S.r * S.keep })), { c: GATE.c, r: GATE.r }];
+    if (!W0.keep.length) W0.keep = [...chart.places, ...SOLID.map((S) => ({ c: S.c, r: S.r * S.keep })), { c: GATE.c, r: GATE.r }, ...track.rings.map((o) => ({ c: o.p, r: 60 })), { c: TRACK.rings[0].p.clone().addScaledVector(TRACK.rings[0].dir, -130), r: 60 }, { c: TRACK.end.p, r: 90 }];
     return W0;
   }
 
@@ -2985,13 +3331,13 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // (i: the world it is, -1 the gate; -2 a place of another area, which only who flies by hand
   // is shown)
   const AREAS = ['inicio', 'historia', 'projetos', 'ai-governada', 'contato'], AREA = { historia: 'Linha do tempo', projetos: 'Projetos', 'ai-governada': 'AI Governada' };
-  const marked = [...WORLDS.map((w, i) => ({ c: w.c, r: w.r, i, n: String(i + 1).padStart(2, '0'), name: shorts[i], place: chart.world(i) })), { c: GATE.c, r: GATE.r * 1.1, i: -1, n: '', name: 'AI Governada', place: null }, ...relics.cores.map((C) => ({ c: C.c, r: 5, i: -3, n: '', name: 'Sinal de IA', place: null, relic: C })), ...weather.zones.map((Z) => ({ c: Z.c, r: 11, i: -3, n: '', name: Z.where, place: null, relic: Z, reach: 2700 })), ...[...chart.places.filter((o) => !o.world), VESSEL].map((o) => ({ c: o.c, r: o.r, i: -2, n: '', name: o.name, place: o }))].map((o) => {
+  const marked = [...WORLDS.map((w, i) => ({ c: w.c, r: w.r, i, n: String(i + 1).padStart(2, '0'), name: shorts[i], place: chart.world(i) })), { c: GATE.c, r: GATE.r * 1.1, i: -1, n: '', name: 'AI Governada', place: null }, ...relics.cores.map((C) => ({ c: C.special ? track.point : C.c, r: 5, i: -3, n: '', name: C.special ? track.name : 'Sinal de IA', place: null, relic: C })), ...weather.zones.map((Z) => ({ c: Z.c, r: 11, i: -3, n: '', name: Z.where, place: null, relic: Z, reach: 2700 })), ...[...chart.places.filter((o) => !o.world), VESSEL].map((o) => ({ c: o.c, r: o.r, i: -2, n: '', name: o.name, place: o }))].map((o) => {
     o.el = make('button', `mark${o.i === -1 ? ' is-gate' : ''}`, `<i class="mark-box"></i><span class="mark-tag mono"><b>${o.n ? `<em>${o.n}</em> ` : ''}${o.name}</b><small></small><i class="mark-key">E</i></span><svg class="mark-arrow" viewBox="0 0 16 16"><path d="M4 2l8 6-8 6z"/></svg>`, { type: 'button', tabindex: '-1' });
     o.word = o.el.querySelector('b');
     o.off = o.i <= -2;
     o.far = o.el.querySelector('small');
     o.tag = o.el.querySelector('.mark-tag');
-    hear(o.el, 'click', () => { if (held || o.relic) return; if (mode === 'hand') visit(o.place || chart.at(6)); else if (o.i === -1) { if (api.onGate) api.onGate(); } else if (o.i >= 0) ask(o.i); });
+    hear(o.el, 'click', () => { if (!held && o.relic && o.relic.special && mode === 'hand' && line1.open) { land(line1); return; } if (held || o.relic) return; if (mode === 'hand') visit(o.place || chart.at(6)); else if (o.i === -1) { if (api.onGate) api.onGate(); } else if (o.i >= 0) ask(o.i); });
     marks.append(o.el);
     return o;
   });
@@ -3000,15 +3346,28 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // and after it, one for all of it, till they are near. (Any other is a link of the menu
   // away.) Of those out of sight, the two nearest and those two areas.
   function choose(here) {
-    const by = mode === 'hand', best = {};
+    const at2 = mode === 'hand' && track.near < 430 && (!nova.has || track.lap) && track.count > 0; // (on the training track there is that, and where E goes)
+    // (nowhere: it is on its way down, or into a world, though it was in the air till now)
+    const by = !!here && mode === 'hand', best = {};
     if (!by) { for (const o of marked) { o.off = o.i <= -2; call(o, o.name, o.n); } return; }
     for (const o of marked) if (o.place && (!best[o.place.id] || o.place.d < best[o.place.id].place.d)) best[o.place.id] = o;
     const at1 = AREAS.indexOf(here.id), sky2 = weather.zones.reduce((p, Z) => (Z.got || (p && p.d < Z.d) ? p : Z), null);
     for (const o of marked) {
       o.points = false;
+      if (at2 && !(o.relic && o.relic.special) && !(o.place && o.place === aid.o)) { o.off = true; continue; }
       // (a core, once it is near enough to be heard; the next one from anywhere, to who can search)
       // (of the regions of weather all that are not far off; and the nearest of those still to be
       // found from wherever one is, and which way it is)
+      // (the core of its chest: the way to the track; there, the next ring; and with all of them
+      // flown through, the core itself)
+      if (o.relic && o.relic.special) {
+        // (nor over the cradle as that opens: there is that to look at)
+        o.off = (o.relic.got && !track.lap) || (!nova.has && track.end.t >= 0 && track.end.t < BLOOM + 0.6) || relics.taking || weather.taking || (track.near > 3200 && gifts.has.size < 5 && aid.o !== line1);
+        o.points = !o.off;
+        o.r = track.next ? track.next.r * 1.25 : 9;
+        call(o, !track.next ? 'Núcleo central' : track.count ? `Argola ${track.next.i + 1}` : track.name);
+        continue;
+      }
       if (o.relic) { const C = o.relic, sees = o.reach ? C === sky2 : got('search') && C === gifts.near; o.off = C.got || relics.taking || weather.taking || (C.d > (o.reach || 900) && !sees); o.points = !o.off && (!o.reach || sees); continue; }
       if (!o.place) { o.off = Math.min(best.projetos.place.d, best['ai-governada'].place.d) > 2200; call(o, 'Portal'); continue; }
       // (the ship: seen from a good way off; by who has something to give back, pointed to)
@@ -3046,7 +3405,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   const bar = make('div', 'flight-bar');
   bar.append(route);
   stage.append(bar);
-  const deckEl = stage.querySelector('.deck'), keepOff = [stage.querySelector('.work-head'), deckEl, route, help, controls.key, controls.near, controls.fire, controls.dash, controls.gift, controls.dock];
+  const deckEl = stage.querySelector('.deck'), keepOff = [stage.querySelector('.work-head'), deckEl, route, help, controls.key, controls.near, controls.fire, controls.dash, controls.nova, controls.gift, controls.dock];
   nodes.forEach((n) => {
     const cta = n.querySelector('.cta');
     n.ctaWas = cta.textContent;
@@ -3054,8 +3413,9 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     cta.after(make('span', 'flight-hint', 'ou <kbd>E</kbd>', { 'aria-hidden': 'true' }));
   });
   const coarse = matchMedia('(hover: none), (pointer: coarse)'), thumbs = coarse.matches ? createThumb({ space, root: controls.root }) : null, fireKey = coarse.matches ? createFire({ space, button: controls.fire }) : null;
-  let dashKey = null; // (once there is a use for it)
+  let dashKey = null, novaKey = null; // (once there is a use for them)
   controls.dashes(got('thrust'));
+  controls.novas(got('core'));
   // a world asked for: there already, in; or on its way
   function ask(i) {
     if (mode === 'dive' || mode === 'inside' || mode === 'rise') return;
@@ -3110,16 +3470,20 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     const WASD = '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>';
     if (note && clock > note.till) note = null;
     const byHand = (last) => {
-      const fire = '<kbd>Espaço</kbd> atira', fast = '<kbd>Shift</kbd> turbo', down = '<kbd>E</kbd> pousa', more = got('thrust') ? ['<kbd>Q</kbd> impulso'] : [];
+      const fire = '<kbd>Espaço</kbd> atira', fast = '<kbd>Shift</kbd> turbo', down = `<kbd>E</kbd> ${aid.o === line1 ? line1.key : 'pousa'}`, more = got('thrust') ? ['<kbd>Q</kbd> impulso'] : [];
+      if (got('core')) {
+        const core = 'segure <kbd>Botão direito</kbd> super ataque', core1 = '<kbd>Botão direito</kbd> super ataque';
+        return [[`${WASD} ou mouse`, fire, core, fast, ...more, down], [WASD, fire, core, fast, ...more, down], [WASD, fire, core1, fast, ...more, down], [WASD, fire, core1, fast, down], [WASD, fire, core1, down], [WASD, core1, down], [WASD, fire, down], [WASD, down], [`${WASD} para pilotar`]].map((q) => q.join(' · '));
+      }
       return [[`${WASD} ou mouse`, fire, fast, ...more, down, last], [`${WASD} ou mouse`, fire, fast, ...more, down], [WASD, fire, fast, ...more, down], [WASD, fire, ...more, down], [WASD, fire, down], [WASD, down], [`${WASD} para pilotar`]].map((q) => q.join(' · '));
     };
-    const line = note ? note.t : mode === 'hand'
+    const line = nova.k > 0.03 && mode === 'hand' ? (nova.full ? 'Solte!' : 'Segure: o núcleo está carregando') : note ? note.t : mode === 'hand'
       ? lost ? 'Longe demais: voltando para a rota'
         : course ? `Rota: ${course.to.name} · ${touch ? 'arraste para pilotar' : 'role para acelerar'}`
           : touch ? (near >= 0 && !(out.face === near) ? 'Solte e ele para aqui' : 'Arraste para guiar · solte para parar') : byHand(`role ${game ? 'para a próxima parada' : 'a página para pousar'}`)
       : landing && landing.first ? ''
       : aboard() ? (touch ? '' : `${WASD} para decolar`)
-      : mode === 'home' ? (!landing.name ? 'Voltando para a página' : touch || landing.late ? `Pousando: ${landing.name}` : [`Pousando: ${landing.name} · ${WASD} para assumir`, `Pousando: ${landing.name}`])
+      : mode === 'home' ? (landing.line ? (touch ? landing.going : [`${landing.going} · ${WASD} para assumir`, landing.going]) : !landing.name ? 'Voltando para a página' : touch || landing.late ? `Pousando: ${landing.name}` : [`Pousando: ${landing.name} · ${WASD} para assumir`, `Pousando: ${landing.name}`])
         : leg && leg.lit ? (touch ? `Indo até: ${chart.world(dest).name}` : [`Indo até: ${chart.world(dest).name} · ${WASD} para assumir`, `Indo até: ${chart.world(dest).name}`])
         : touch ? (game ? 'Segure a tela para pilotar' : 'Toque num mundo para voar até ele') : game && !over2 && s >= 0.3 ? `${WASD} para pilotar` : [`Segure o mouse ou use ${WASD} para pilotar`, `${WASD} para pilotar`];
     const t = Array.isArray(line) ? fit(line) : line;
@@ -3156,7 +3520,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     const tq = titleEl.getBoundingClientRect();
     titleBox[0] = tq.left; titleBox[1] = tq.top; titleBox[2] = tq.right; titleBox[3] = tq.bottom;
     for (const n of keepOff) {
-      if ((n === deckEl && near < 0) || (n === controls.fire && !(fireKey && controls.armed)) || (n === controls.dash && !(dashKey && controls.armed && got('thrust'))) || (n === controls.gift && !controls.given)) continue;
+      if ((n === deckEl && near < 0) || (n === controls.fire && !(fireKey && controls.armed)) || (n === controls.dash && !(dashKey && controls.armed && got('thrust'))) || (n === controls.nova && !(novaKey && controls.armed && got('core'))) || (n === controls.gift && !controls.given)) continue;
       const q = n.getBoundingClientRect();
       if (q.width) tagRects.push([q.left - 10, q.top - 6, q.right + 10, q.bottom + 6]);
     }
@@ -3217,7 +3581,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       o.y = (0.5 - a.y * 0.5) * view.h;
       o.R = (o.r * f) / Math.max(1, a.z);
     }
-    const shown = by && (!!pass || (guide.evo && guide.evo.k > 0.2) || (out.deck && out.t < 1)); // (what he has just become is all there is to look at; and off the ship, not over her card as that goes)
+    const shown = by && (!!pass || nova.k > 0.08 || nova.stop > 0 || nova.go < 1.5 || (guide.evo && guide.evo.k > 0.2) || (out.deck && out.t < 1)); // (what he has just become is all there is to look at; and off the ship, not over her card as that goes)
     for (const o of marked) {
       if (o.off) { if (!o.hide) { o.hide = true; o.el.classList.add('is-hidden'); } continue; }
       let x = o.x, y = o.y, ang = 0, under = false;
@@ -3242,7 +3606,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       }
       o.mx = x;
       o.my = y;
-      const is = o.i >= 0 ? o.i === near : by && !!o.place && (o.place === out.near || o.place === aid.o), eyed = by && !!o.place && o.place === aid.o && !coarse.matches && !(o.i === near && near >= 0);
+      const is = o.i >= 0 ? o.i === near : by && !!o.place && (o.place === out.near || o.place === aid.o), eyed = by && (o.place ? o.place === aid.o : aid.o === line1 && !!o.relic && !!o.relic.special) && !coarse.matches && !(o.i === near && near >= 0);
       if (eyed !== !!o.eyed) { o.eyed = eyed; o.el.classList.toggle('is-aid', eyed); }
       let s = clamp(o.R * 2.1, 26, Math.min(view.w, view.h) * 0.9);
       // (the frame of the one it is at keeps off its card, and off the title)
@@ -3298,6 +3662,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   function freeHands() {
     for (const k of Object.keys(key)) key[k] = 0;
     gun.by.clear();
+    nova.by.clear();
     hold = null;
     document.documentElement.classList.remove('is-held');
   }
@@ -3391,9 +3756,15 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   hear(window, 'pointerup', drop);
   hear(window, 'pointercancel', drop);
   // (the mouse steers with one button and fires with the other)
-  hear(document, 'mousedown', (e) => { if (e.button === 2 && mode === 'hand' && free() && !(e.target.closest && e.target.closest(USES))) trigger('mouse'); });
-  hear(window, 'mouseup', (e) => { if (e.button === 2) letOff('mouse'); });
-  hear(document, 'contextmenu', (e) => { if (mode === 'hand') e.preventDefault(); });
+  // (and with a core to load, that is what it is held for: clicked it is a shot, as ever. On the
+  // page too, on nothing in particular: there what is written keeps its own menu)
+  hear(document, 'mousedown', (e) => {
+    if (e.button !== 2 || !free() || coarse.matches) return;
+    const on = (list) => e.target.closest && e.target.closest(list);
+    if (mode === 'hand') { if (!on(USES) && !prime('mouse')) trigger('mouse'); } else if (game && !on(`${FORMS}, h1, h2, h3, p, li, article, .tl-card, .work-head`)) prime('mouse');
+  });
+  hear(window, 'mouseup', (e) => { if (e.button === 2) { letOff('mouse'); let1('mouse'); } });
+  hear(document, 'contextmenu', (e) => { if (mode === 'hand' || nova.by.size || clock - nova.let < 0.4) e.preventDefault(); });
   // (the key on the screen: held, it goes on; asked for by a keyboard or a reader, a few)
   // (and slid from there it is the stick as well: one thumb is enough for both)
   const pressed = (n, f) => hear(n, 'pointerdown', (e) => {
@@ -3407,9 +3778,13 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   });
   pressed(controls.fire, () => trigger('key', 2));
   pressed(controls.dash, dash);
+  pressed(controls.nova, () => prime('key'));
+  for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) hear(controls.nova, n, () => let1('key'));
   for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) hear(controls.fire, n, () => letOff('key'));
   hear(controls.fire, 'click', (e) => { if (e.detail === 0) trigger(null, 3); });
   hear(controls.dash, 'click', (e) => { if (e.detail === 0) dash(); });
+  // (by a reader or a keyboard: loaded and let go of by itself)
+  hear(controls.nova, 'click', (e) => { if (e.detail === 0 && prime('key')) setTimeout(() => let1('key'), (NOVA.tap + NOVA.T * 1.25) * 1000); });
 
   // ---------- out ----------
   const api = {
@@ -3454,7 +3829,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     furnish(dom) { objects.furnish({ ...dom, gift: controls.gift, dock: controls.dock }); objects.lay(); }, relay: objects.lay, letGo: objects.free, send: objects.send,
     // the pad on the screen: { x, y } and how large it is to what it was at rest
     pad() { const T = objects.things.find((q) => q.name === 'pad'); if (!T.o) return null; project(T.top, a); return { x: (a.x * 0.5 + 0.5) * view.w, y: (0.5 - a.y * 0.5) * view.h, z: a.z, d: T.d }; },
-    dbg: { stick, gaze, gun, trigger, letOff, gifts, relics, evo, weather, dash, space, get hold() { return hold; }, aimAt(p) { a.subVectors(p, ship.p); ship.yaw = cam.yaw = yawOf(a); ship.pitch = cam.pitch = pitchOf(a); }, E, out, chart, marked, controls, takeOff, land, voyageAt, get landing() { return landing; }, get pass() { return pass; }, GATE, aid, aid3, objects, ship, cam, lens, cut, voyage, space, key, quality, view, slot, get leg() { return leg; }, get course() { return course; }, get ways() { return ways; }, get clock() { return clock; } },
+    dbg: { track, core1, nova, prime, let1, stick, gaze, gun, trigger, letOff, gifts, relics, evo, weather, dash, space, get hold() { return hold; }, aimAt(p) { a.subVectors(p, ship.p); ship.yaw = cam.yaw = yawOf(a); ship.pitch = cam.pitch = pitchOf(a); }, E, out, chart, marked, controls, takeOff, land, voyageAt, get landing() { return landing; }, get pass() { return pass; }, GATE, aid, aid3, objects, ship, cam, lens, cut, voyage, space, key, quality, view, slot, get leg() { return leg; }, get course() { return course; }, get ways() { return ways; }, get clock() { return clock; } },
   };
   guide.sun = SUN;
   resize(window.innerWidth, window.innerHeight);

@@ -328,8 +328,8 @@ export function createShots({ scene, time, sun, low, field, bodies, hoops }) {
     field.lamp(p, 1.1, 14 + o.r, 7);
     if (field.strike(hit, way, hard)) blow(o, way); else if (on.hit) on.hit(o, p);
   }
-  // one of them goes to pieces: thrown off (way), or run into
-  function blow(o, way = zero) {
+  // one of them goes to pieces: thrown off (way), or run into (whole: see flight-rocks.js, smash)
+  function blow(o, way = zero, whole = true) {
     const r = o.r, p = o.p, v = o.v || zero;
     puff(0, p, v, r * 1.3, r * 3.4, 0.22);
     puff(2, p, v, r * 0.8, r * 6.0 + 4, 0.85);
@@ -341,7 +341,7 @@ export function createShots({ scene, time, sun, low, field, bodies, hoops }) {
     }
     shower(p, null, low ? 12 : 30, 46 + r * 9, 0.08 + Math.min(0.12, r * 0.012), v);
     field.lamp(p, 1.9, 22 + r * 8, 4.4);
-    field.smash(o, way);
+    field.smash(o, way, whole);
     if (on.broke) on.broke(o, p);
   }
   function ripple(W, p) {
@@ -359,5 +359,5 @@ export function createShots({ scene, time, sun, low, field, bodies, hoops }) {
   // something small burning up, far off: a line of light, gone again
   function meteor(p, v, life) { spark(p, v, life, 0.5, 0.9, 0.05, 0.22); sparks.sent(); }
 
-  return { fire, blow, strike, spark, sent: () => sparks.sent(), lamp: field.lamp, step, on, meteor, bolts, SHOT, get busy() { return bolts.length > 0; } };
+  return { fire, blow, strike, ripple, spark, sent: () => sparks.sent(), lamp: field.lamp, step, on, meteor, bolts, SHOT, get busy() { return bolts.length > 0; } };
 }

@@ -10,6 +10,7 @@
 // The clouds are looked through a step at a time (a volume, not a picture of one), smaller than
 // the screen, and laid back into the scene at the depth they are at (see draw, and lay).
 import * as THREE from 'three';
+import { TRACK } from './flight-map.js';
 
 const V3 = THREE.Vector3;
 const TAU = Math.PI * 2;
@@ -828,7 +829,7 @@ export function createWeather({ scene, time, sun, low, kit, relics, noise, tri, 
 
     // him, out of the noise, the nearer he himself is to him; and turned to him
     const F = zones[2], came = T.i === 2 ? 1 : 0;
-    FU.uK.value = F.k * (F.got && !came ? 0 : 1) * (came ? 1 - ramp(T.t, HIT + 0.1, HIT + 0.5) : 1) * ramp(S.on, 0.55, 0.95) * (1 - ramp(F.d, 4200, 5600));
+    FU.uK.value = F.k * (F.got && !came ? 0 : 1) * (came ? 1 - ramp(T.t, HIT + 0.1, HIT + 0.5) : 1) * ramp(S.on, 0.55, 0.95) * (1 - ramp(F.d, 4200, 5600)) * ramp(S.eye.distanceTo(TRACK.end.p), 420, 760); // (he is drawn over everything: not where the cradle of the training track stands before him)
     form.visible = FU.uK.value > 0.01;
     F.U.uGlow.value = FU.uK.value * FU.uForm.value;
     if (form.visible) {

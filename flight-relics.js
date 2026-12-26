@@ -7,7 +7,8 @@
 // All of it is teal: that is the colour of the agents, and of the guide's own core.
 import * as THREE from 'three';
 import { STREAK } from './flight-shots.js';
-import { GATE, out } from './flight-map.js';
+import { GATE, TRACK, out } from './flight-map.js';
+import { CORE, coreGeometry } from './flight-nova.js';
 
 const V3 = THREE.Vector3;
 const TAU = Math.PI * 2;
@@ -32,7 +33,8 @@ export const ALL_FIVE = { name: 'Autonomia com controle', say: ['As cinco melhor
 export function relicSpots(voyage) {
   const o = { p: new V3(), q: new THREE.Quaternion(), fov: 50 };
   const by = (s, x, y, z) => { voyage.pose(s, o); return new V3(x, y, -z).applyQuaternion(o.q).add(o.p); };
-  return [by(0, -22, 26, 330), new V3(24, 210, 2560), out(-20, 178, -1560), GATE.c.clone().add(new V3(170, 210, -700)), by(10.5, -160, 150, -40)];
+  // (and the core for its chest: in the cradle at the end of the training track, once that is open)
+  return [by(0, -22, 26, 330), new V3(24, 210, 2560), out(-20, 178, -1560), GATE.c.clone().add(new V3(170, 210, -700)), by(10.5, -160, 150, -40), TRACK.end.p.clone()];
 }
 
 // ---------------------------------------------------------------------------
@@ -150,13 +152,14 @@ export function createRelics({ scene, time, low, kit, shots }) {
     return { m, A };
   }
 
-  const cores = RELICS.map((R, i) => ({ ...R, i, c: new V3(), got: false, d: 1e9, on: 0, core: true }));
+  // (the last of them is the core for its chest: no signal, but found and taken the same way)
+  const cores = [...RELICS, CORE].map((R, i) => ({ ...R, i, c: new V3(), got: false, hid: false, d: 1e9, on: 0, core: true })); // (hid: it is not there yet)
   function lay(list) { list.forEach((p, i) => cores[i].c.copy(p)); }
 
   // ---------- the cores ----------
   // (they are far apart: one of them is all there ever is to be seen from near, and it is
   // whichever is nearest)
-  const BIG = 4.2;
+  const BIG = 4.2, HUGE = 6.4;
   let rig = null, asked = false;
   async function bring() {
     asked = true;
@@ -164,12 +167,19 @@ export function createRelics({ scene, time, low, kit, shots }) {
       const proto = await kit.load('relic'), o = kit.make(proto, { own: true });
       for (const n of Object.values(o.nodes)) n.position.set(0, 0, 0);
       o.nodes.dashc.visible = false;
+      const h = new THREE.Group(), mat = kit.hull(1), m = new THREE.Mesh(coreGeometry(low), mat);
+      m.frustumCulled = false;
+      h.add(m);
+      h.userData.U = mat.uniforms;
+      o.all.push(mat.uniforms);
+      o.group.add(h);
+      o.nodes.h5 = h;
       o.group.visible = false;
       scene.add(o.group);
       rig = o;
     } catch (e) { console.warn('[space] relic', e); }
   }
-  const glows = lot(6, { aAt: 4, aHow: 4 }, GLOW_VS, GLOW_FS, 14); // (the five; and what is on its way to the guide)
+  const glows = lot(7, { aAt: 4, aHow: 4 }, GLOW_VS, GLOW_FS, 14); // (each of them; and what is on its way to the guide)
   const glow = (i, p, k, size, px, calls) => { glows.A.aAt.setXYZW(i, p.x, p.y, p.z, k); glows.A.aHow.setXYZW(i, 0.23 + i * 0.19, size, px, calls); };
 
   // One that is come to: it goes with the guide a moment, opens, and gives what it has.
@@ -274,10 +284,10 @@ export function createRelics({ scene, time, low, kit, shots }) {
     for (const C of cores) {
       C.d = C.c.distanceTo(ship.p);
       const taken = C.i === T.i;
-      C.on += ((S.on && !C.got && !taken ? 1 : 0) - C.on) * damp(taken || C.got ? 14 : 2.4, dt);
+      C.on += ((S.on && !C.got && !C.hid && !taken ? 1 : 0) - C.on) * damp(taken || C.got ? 14 : 2.4, dt);
       if (C.on < 3e-3) C.on = 0;
-      if (!C.got && (!near || C.c.distanceTo(S.eye) < near.c.distanceTo(S.eye))) near = C;
-      glow(C.i, C.c, C.on, 26, 30, 1);
+      if (!C.got && !C.hid && (!near || C.c.distanceTo(S.eye) < near.c.distanceTo(S.eye))) near = C;
+      glow(C.i, C.c, C.on, C.special ? 44 : 26, C.special ? 42 : 30, 1);
     }
     if (S.on && !asked && near) bring();
     if (rig) { if (T.i >= 0) opening(dt, S); else hang(near, S, t); } else if (T.i >= 0) { T.t += dt; if (T.t > 0.5) { const i = T.i; T.i = -1; cores[i].got = true; if (on.got) on.got(i); } }
@@ -337,7 +347,7 @@ export function createRelics({ scene, time, low, kit, shots }) {
   }
   const ghost = (names, k) => { for (const n of names) { const N = rig.nodes[n]; N.visible = k < 0.99; N.userData.U.uGhost.value = k; } };
   const light = (at, S, reach, k) => { a.copy(S.eye).addScaledVector(S.U, reach * 2).addScaledVector(S.R, -reach * 2); for (const V of rig.all) { lampOf(V, 0, at, TEAL, 2.6 * k, reach * 2.6); lampOf(V, 1, a, WORK, 0.9, 60 + reach * 4); V.uLit.value = 1; } };
-  const only = (i) => { for (let k = 0; k < 5; k++) rig.nodes[`h${k}`].visible = k === i; };
+  const only = (i) => { for (let k = 0; k < 6; k++) rig.nodes[`h${k}`].visible = k === i; };
   // hanging there, shut, its rings going round it
   function hang(C, S, t) {
     const vis = !!C && C.on > 0.01 && C.c.distanceTo(S.eye) < 1300, n = rig.nodes;
@@ -345,7 +355,7 @@ export function createRelics({ scene, time, low, kit, shots }) {
     if (!vis) return;
     rig.group.position.copy(C.c);
     rig.group.position.y += 0.9 * Math.sin(t * 0.8);
-    rig.group.scale.setScalar(BIG);
+    rig.group.scale.setScalar(C.special ? HUGE : BIG);
     rig.group.rotation.set(0.16 * Math.sin(t * 0.4), t * 0.22, 0.12);
     for (const [k, s] of [['capa', 1], ['capb', -1]]) { n[k].position.set(0, s * 0.035 * (1 + Math.sin(t * 1.9)), 0); n[k].rotation.set(0, 0, 0); }
     n.ringa.rotation.set(t * 0.55, 0, 0.5);
@@ -358,8 +368,10 @@ export function createRelics({ scene, time, low, kit, shots }) {
     h.scale.setScalar(0.95);
     h.rotation.set(0, t * 0.9, 0);
     ghost(['capa', 'capb', 'ringa', 'ringb', `h${C.i}`], 1 - C.on);
+    // (it is in no case: its rings are what holds it, and it is seen from afar for what it is)
+    if (C.special) { n.capa.visible = n.capb.visible = false; h.scale.setScalar(1.12); h.rotation.set(0.25 * Math.sin(t * 0.6), 0.9 * Math.sin(t * 0.5), t * 0.35); }
     h.userData.U.uHot.value = 0.9 + 0.4 * Math.sin(t * 2.2);
-    light(rig.group.position, S, BIG, 0.8 + 0.2 * Math.sin(t * 2.2));
+    light(rig.group.position, S, C.special ? HUGE : BIG, 0.8 + 0.2 * Math.sin(t * 2.2));
   }
   // come to: over its shoulder, shut; open; and in
   function opening(dt, S) {
@@ -369,7 +381,7 @@ export function createRelics({ scene, time, low, kit, shots }) {
     a.copy(S.F).multiplyScalar(6.5).addScaledVector(S.U, 3.1);
     T.rel.lerp(a, damp(mix(4, 13, ramp(t, 0, 0.3)), dt));
     T.at.copy(ship.p).add(T.rel);
-    const open = ramp(t, 0.36, 0.66), out = ramp(t, 0.62, 1.05), size = mix(BIG, 1.25, ramp(t, 0, 0.34));
+    const big = !!cores[i].special, open = ramp(t, 0.36, 0.66), out = ramp(t, 0.62, 1.05), size = mix(big ? HUGE : BIG, big ? 1.6 : 1.25, ramp(t, 0, 0.34));
     rig.group.visible = true;
     rig.group.position.copy(T.at);
     rig.group.scale.setScalar(size);
@@ -381,6 +393,7 @@ export function createRelics({ scene, time, low, kit, shots }) {
     n.ringb.scale.setScalar(1 + 0.45 * open + 0.7 * out);
     only(i);
     ghost(['capa', 'capb'], out);
+    if (big) n.capa.visible = n.capb.visible = false;
     ghost(['ringa', 'ringb'], ramp(t, 0.66, 1.15));
     // (what is in it, round and down to the guide)
     const go = ramp(t, 0.60, 1.0), h = n[`h${i}`], turn = go * 4.2;
@@ -388,12 +401,12 @@ export function createRelics({ scene, time, low, kit, shots }) {
     T.heart.copy(ship.p).add(b);
     h.position.copy(b.subVectors(T.heart, T.at)).applyQuaternion(qa.copy(rig.group.quaternion).invert()).divideScalar(size);
     h.rotation.y += dt * (2 + 9 * go);
-    h.scale.setScalar(0.95 * (1 + 0.25 * open) * (1 - 0.72 * go));
+    h.scale.setScalar((big ? 1.12 : 0.95) * (1 + 0.25 * open) * (1 - (big ? 0.86 : 0.72) * go));
     h.visible = go < 0.995;
     h.userData.U.uGhost.value = 0;
     h.userData.U.uHot.value = 1.2 + 1.6 * go;
     light(T.heart, S, size, 1 + 1.4 * open);
-    glow(5, T.heart, ramp(t, 0.3, 0.6) * (1 - ramp(t, 1.0, 1.2)), 2.2 + 1.5 * go, 6, 0);
+    glow(6, T.heart, ramp(t, 0.3, 0.6) * (1 - ramp(t, 1.0, 1.2)), 2.2 + 1.5 * go, 6, 0);
     if (!T.told && t >= 1.0) {
       T.told = true;
       cores[i].got = true;
@@ -402,7 +415,7 @@ export function createRelics({ scene, time, low, kit, shots }) {
       shots.lamp(ship.p, 1.2, 40, 3);
       if (on.got) on.got(i);
     }
-    if (t > 1.2) { T.i = -1; rig.group.visible = false; glow(5, T.heart, 0, 1, 1, 0); }
+    if (t > 1.2) { T.i = -1; rig.group.visible = false; glow(6, T.heart, 0, 1, 1, 0); }
   }
 
   return { cores, lay, take, step, on, link, ring, guard, burst, drones, mates, get taking() { return T.i >= 0; }, get opened() { return T.t; }, dbg: { T, shell, get rig() { return rig; }, round } };

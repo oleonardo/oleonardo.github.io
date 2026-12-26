@@ -123,6 +123,8 @@ export function createControls({ hear, onKey, onNear, onReset, onOff }) {
   const fire = make('button', 'fire-btn', '', { type: 'button', 'aria-label': 'Disparar' });
   // (and the one it thrusts with, once it has that: flight-relics.js)
   const dash = make('button', 'fire-btn dash-btn', '', { type: 'button', 'aria-label': 'Impulso' });
+  // (and the one it loads its core with, held: flight-nova.js)
+  const nova = make('button', 'fire-btn nova-btn', '', { type: 'button', 'aria-label': 'Super ataque: segure para carregar e solte' });
   // what it has just been given, on a card of its own for a moment
   const gift = make('div', 'gift', '<p class="gift-count mono"></p><p class="gift-name"></p><p class="gift-say"></p>', { 'aria-hidden': 'true' });
   // aboard the ship: the one place where it can be without any of it again (flight.js, stepBay),
@@ -134,15 +136,15 @@ export function createControls({ hear, onKey, onNear, onReset, onOff }) {
   const near = make('button', 'btn btn-amber land-btn', '<span></span>', { type: 'button', tabindex: '-1' });
   const live = make('p', 'sr-only', '', { role: 'status' });
   bar.append(help, key);
-  root.append(bar, fire, dash, gift, dock, near, live);
+  root.append(bar, fire, dash, nova, gift, dock, near, live);
   document.body.append(root);
   hear(key, 'click', onKey);
   hear(near, 'click', onNear);
   hear(reset, 'click', onReset);
   hear(off, 'click', onOff);
-  let was = '', at = null, backs = false;
+  let was = '', at = null, said = '';
   return {
-    root, bar, help, key, near, live, fire, dash, gift, dock, reset, off,
+    root, bar, help, key, near, live, fire, dash, nova, gift, dock, reset, off,
     flying(on) {
       root.classList.toggle('is-out', on);
       key.setAttribute('aria-pressed', String(on));
@@ -156,6 +158,8 @@ export function createControls({ hear, onKey, onNear, onReset, onOff }) {
     arm(on) { if (on === this.armed) return; this.armed = on; root.classList.toggle('has-fire', on); },
     // and to thrust with
     dashes(on) { root.classList.toggle('has-dash', on); },
+    // and with a core to load
+    novas(on) { root.classList.toggle('has-nova', on); },
     // the card: { count, name, say }; and whether it is up
     give(o) { [gift.children[0].textContent, gift.children[1].textContent, gift.children[2].textContent] = [o.count, o.name, o.say]; },
     given: false,
@@ -175,10 +179,12 @@ export function createControls({ hear, onKey, onNear, onReset, onOff }) {
     aboard(on) { dock.classList.toggle('is-on', on); reset.tabIndex = off.tabIndex = on ? 0 : -1; },
     // the place it is at: { name } or none (back: the one it set off from)
     offer(o, back = false) {
-      if (o === at && (!o || back === backs)) return;
+      // (ask: what is asked, for one that is not come down on)
+      const text = o ? o.ask || `${back ? 'Voltar' : 'Pousar'} · ${o.name}` : '';
+      if (o === at && (!o || text === said)) return;
+      said = text;
       at = o;
-      backs = back;
-      if (o) near.firstElementChild.textContent = `${back ? 'Voltar' : 'Pousar'} · ${o.name}`;
+      if (o) near.firstElementChild.textContent = text;
       near.classList.toggle('is-on', !!o);
       near.tabIndex = o ? 0 : -1;
     },

@@ -15,7 +15,7 @@
 // Everything is made here, by code: the textures are baked once on the GPU, a face at a
 // time, so the page never stops for them.
 import * as THREE from 'three';
-import { SUN, WORLDS, GATE, HOME, GOV, MOON } from './flight-map.js';
+import { SUN, WORLDS, GATE, HOME, GOV, MOON, TRACK } from './flight-map.js';
 import { addPlaces } from './flight-places.js';
 import { createKit } from './flight-kit.js';
 import { createRocks } from './flight-rocks.js';
@@ -24,6 +24,8 @@ import { createFar } from './flight-far.js';
 import { createRelics } from './flight-relics.js';
 import { createWeather, BLOCK_FS } from './flight-weather.js';
 import { createPassage } from './flight-gate.js';
+import { createNova } from './flight-nova.js';
+import { createTrack } from './flight-track.js';
 
 const TAU = Math.PI * 2;
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
@@ -935,6 +937,8 @@ uniform float uRun;    // how far of them has gone by
 uniform float uGrain;  // in the fog: how much of the picture is noise
 uniform vec4 uAir;     // the air of the weather one is in: its light, how much of it is before all else
 uniform float uDim;
+uniform vec4 uShock;   // the guide's core, let go of: where that is, how far out its front is, how hard it bends what is behind it
+uniform vec2 uWell;    // and while it is loaded: how much is drawn in to it; how dark it gets round that
 float h31(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 float puff(vec3 p) {
   vec3 i = floor(p), f = fract(p);
@@ -949,8 +953,18 @@ vec3 ghost(vec2 p, vec2 at, float r, vec3 c) {
   return c * (smoothstep(1.0, 0.86, d) * 0.5 + smoothstep(0.10, 0.0, abs(d - 0.95)) * 0.5);
 }
 void main() {
-  vec2 uv = vP * 0.5 + 0.5;
-  vec3 c;
+  vec2 uv = vP * 0.5 + 0.5, bent = vec2(0.0);
+  vec3 c, glow = vec3(0.0);
+  float well = 0.0;
+  if (uShock.w > 0.0005 || uWell.x + uWell.y > 0.0005) {
+    vec2 q = (vP - uShock.xy) * vec2(uAspect, 1.0);
+    float r = length(q), w = (r - uShock.z) / (0.09 + 0.20 * uShock.z), k = -uShock.w * exp(-w * w);
+    // (drawn in to it: the more the nearer, and none of it where it is itself)
+    k += uWell.x * smoothstep(0.0, 0.30, r) * exp(-r * 1.6);
+    bent = q / max(r, 1e-4) / vec2(uAspect, 1.0) * k * 0.5;
+    well = uWell.y * smoothstep(0.30, 1.55, r);
+    uv += bent;
+  }
   if (uRush > 0.004) {
     vec2 d = (vP - uHead) * 0.5;
     float l = length(d);
@@ -961,8 +975,19 @@ void main() {
     for (int i = 0; i < TAPS; i++) c += min(texture2D(uT, uv - st * (float(i) + j)).rgb, vec3(3.0)); // (a single spark is no snow)
     c /= float(TAPS);
   } else c = texture2D(uT, uv).rgb;
+  if (uShock.w > 0.0005) { // (it takes the colours apart, as thick glass does; and is alight itself, in threads)
+    vec2 q = (vP - uShock.xy) * vec2(uAspect, 1.0);
+    float r = length(q), a = atan(q.y, q.x), o = r - uShock.z, g = uShock.w * 5.0;
+    vec2 d = q / max(r, 1e-4) * 7.0;
+    float n = puff(vec3(d, uShock.z * 2.0)) * 0.6 + puff(vec3(d * 4.3, uShock.z * 3.0)) * 0.4, t = puff(vec3(d * 9.0, 3.0));
+    float e = o + 0.10 * (n - 0.5) * (0.4 + uShock.z);
+    glow = vec3(0.62, 1.0, 0.94) * exp(-e * e * 5200.0 / (1.0 + 9.0 * uShock.z)) * 0.85 * g * (0.35 + 1.3 * n);
+    glow += vec3(0.05, 0.56, 0.47) * step(o, 0.05) * exp(min(0.0, e) * 5.0) * (0.12 + 1.1 * t * t) * g * 0.75;
+    c.r = mix(c.r, texture2D(uT, uv + bent * 0.45).r, 0.8);
+    c.b = mix(c.b, texture2D(uT, uv - bent * 0.35).b, 0.8);
+  }
   vec3 b = texture2D(uBloom, uv).rgb;
-  c += b * 0.6;
+  c += b * 0.6 + glow;
   if (uFlare.z > 0.002) {
     vec2 s = uFlare.xy;
     vec2 q = (vP - s) * vec2(uAspect, 1.0);
@@ -1010,6 +1035,7 @@ void main() {
     float r = length(q), n = puff(vec3(q / (r + 0.25) * 1.6, log2(r + 0.2) * 1.1 - uTime * 0.35)) * 0.6 + puff(vec3(q * 1.7 + 3.0, uTime * 0.12)) * 0.4;
     c = c * (1.0 - 0.42 * uAir.a) + uAir.rgb * uAir.a * (0.35 + 1.0 * n) * (0.55 + 0.45 * smoothstep(0.0, 1.1, r));
   }
+  c *= 1.0 - well;
   c = mix(c, uFlash.rgb, uFlash.a);
   c *= uDim;
   float v = dot(vP, vP);
@@ -1339,7 +1365,7 @@ export function createSpace(canvas, { low = false } = {}) {
   // ---------- the rocks ----------
   // (the shared dice go on from where they have always been: what is laid after this is laid by them)
   for (let i = 0; i < Q.rocks * 1.4; i++) for (let k = i >= Q.rocks || i < Q.rocks * 0.72 ? 12 : 11; k >= 0; k--) rnd();
-  const field = createRocks({ scene, parts: { NOISE, LIGHT }, time, sun, low, dice, ground: shared.old, worlds, balls: [...worlds, HOME, GOV, MOON] });
+  const field = createRocks({ scene, parts: { NOISE, LIGHT }, time, sun, low, dice, ground: shared.old, worlds, balls: [...worlds, HOME, GOV, MOON], track: TRACK });
   const { rocks, clearRoad, clearView } = field;
 
   // ---------- the hoops along the road ----------
@@ -1405,6 +1431,8 @@ export function createSpace(canvas, { low = false } = {}) {
   const shots = createShots({ scene, time, sun, low, field, bodies, hoops: () => (hoops && hoops.m.visible ? hoops.list : null) });
   const far = createFar({ scene, time, sun, low, dice, weather: shared.cloud, worlds, shots });
   const relics = createRelics({ scene, time, low, kit, shots });
+  const nova = createNova({ scene, time, low, field, shots, bodies });
+  const track = createTrack({ scene, time, low, kit, relics });
   const weather = createWeather({ scene, time, sun, low, kit, relics, noise: billows, tri, dice });
 
   // ---------- dust ----------
@@ -1433,6 +1461,7 @@ export function createSpace(canvas, { low = false } = {}) {
     uT: { value: null }, uBloom: { value: null }, uAspect: { value: 1 }, uTime: time, uRush: { value: 0 }, uHead: { value: new THREE.Vector2() },
     uFlare: { value: new THREE.Vector4() }, uHeat: { value: 0 }, uFlash: { value: new THREE.Vector4(0.95, 0.56, 0.25, 0) }, uDim: { value: 1 },
     uCloud: { value: new THREE.Vector4() }, uShade: { value: new THREE.Vector4() }, uRun: { value: 0 }, uGrain: { value: 0 }, uAir: { value: new THREE.Vector4() },
+    uShock: { value: new THREE.Vector4() }, uWell: { value: new THREE.Vector2() },
   });
   // what each world's are like: in the light, and in the shade
   const CLOUDS = [[[0.50, 0.44, 0.38], [0.010, 0.040, 0.062]], [[0.95, 0.44, 0.12], [0.075, 0.022, 0.008]], [[0.66, 0.43, 0.24], [0.045, 0.024, 0.018]], [[0.62, 0.55, 0.48], [0.018, 0.045, 0.085]]];
@@ -1608,7 +1637,9 @@ export function createSpace(canvas, { low = false } = {}) {
       field.step(dt, W);
       far.step(dt, W);
     }
+    if (S.track) track.step(dt, Object.assign(S.track, { eye: camera.position, aspect: camera.aspect, h: size.h }));
     if (S.relics) relics.step(dt, Object.assign(S.relics, { eye: camera.position, aspect: camera.aspect, h: size.h }));
+    if (S.nova) nova.step(dt, S.nova, camera, size.h);
     shots.step(dt, { aspect: camera.aspect, h: size.h });
 
     dustU.uEye.value.copy(camera.position);
@@ -1675,7 +1706,10 @@ export function createSpace(canvas, { low = false } = {}) {
     L.uGrain.value = S.grain || 0;
     const air = weather.air;
     L.uAir.value.set(air.x, air.y, air.z, passage.all ? 0 : air.w);
-    L.uFlash.value.w = S.flash || 0;
+    // (the flash of the guide's core is the colour of that: near white, a little teal)
+    const V = S.nova, own = V && V.flash > (S.flash || 0);
+    if (own) L.uFlash.value.set(0.70, 1.0, 0.95, V.flash); else L.uFlash.value.set(0.95, 0.56, 0.25, S.flash || 0);
+    if (V) { L.uShock.value.set(V.x, V.y, V.r, V.s); L.uWell.value.set(V.pull, V.dark); } else { L.uShock.value.w = 0; L.uWell.value.set(0, 0); }
     const K = S.cloud;
     if (K && K.k > 0) { const [light, dark] = CLOUDS[K.i]; L.uCloud.value.set(...light, K.k); L.uShade.value.set(...dark, K.part); L.uRun.value = K.run; } else L.uCloud.value.w = 0;
     L.uDim.value = S.dim == null ? 1 : S.dim;
@@ -1704,7 +1738,7 @@ export function createSpace(canvas, { low = false } = {}) {
   const whole = ready.then(() => make(0));
 
   return {
-    renderer, scene, deck, showDeck, strip, seal, camera, worlds, bodies, places, kit, rocks, field, shots, far, relics, weather, passage, ready, whole, resize, render, clearRoad, clearView, layHoops, lightHoop, showRoad,
+    renderer, scene, deck, showDeck, strip, seal, camera, worlds, bodies, places, kit, rocks, field, shots, far, relics, nova, track, weather, passage, ready, whole, resize, render, clearRoad, clearView, layHoops, lightHoop, showRoad,
     sun, clock: time,
     get time() { return time.value; },
     get left() { return left; },

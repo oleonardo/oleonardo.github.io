@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { DECK_TONE } from './flight-kit.js';
 import { GLASS_VS } from './flight-objects.js';
+import { coreGeometry } from './flight-nova.js';
 
 const V3 = THREE.Vector3;
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
@@ -445,9 +446,10 @@ export function createThumb({ space, root }) {
 
 // The key it fires with, where there is no other: a lens in a round housing, by the thumb
 // that does not steer. Drawn as the one over the videos is, and only as it changes. (The one
-// it thrusts with is another of them, a cap with that sign on it in place of the lens: thrust)
-export function createFire({ space, button, thrust = false }) {
-  const { kit, renderer } = space, SIDE = thrust ? 76 : 92; // px
+// it thrusts with is another of them, a cap with that sign on it in place of the lens: thrust;
+// and the one it loads its core with, that core itself, small: nova)
+export function createFire({ space, button, thrust = false, nova = false }) {
+  const { kit, renderer } = space, SIDE = thrust ? 76 : nova ? 84 : 92; // px
   const cv = document.createElement('canvas'), g2 = cv.getContext('2d');
   cv.setAttribute('aria-hidden', 'true');
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(10, 1, 100, 3000), top = new THREE.Group();
@@ -456,7 +458,7 @@ export function createFire({ space, button, thrust = false }) {
   cam.updateProjectionMatrix();
   cam.updateMatrixWorld();
   scene.add(top);
-  const K = { down: 0, hot: 0, was: -1 };
+  const K = { down: 0, hot: 0, was: -1, turn: 0, lit: 1 };
   let base = null, lens = null, shown = false;
   Promise.all([kit.load('bits'), thrust && kit.load('relic')]).then(([bits, relic]) => {
     const piece = (name, w, B = bits) => {
@@ -467,29 +469,39 @@ export function createFire({ space, button, thrust = false }) {
       top.add(m);
       return m;
     };
-    base = piece('playb', thrust ? 58 : 70);
-    lens = thrust ? piece('dashc', 40, relic) : piece('bulb', 34);
+    base = piece('playb', thrust ? 58 : nova ? 66 : 70);
+    if (nova) {
+      lens = new THREE.Mesh(coreGeometry(true), kit.hull(1, {}, { DECKED: 1 }));
+      lens.scale.setScalar(21);
+      lens.frustumCulled = false;
+      lens.userData.U = lens.material.uniforms;
+      top.add(lens);
+    } else lens = thrust ? piece('dashc', 40, relic) : piece('bulb', 34);
   }).catch((e) => console.warn('[space] fire', e));
   return {
-    // down: 0..1, a finger on it; hot: 0..1, it is firing
-    step(dt, down, hot) {
+    // down: 0..1, a finger on it; hot: 0..1, it is firing (turn: how fast it goes round, rad/s;
+    // lit: how much light there is in it, 0..1)
+    step(dt, down, hot, turn = 0, lit = 1) {
+      K.lit += (lit - K.lit) * damp(lit > K.lit + 0.3 ? 5 : 12, dt);
+      K.turn = (K.turn + turn * dt) % 6.2831853;
       K.down += (down - K.down) * damp(28, dt);
       K.hot += (hot - K.hot) * damp(hot ? 26 : 5, dt);
     },
     paint() {
-      const now = Math.round(K.down * 60) + 100 * Math.round(K.hot * 60);
+      const now = Math.round(K.down * 60) + 100 * Math.round(K.hot * 60) + 1e4 * Math.round(K.turn * 40) + 1e7 * Math.round(K.lit * 60);
       if (!lens || (now === K.was && shown)) return;
       K.was = now;
       top.rotation.set(-0.30 + 0.10 * K.down, 0.30 - 0.10 * K.down, 0);
-      lens.position.z = (thrust ? 5 : 7) - (thrust ? 4 : 6) * K.down;
+      lens.position.z = (thrust ? 5 : nova ? 9 : 7) - (thrust ? 4 : 6) * K.down;
+      if (nova) lens.rotation.z = K.turn;
       [base, lens].forEach((m, i) => {
         const U = m.userData.U;
-        U.uLit.value = i ? 0.62 + 0.38 * K.hot : 0.30 + 0.5 * K.hot;
+        U.uLit.value = (i ? 0.62 + 0.38 * K.hot : 0.30 + 0.5 * K.hot) * K.lit;
         U.uHot.value = i ? 0.25 + 1.1 * K.hot : 0.15 + 0.5 * K.hot;
         U.uLampP.value[0].set(-70, 80, 120, 260);
-        U.uLampC.value[0].set(1.5, 1.32, 1.12).multiplyScalar(1.7);
+        U.uLampC.value[0].set(1.5, 1.32, 1.12).multiplyScalar(1.7 * (i ? 0.25 + 0.75 * K.lit : 1));
         U.uLampP.value[1].set(90, -30, 160, 300);
-        U.uLampC.value[1].set(0.55, 0.78, 1.0).multiplyScalar(0.8);
+        U.uLampC.value[1].set(0.55, 0.78, 1.0).multiplyScalar(0.8 * (i ? 0.25 + 0.75 * K.lit : 1));
       });
       const n = Math.min(space.size.h, space.size.w, Math.round(SIDE * Math.min(2, window.devicePixelRatio || 1)));
       if (cv.width !== n) cv.width = cv.height = n;

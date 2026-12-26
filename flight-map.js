@@ -43,6 +43,25 @@ export const WORLDS = [
 export const GATE = { c: out(190, 74, -3420), r: 58, n: new V3(-0.36, -0.03, 0.93).normalize() };
 
 // ---------------------------------------------------------------------------
+// The training track
+// ---------------------------------------------------------------------------
+// Off to the left of it all, where there is nothing else: ten rings to be flown through, one
+// after another, out from the road, round and back toward the sun; and at the end of them the
+// cradle where the core for the guide's chest is made (flight-track.js).
+const LINE = new THREE.CatmullRomCurve3([[-1180, 205, -190], [-1400, 214, -214], [-1622, 262, -322], [-1800, 330, -500], [-1972, 338, -692], [-2186, 270, -760], [-2392, 214, -642], [-2520, 240, -430], [-2540, 326, -204], [-2446, 398, 2], [-2142, 490, 330]].map((p) => new V3(...p)), false, 'centripetal');
+export const TRACK = (() => {
+  // (s: how far along it, ring by ring. As far from each to the next; and from the last one, 9, to
+  // the cradle, 10, twice that, straight on: it is seen through that ring, and there is the time
+  // to see it open)
+  const n = 10, STEP = 241, long = LINE.getLength(), far = (s) => s < n - 1 ? s * STEP : (n - 1) * STEP + (s - n + 1) * (long - (n - 1) * STEP);
+  const at = (s, more = 0) => LINE.getPointAt(Math.min(1, (far(s) + more) / long)), way = (s) => LINE.getTangentAt(Math.min(1, far(s) / long));
+  // (a little smaller each; and some of them do not keep still: sway, how far, along what, how fast)
+  const SWAY = { 4: [15, 0, 0.95], 6: [14, 1, 1.05], 8: [15, 2, 1.0] };
+  const rings = Array.from({ length: n }, (_, i) => ({ i, p: at(i), dir: way(i), r: 27 - 0.6 * i, sway: SWAY[i] || null }));
+  return { n, rings, end: { p: at(n), dir: way(n), r: 34 }, line: Array.from({ length: 89 }, (_, k) => LINE.getPointAt(k / 88)), at, name: 'Circuito de treino' };
+})();
+
+// ---------------------------------------------------------------------------
 // Low over a planet
 // ---------------------------------------------------------------------------
 // How high (in its radii), and how far under the level its edge is seen from there.
