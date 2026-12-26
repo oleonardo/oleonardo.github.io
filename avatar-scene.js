@@ -16,6 +16,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
+import { makeHolo, makeCinema } from './avatar-holo.js';
+import { makeRepulse } from './avatar-repulse.js';
 
 const MODEL = {
   url: 'assets/avatar/placeholder-robot.glb',
@@ -462,7 +464,7 @@ export async function start({ reduced = false } = {}) {
   // pose, with a nozzle under each tank. Built in model space from the torso's own size
   // (back is -z), then handed to the torso bone. Its parts take the same Abissal look,
   // dissolve and card masks as the body; the nozzles' amber glow follows the thrust.
-  const jet = { group: null, nozzles: [], flames: [], pips: [], dash: 0, glow: null, thrust: 0, boost: 0, idle: 0, lit: false };
+  const jet = { group: null, nozzles: [], flames: [], pips: [], dash: 0, glow: null, thrust: 0, boost: 0, idle: 0, lit: false, out: false, cough: 0, kick: 0 };
   // (the core in its chest, built with the jetpack below: its ring, its middle, the
   // light it throws; flare: how hard it is driven just now, by what the palm fires)
   const chest = { group: null, ring: null, mid: null, halo: null, light: null, flare: 0 };
@@ -599,6 +601,7 @@ export async function start({ reduced = false } = {}) {
       // (and the light of it, on the backs of its legs and boots)
       jet.light = new THREE.PointLight(0xffdcb8, 0, 1, 1.8); // (pale: amber on teal goes green)
       jet.light.position.set(0, -len * 0.5 - r * 2.6, -r * 1.2);
+      jet.home = jet.light.position.clone();
       g.add(jet.light);
       // The core in its chest: what all of it runs on, and what the port in its palm
       // draws from. Not a drawing of one: a thing with depth, down in a well of the
@@ -974,6 +977,15 @@ export async function start({ reduced = false } = {}) {
         visor.eyes.push(eye);
       }
       visor.glow = glowM;
+      // (over the eyes: the glass itself, a lens while it throws his video into the air. Its
+      // look is avatar-holo.js's, given to it with that: see cine)
+      const beamer = new THREE.Mesh(off(48, 12, disc(VIS[0] * 1.03, VIS[1] * 1.05, 4), 0.0065), new THREE.MeshBasicMaterial({ name: 'Lens' }));
+      beamer.userData.own = true;
+      beamer.renderOrder = 1;
+      beamer.visible = false;
+      g.add(beamer);
+      visor.beamer = beamer;
+      visor.pane = { x: 0.833 * w * 0.5, y: VIS[1] * h, mid: FY * h, z: d * 0.44 };
       // (the ridge over the crown: from over the frame, widening over the top and down
       // the back. So wide, whatever the helmet is there: at the very top, all of it)
       const xw = (v) => w * (0.1 + 0.07 * smooth(clamp01(v / 0.3))) * (1 - 0.25 * smooth(clamp01((v - 0.75) / 0.25)));
@@ -1888,7 +1900,22 @@ export async function start({ reduced = false } = {}) {
   jetPoints.frustumCulled = false;
   jetPoints.renderOrder = 1;
   scene.add(jetPoints);
-  const jp = { vel: new Float32Array(N_JET * 3), life: new Float32Array(N_JET), age: new Float32Array(N_JET).fill(1e9), a0: new Float32Array(N_JET), s0: new Float32Array(N_JET), next: 0, live: 0, carry: 0 };
+  const jp = { vel: new Float32Array(N_JET * 3), life: new Float32Array(N_JET), age: new Float32Array(N_JET).fill(1e9), a0: new Float32Array(N_JET), s0: new Float32Array(N_JET), h0: new Float32Array(N_JET).fill(1), next: 0, live: 0, carry: 0, puff: 0, palm: 0 };
+  // (one of them, let go of at p, the way d and a little to any side of it: how fast, how much
+  // to the sides, how long it lasts, how bright, how large, how hot: 0 is teal)
+  function jetSpark(p, d, speed, wide, life, alpha, size, heat, masked) {
+    const i = jp.next, o = () => (Math.random() - 0.5) * wide;
+    jp.next = (jp.next + 1) % N_JET;
+    jPos[i * 3] = p.x; jPos[i * 3 + 1] = p.y; jPos[i * 3 + 2] = p.z;
+    jp.vel[i * 3] = d.x * speed + o(); jp.vel[i * 3 + 1] = d.y * speed + o(); jp.vel[i * 3 + 2] = d.z * speed + o();
+    jp.life[i] = life;
+    jp.age[i] = 0;
+    jp.a0[i] = alpha;
+    jp.s0[i] = size;
+    jp.h0[i] = heat;
+    jClip[i] = masked ? 1 : 0;
+    jp.live = N_JET;
+  }
 
   // Dust: the jets' blast on the hero's floor. Where the exhaust meets the ground it
   // spreads out flat every way at once, a ring of dust and spent heat rolling outward,
@@ -2018,7 +2045,7 @@ export async function start({ reduced = false } = {}) {
   // ---------------------------------------------------------------------------
   // Layout: where the guide stands in each section (CSS px, feet point)
   // ---------------------------------------------------------------------------
-  const view = { w: 1, h: 1, dpr: 1, wpp: 1, dock: mqDock.matches, full: false, spot: { l: 0, t: 0, w: 1, h: 1 } };
+  const view = { w: 1, h: 1, dpr: 1, wpp: 1, dock: mqDock.matches, full: false, spot: { l: 0, t: 0, w: 1, h: 1 }, turn: 0 }; // (turn: how far round to its side it is, over the hero's floor)
   const nodes = {
     rail: $('#story-rail'),
     terminal: $('#terminal'),
@@ -2299,8 +2326,8 @@ export async function start({ reduced = false } = {}) {
         const h = Math.min(H * 0.46, 420), F = window.abissalFlight, P = live && F && F.pad && F.pad();
         // (it goes up with the view, the pad left behind below)
         const w = P && P.z > 6 ? 1 - smooth(clamp01((F.at - 0.02) / 0.05)) : 0;
-        if (w > 0) { const k = 1 + (clamp(P.d / P.z, 0.6, 1.4) - 1) * w; return { x: W * 0.74 + (P.x - W * 0.74) * w, y: H * 0.84 + (P.y - H * 0.84) * w, h: h * k, yaw: -0.4 }; }
-        return { x: W * 0.74, y: H * 0.84, h, yaw: -0.4 };
+        if (w > 0) { const k = 1 + (clamp(P.d / P.z, 0.6, 1.4) - 1) * w; return { x: W * 0.74 + (P.x - W * 0.74) * w, y: H * 0.84 + (P.y - H * 0.84) * w, h: h * k, yaw: -0.4 + view.turn }; }
+        return { x: W * 0.74, y: H * 0.84, h, yaw: -0.4 + view.turn };
       }
     }
   }
@@ -2346,7 +2373,7 @@ export async function start({ reduced = false } = {}) {
       const g = perchSpot();
       if (g) trans.perch.hp = perchRoom(g);
     }
-    if (!trans) snapTo(goal);
+    if (!trans && !pilot.on) snapTo(goal); // (in the air it is where it is flown)
     dirty = true;
   }
 
@@ -3132,6 +3159,15 @@ export async function start({ reduced = false } = {}) {
     caseIn,
     // (where it is drawn, for the space: flight.js)
     get at() { return at; },
+    // (where it stands in that area, for whoever flies it there: px, its middle; none where it
+    // has a way of its own to get there)
+    seat(id) {
+      if (view.dock || reduced) return null;
+      const A = anchorFor(id);
+      return { x: A.x, y: A.y - A.h * BODY_C, h: A.h, yaw: A.yaw };
+    },
+    // (his whole video, thrown into the air by its visor: see cine)
+    cinema: { can: () => cine.can(), open: (video, frame) => cine.open(video, frame), close: (gone, done) => cine.close(gone, done), get k() { return cine.k; }, get on() { return cine.on; } },
     // (where the palm it fires from is while it is out: px, or none)
     palm: () => (aimed.k > 0.3 ? aimed.at : null),
     // (in the middle of something it cannot be flown out of: a message going out, a case)
@@ -4318,11 +4354,21 @@ export async function start({ reduced = false } = {}) {
     // (hovering: about as much flame as the idle on 1 g, flaring as it pushes harder)
     const hover = hov.on ? clamp(0.42 * hov.Tn + 0.5 * (hov.Tn - 1) + 0.38 * cruise.k + cruise.up, 0.2, 1) : 0;
     let want = reduced || parked ? 0 : Math.max(fly, jet.idle, hover) * vis;
+    // (its hands stopping it, these go out, at once and with a last cough; and catch again
+    // with a kick as they are given back the flying: see brakeArms)
+    const B = pilot.on && window.abissalFlight ? window.abissalFlight.guide.brake : null, out = !!(B && B.on && B.k > 0.02);
+    if (out !== jet.out) {
+      jet.out = out;
+      if (out) jet.cough = Math.min(1, jet.thrust); else if (want > 0.6) jet.kick = 1;
+    }
+    jet.cough *= Math.exp(-9 * dt);
+    jet.kick *= Math.exp(-5 * dt);
+    if (out) want = 0;
     if (dbg.jet != null) want = dbg.jet; // (QA: pin the thrust)
-    jet.thrust += (want - jet.thrust) * damp(want > jet.thrust ? 8 : 4, dt);
+    jet.thrust += (want - jet.thrust) * damp(want > jet.thrust ? 8 : out ? 20 : 4, dt);
     // (thrown forward, all it has: flight.js, dash; and what it has found, lit on its back)
     const F2 = pilot.on && window.abissalFlight ? window.abissalFlight.guide : null, own = window.abissalFlight ? window.abissalFlight.guide.gifts || 0 : 0;
-    jet.dash += ((F2 ? F2.dash || 0 : 0) - jet.dash) * damp(F2 && F2.dash > jet.dash ? 30 : 6, dt);
+    jet.dash += ((F2 && !out ? F2.dash || 0 : 0) - jet.dash) * damp(F2 && F2.dash > jet.dash ? 30 : 6, dt);
     if (F2 && F2.gift) chest.flare = Math.max(chest.flare, 1.5 * F2.gift);
     const k0 = jet.pips.length ? jet.pips[0].k : 0; // (they sit on a spine of their own, there with the first of them)
     if (jet.spine) { jet.spine.visible = k0 > 0.01; jet.spine.scale.setScalar(Math.max(0.01, k0)); }
@@ -4332,7 +4378,7 @@ export async function start({ reduced = false } = {}) {
       P.m.scale.setScalar(P.k);
       P.m.material.emissiveIntensity = 0.62 + 0.14 * Math.sin(time * 2.6 - i * 0.7) + 2 * (F2 ? F2.gift || 0 : 0);
     });
-    const T = jet.thrust + 0.5 * jet.dash;
+    const T = jet.thrust + 0.5 * jet.dash + 0.5 * jet.kick * jet.thrust;
     // heard: a loop as loud as the thrust, a cough as the jets light and a sigh as they die
     const snd = window.abissalAudio;
     if (snd && snd.on && snd.jet) {
@@ -4342,7 +4388,7 @@ export async function start({ reduced = false } = {}) {
       if (!jet.lit && T > 0.12) { jet.lit = true; if (vis > 0.99) sfx('jet-ignite'); }
       else if (jet.lit && T < 0.05) { jet.lit = false; if (vis > 0.99) sfx('jet-off'); }
     } else jet.lit = T > 0.12; // (switched on in mid-flight, the jets are simply lit already)
-    const flick = 1 + 0.18 * Math.sin(time * 41) * Math.sin(time * 27 + 1);
+    const flick = (1 + 0.18 * Math.sin(time * 41) * Math.sin(time * 27 + 1)) * (out && Math.sin(time * 97) > 0.1 ? 0.35 : 1);
     jet.glow.emissiveIntensity = T * 3.2 * flick;
     const js = root.scale.x;
     jet.light.distance = 1.5 * modelH * js;
@@ -4362,6 +4408,16 @@ export async function start({ reduced = false } = {}) {
       jMat.uniforms.uRect.value.set(ox * pr, (view.h - oy - c.h) * pr, (ox + c.w) * pr, (view.h - oy) * pr);
     }
     const H = Math.max(at.h * view.wpp, 1e-3);
+    // (what was still in them, let go of: slow, and no longer burning)
+    if (out && jet.cough > 0.06) {
+      jp.puff += jet.cough * 150 * dt;
+      for (; jp.puff >= 1; jp.puff -= 1) {
+        const m = jet.nozzles[(Math.random() * jet.nozzles.length) | 0];
+        m.getWorldPosition(jv);
+        jd.setFromMatrixColumn(m.matrixWorld, 1).normalize().negate();
+        jetSpark(jv, jd, H * (0.15 + 0.55 * Math.random()), H * 0.34, 0.45 + 0.5 * Math.random(), 0.34, 13 + 12 * Math.random(), 0.45, masked);
+      }
+    }
     if (T > 0.04) {
       jp.carry += T * 140 * dt * jet.nozzles.length;
       while (jp.carry >= 1) {
@@ -4379,6 +4435,7 @@ export async function start({ reduced = false } = {}) {
         jp.life[i] = (0.35 + Math.random() * 0.4) * (0.6 + 0.4 * T);
         jp.age[i] = 0;
         jp.a0[i] = (0.7 + Math.random() * 0.3) * Math.min(1, T * 1.6);
+        jp.h0[i] = 1;
         jp.s0[i] = 8 + Math.random() * 9;
         jClip[i] = masked ? 1 : 0;
         jp.live = N_JET;
@@ -4405,7 +4462,7 @@ export async function start({ reduced = false } = {}) {
         jp.vel[i * 3 + 2] = hz * 0.5 + Math.sin(a) * vy * 0.8;
         jp.vel[i * 3 + 1] = vy * 0.08;
       }
-      jHeat[i] = 1 - k;
+      jHeat[i] = jp.h0[i] * (1 - k);
       jSize[i] = jp.s0[i] * (0.55 + 1.3 * k);
       jAlpha[i] = jp.a0[i] * Math.min(1, jp.age[i] / 0.04) * Math.pow(1 - k, 1.3);
     }
@@ -4660,6 +4717,8 @@ export async function start({ reduced = false } = {}) {
   const tgtW = new THREE.Vector3();
 
   function lookTarget(now) {
+    if (cine.k > 0.02) return [cine.x, cine.y];
+    if (holo.want && holo.since < 1.5) return [holo.x, holo.y - holo.S * 0.5]; // (what it is showing us; and then us)
     if (now < glance.until) return [glance.x, glance.y];
     const idle = !pointer.has || now - pointer.at > 1800;
     if (idle && focusTarget && focusTarget.isConnected) {
@@ -4801,6 +4860,10 @@ export async function start({ reduced = false } = {}) {
     // Flying upright from beat to beat (see stepCruise): one knee a little ahead of the
     // other, the shins trailing, the arms swept back and out.
     skim: { pitch: 0.05, thigh: [0.09, -0.97, 0.08], shin: [0.05, -0.86, -0.5], kick: 0.16, flat: 0, up: 0, back: 0.92, scull: 0, seat: 0, push: 0 },
+    // Stopping itself with its hands (see brakeArms): sat back into it, the legs thrown out
+    // ahead, one knee higher than the other; and held still on them, hanging easy.
+    brace: { pitch: 0.16, thigh: [0.24, -0.60, 0.80], shin: [0.15, -0.92, 0.10], kick: 0, flat: 0, up: 0, back: 0, scull: 0, seat: 0, push: 0 },
+    aloft: { pitch: 0.02, thigh: [0.17, -0.93, 0.26], shin: [0.10, -0.94, -0.30], kick: 0.10, flat: 0, up: 0, back: 0, scull: 0, seat: 0, push: 0 },
   };
   const POSE_KEYS = ['pitch', 'kick', 'flat', 'up', 'back', 'lead', 'scull', 'seat', 'push', 'dangle'];
   function newPose() { return { pitch: 0, thigh: [0, -1, 0], shin: [0, -1, 0], kick: 0, flat: 0, up: 0, back: 0, lead: 0, scull: 0, seat: 0, push: 0, dangle: 0 }; }
@@ -4913,12 +4976,12 @@ export async function start({ reduced = false } = {}) {
   //   goes with a shot (arm lengths)   push  the shoulder going out after it, held and with a
   //   shot (arm lengths)   side  which arm, on the screen (-1 left, 1 right)
   const AIM = { turn: 0.62, lean: 0.24, rest: 0.80, reach: 1, push: [0.08, 0.46] };
-  const aimed = { k: 0, at: null, side: 1, s: 1, thrust: 0, t: 0, to: new THREE.Vector3(), dir: new THREE.Vector3(), out: new THREE.Vector3() };
+  const aimed = { k: 0, lead: [0, 0], at: null, side: 1, s: 1, thrust: 0, t: 0, to: new THREE.Vector3(), dir: new THREE.Vector3(), out: new THREE.Vector3() };
   function aimArms() {
     const A = window.abissalFlight && window.abissalFlight.guide.aim, k = A && pilot.on ? A.k : 0;
     const dt = clamp(time - aimed.t, 0, 0.05);
     aimed.t = time;
-    if (k < 1e-3) { aimed.k = aimed.thrust = 0; aimed.at = null; return; }
+    if (k < 1e-3) { aimed.k = aimed.thrust = 0; aimed.lead.fill(0); aimed.at = null; return; }
     // (the arm on the side of the sights; it keeps to it while they are about in the middle)
     rigBody.getWorldPosition(vT);
     const off = (A.x - toCanvas(vT)[0]) / at.h;
@@ -4952,12 +5015,99 @@ export async function start({ reduced = false } = {}) {
       vD.set(0.42 * o, -0.62, 0.38 + 0.16 * aimed.thrust).multiplyScalar(len).lerp(vS.copy(aimed.dir).multiplyScalar(go), lead);
       vT.add(vD);
       vPo.set(0.35 * o, -1 + 0.9 * (1 - lead), 0.25 + 0.75 * (1 - lead));
-      reach(arm, vT, w, vPo);
+      // (stopping meanwhile, that other hand goes on with it: see brakeArms)
+      reach(arm, vT, w * (1 - (1 - lead) * repel.k), vPo);
+      aimed.lead[i] = w * lead;
       if (lead > 0.5) { palmUp(i, aimed.dir, w * (2 * lead - 1)); openHand(i, w * (2 * lead - 1)); best = i; }
     });
     const P = best < 0 ? null : blast.ports[best] || arms[best][2];
     if (P) { P.updateWorldMatrix(true, false); aimed.at = toCanvas(P.getWorldPosition(vS)); }
     chest.flare = Math.max(chest.flare, 0.7 * k * A.kick);
+  }
+  // Stopping itself (flight.js: stepBrake): both arms thrown out ahead, wide enough that they
+  // are seen past it, the hands bent back and their palms square to the way it flies, the
+  // elbows giving to what they push at; then, held still, out to its sides and down, the palms
+  // under it. What comes out of them is stepRepel's.
+  const repel = { k: 0, jet: 0, n: 0, port: false, fx: null, warm: 0, hands: [0, 1].map(() => ({ at: new THREE.Vector3(), dir: new THREE.Vector3(0, 0, 1), p: 0 })) };
+  const rD = new THREE.Vector3(), rS = new THREE.Vector3(), rTo = new THREE.Vector3(), rUp = new THREE.Vector3();
+  function brakeArms() {
+    const B = pilot.on && window.abissalFlight ? window.abissalFlight.guide.brake : null, k = B ? clamp01(B.k) * jr.w : 0;
+    repel.k = k;
+    repel.jet = B ? B.jet * jr.w : 0;
+    if (k < 1e-3) {
+      if (repel.port) { repel.port = false; blastOff(); }
+      return;
+    }
+    const w = smooth(clamp01(k * 1.12)), L = B.load, over = Math.max(0, B.k - 1);
+    rD.set(B.x, B.y, B.z);
+    arms.forEach((arm, i) => {
+      modelDir(armSide[i], 0, 0, rS);
+      arm[0].getWorldPosition(vT);
+      const len = vT.distanceTo(arm[1].getWorldPosition(vS)) + vS.distanceTo(arm[2].getWorldPosition(vD));
+      const jolt = 0.014 * repel.jet * Math.sin(time * 57 + i * 2.1), sway = 0.035 * (1 - L) * Math.sin(time * 2.3 + i * 1.9);
+      vT.addScaledVector(rD, (0.10 + (0.62 - 0.10 * repel.jet + 0.5 * over) * L + jolt) * len)
+        .addScaledVector(rS, (0.62 - 0.14 * L) * len);
+      vT.y += (-0.56 + 0.40 * L + jolt + sway) * len;
+      vPo.copy(rS).multiplyScalar(0.9).addScaledVector(rD, -0.5);
+      vPo.y -= 0.75;
+      reach(arm, vT, w, vPo);
+      rTo.copy(rD).multiplyScalar(0.08 + 0.92 * L).addScaledVector(rS, 0.26 - 0.10 * L);
+      rTo.y -= 1 - 0.74 * L;
+      rUp.copy(rS).multiplyScalar(0.9 - 0.65 * L).addScaledVector(rD, 0.6 * (1 - L));
+      rUp.y += L;
+      squarePalm(i, rTo.normalize(), w, rUp);
+      openHand(i, w);
+    });
+    const open = smooth(clamp01((k - 0.3) / 0.45)), lit = open * Math.min(1, 0.25 + 0.85 * repel.jet) * (0.92 + 0.08 * Math.sin(time * 31));
+    blast.drawIris(open);
+    lightPort(lit);
+    // (drawn over whatever is before them: only while it is the palm itself we see)
+    for (const P of blast.ports) if (P) { P.updateWorldMatrix(true, false); P.visible = open > 0.01 && rTo.set(0, 0, 1).transformDirection(P.matrixWorld).z > 0.2; }
+    chest.flare = Math.max(chest.flare, 0.85 * repel.jet);
+    repel.port = true;
+  }
+  // (what the palms throw, once the body is where it is to be this frame)
+  function stepRepel(dt) {
+    const R = repel, B = window.abissalFlight ? window.abissalFlight.guide.brake : null, snd = window.abissalAudio;
+    if (snd && snd.on && snd.palms) snd.palms(0.9 * R.jet);
+    if (!R.fx) {
+      // (made while nothing moves, after the holograms, and shown to the renderer: no hitch
+      // the first time; or, asked for before that, there and then)
+      if (reduced || !rigOK || !((B && B.on) || (cine.warm && (R.warm += dt) > 1))) return;
+      R.fx = makeRepulse({ low: view.dock });
+      scene.add(R.fx.group);
+      R.fx.group.visible = true;
+      renderer.compile(scene, camera);
+      R.fx.group.visible = false;
+    }
+    if (R.jet < 0.004 && !R.fx.group.visible) { R.n = B ? B.n : 0; return; }
+    const H = at.h * view.wpp, lit = B && B.n !== R.n && R.jet > 0.05 ? 0.35 + 0.65 * B.load : 0;
+    if (lit) R.n = B.n;
+    // (held still: now one of them a little more, now the other)
+    const calm = B ? 1 - B.load : 1;
+    R.hands.forEach((h, i) => {
+      const P = blast.ports[i];
+      h.p = P && R.port ? R.jet * (1 - aimed.lead[i]) * (1 + 0.16 * calm * Math.sin(time * 1.25 + i * Math.PI)) * smooth(clamp01((R.k - 0.3) / 0.4)) : 0;
+      if (h.p < 0.004) return;
+      P.updateWorldMatrix(true, false);
+      P.getWorldPosition(h.at);
+      h.dir.set(0, 0, 1).transformDirection(P.matrixWorld);
+      jp.palm += h.p * h.p * (view.dock ? 70 : 130) * dt;
+      for (; jp.palm >= 1; jp.palm -= 1) jetSpark(h.at, h.dir, H * (1.2 + 2.2 * Math.random()) * (0.4 + 0.6 * h.p), H * 0.7, 0.22 + 0.3 * Math.random(), 0.85, 4 + 6 * Math.random(), 0.06, false);
+    });
+    R.fx.step(dt, time, H, R.hands, B ? B.load : 0, lit);
+    // (the light of the jets on its back is theirs meanwhile: on its arms and its chest)
+    if (jet.light && R.jet > jet.thrust) {
+      jet.light.position.copy(jet.group.worldToLocal(vT.addVectors(R.hands[0].at, R.hands[1].at).multiplyScalar(0.5).addScaledVector(R.hands[0].dir, H * 0.04)));
+      jet.light.color.set(0x9ff3e6);
+      jet.light.intensity = 2.6 * R.jet * root.scale.x * root.scale.x;
+      jet.light.distance = 1.5 * modelH * root.scale.x;
+      R.lent = true;
+    } else if (R.lent) {
+      R.lent = false;
+      jet.light.position.copy(jet.home);
+      jet.light.color.set(0xffdcb8);
+    }
   }
   // the lowest point of the body down onto the floor (the anchor), weighted
   const vPin = new THREE.Vector3();
@@ -4980,18 +5130,20 @@ export async function start({ reduced = false } = {}) {
   }
   function applyRig() {
     // (in its corner of a small screen it is the clips' alone; flying there, it has its poses)
-    if (!rigOK || reduced || (view.dock && !(view.full && pilot.on))) return;
+    if (!rigOK || reduced || (view.dock && !(view.full && pilot.on))) { if (rigOK && !reduced) presentHand(); return; }
     if (dbg.pose && POSE[dbg.pose]) { applyPose(POSE[dbg.pose], 1); if (dbg.pose !== 'fly' && dbg.pose !== 'hover' && dbg.pose !== 'drift') pinToFloor(1); return; } // QA
     if (jr.on && jr.pose) {
       applyPose(jr.pose, jr.w);
       pinToFloor(jr.pin);
       pinSeat(perch.seat);
       if (jr.hop) { pivot.position.y += jr.hop; pivot.updateMatrixWorld(true); }
+      brakeArms();
       aimArms();
     } else if (hov.on) { // (hovering at rest: its legs hang)
       applyPose(hoverPose(), 1);
       applyShow();
     }
+    presentHand();
     blendSnap();
   }
 
@@ -5314,6 +5466,7 @@ export async function start({ reduced = false } = {}) {
   // Docked, it leaves its corner to fly (the stage takes the whole screen for it), and
   // goes back there when the flight is over.
   const pilot = { on: false, dk: 0, dx: 0, dy: 0, dh: 0, k: 0, lit: 0, busy: false, left: false, look: 0, key: new THREE.Vector3(), rim: new THREE.Vector3(), l: new THREE.Vector3() };
+  const braced = newPose();
   function setFull(on) {
     if (view.full === on) return;
     view.full = on;
@@ -5339,6 +5492,7 @@ export async function start({ reduced = false } = {}) {
     pilot.busy = !!G && (free || G.rest < 0.9);
     const was = pilot.on;
     if (view.dock) {
+      if (cine.want || cine.k > 0) { setFull(true); pilot.on = false; pilot.k = 0; return; } // (its light goes all over the screen)
       const want = G ? 1 : 0;
       if (want && !view.full) setFull(true);
       if (!view.full) { pilot.on = false; pilot.k = 0; return; }
@@ -5387,6 +5541,8 @@ export async function start({ reduced = false } = {}) {
     vel.x = vel.y = 0;
     mixPose(P, POSE.hover, POSE.fly, fly);
     if (rest > 0) mixPose(P, P, POSE.drift, rest);
+    const stop = G && G.brake.k > 1e-3 ? G.brake : null;
+    if (stop) mixPose(P, P, mixPose(braced, POSE.aloft, POSE.brace, stop.load), Math.min(1, stop.k));
     jr.on = true;
     jr.w = view.dock ? smooth(clamp01(pilot.k * 4)) : 1;
     jr.pin = jr.hop = jr.pitch = 0;
@@ -5985,7 +6141,8 @@ export async function start({ reduced = false } = {}) {
   // The hand set square (weighted): turned at the wrist until its palm faces the way
   // `to` and its fingers point up, the way a hand is held up to say stop.
   const mA = new THREE.Matrix4(), mB = new THREE.Matrix4(), qA = new THREE.Quaternion(), qB = new THREE.Quaternion(), qI = new THREE.Quaternion();
-  function palmUp(i, to, w) {
+  // (up: which way they point, where that is not up)
+  function palmUp(i, to, w, up) {
     const Hd = hands[i], P = blast.ports[i];
     if (!Hd || w < 0.001) return;
     const mid = Hd.fingers[1];
@@ -5995,7 +6152,8 @@ export async function start({ reduced = false } = {}) {
     oD.addScaledVector(oN, -oD.dot(oN)).normalize();
     mA.makeBasis(oD, oN, oA.crossVectors(oD, oN));
     oB.copy(to).normalize(); // (wanted: facing that way, and up, square to it)
-    hTo.set(0, 1, 0).addScaledVector(oB, -oB.y);
+    if (up) hTo.copy(up); else hTo.set(0, 1, 0);
+    hTo.addScaledVector(oB, -hTo.dot(oB));
     if (hTo.lengthSq() < 1e-6) return;
     hTo.normalize();
     mB.makeBasis(hTo, oB, oA.crossVectors(hTo, oB));
@@ -6017,6 +6175,27 @@ export async function start({ reduced = false } = {}) {
       t1.position.sub(piv.position).applyQuaternion(qSw).add(piv.position);
       t1.updateMatrixWorld(true);
     }
+  }
+  // The palm to the way `to`, its fingers `up`: the forearm rolled about its own length as far
+  // as that goes, the wrist the rest (weighted).
+  function squarePalm(i, to, w, up) {
+    const arm = arms[i], P = blast.ports[i];
+    if (!P || w < 0.001) return;
+    P.updateWorldMatrix(true, false);
+    bN.set(0, 0, 1).transformDirection(P.matrixWorld);
+    hA.subVectors(arm[2].getWorldPosition(bP), arm[1].getWorldPosition(bQ)).normalize();
+    bN.addScaledVector(hA, -bN.dot(hA));
+    hB.copy(to).addScaledVector(hA, -to.dot(hA));
+    if (bN.lengthSq() > 1e-8 && hB.lengthSq() > 1e-8) turnBone(arm[1], hA, Math.atan2(hA.dot(bQ.crossVectors(bN, hB)), bN.dot(hB)) * w);
+    palmUp(i, to, w, up);
+  }
+  // (the core in the palm, this bright)
+  function lightPort(lit) {
+    blast.glow.opacity = 0.5 * lit;
+    blast.ring.opacity = lit;
+    blast.core.opacity = Math.min(1, 1.2 * lit);
+    blast.halo.opacity = 0.35 * lit;
+    blast.rim.emissiveIntensity = 0.9 * lit;
   }
   // A hand up and its palm out: arm i raised at its side, a little forward, clear of the
   // head, the elbow under it so that the forearm stands up, by as much as the port is
@@ -6059,6 +6238,218 @@ export async function start({ reduced = false } = {}) {
     return P.getWorldPosition(bP);
   }
   const armL = armSide.indexOf(Math.max(...armSide)); // (the model's own left)
+
+  // ---------------------------------------------------------------------------
+  // Him, of light (avatar-holo.js): on the hero, with a pointer on the way in to who he is, it
+  // holds a hand out to its side, palm up, the port in it opens, and he is thrown up into the
+  // air over it, talking.
+  //   hand   the arm out, 0..1     on   how much of him is drawn, 0..1
+  //   x, y   the middle of his foot (px), S  the clip's side (px)     o  which side of it (1 right)
+  // ---------------------------------------------------------------------------
+  const holo = {
+    hand: 0, on: 0, want: false, over: false, until: 0, since: 0, clip: null, H: null, slip: 0, next: 5, warm: 0, again: 0, port: false,
+    x: 0, y: 0, S: 1, o: 1, z: 0, was: false,
+    // (only at home, standing there to be seen)
+    can: () => rigOK && !reduced && section === 'inicio' && !trans && !roaming() && at.h > 40 && !(view.dock && view.full) && !cine.want && !cine.k,
+    ready: () => !!holo.clip && holo.clip.readyState >= 2,
+    fetch() {
+      if (holo.clip || reduced) return;
+      const v = document.createElement('video');
+      Object.assign(v, { muted: true, defaultMuted: true, loop: true, playsInline: true, preload: 'auto' });
+      v.setAttribute('playsinline', '');
+      v.src = 'assets/whoiam-face.mp4';
+      const t = new THREE.VideoTexture(v);
+      t.colorSpace = THREE.NoColorSpace; // (read as it is, and written as it is)
+      holo.H = makeHolo({ low: view.dock });
+      holo.H.U.uFace.value = t;
+      scene.add(holo.H.group);
+      holo.clip = v;
+    },
+    play() { const p = holo.clip && holo.clip.paused && holo.clip.play(); if (p && p.catch) p.catch(() => {}); },
+  };
+  // ---------------------------------------------------------------------------
+  // His whole video, thrown into the air by its visor (avatar-holo.js: makeCinema). The scene
+  // is the page's own (app.js: openWelcome): a dialog, with the video in it unseen and its
+  // place where the picture is to stand; the stage goes up over it, as with an open case.
+  //   k    the visor's light, 0..1: the eyes shut, the lens lights, the beam goes out
+  //   on   how much of the picture is there, 0..1     x, y  its middle (px)
+  // ---------------------------------------------------------------------------
+  const cine = {
+    want: false, k: 0, on: 0, x: 0, y: 0, C: null, video: null, frame: null, gone: null, done: null, shut: -1e4, slip: 0, next: 5, warm: false,
+    can: () => rigOK && !reduced && canPerch && !!visor.beamer && section === 'inicio' && !trans && !roaming() && at.h > 40,
+    make() {
+      if (cine.C) return;
+      const C = (cine.C = makeCinema({ low: view.dock })), W = visor.pane;
+      scene.add(C.sheet, C.beam);
+      visor.beamer.material = C.lens;
+      visor.beamer.castShadow = visor.beamer.receiveShadow = false;
+      C.U.uHalf.value.set(W.x, W.y);
+      C.U.uMid.value = W.mid;
+    },
+    open(video, frame) {
+      if (!cine.can()) return false;
+      cine.make();
+      if (cine.video !== video) {
+        const t = new THREE.VideoTexture(video);
+        t.colorSpace = THREE.NoColorSpace;
+        cine.C.U.uFace.value = t;
+      }
+      Object.assign(cine, { video, frame, want: true, played: false, gone: null, done: null });
+      stageOver(true);
+      stageLift(false); // (over the scene, which has only just gone up itself)
+      stageLift(true);
+      sfx('jet-ignite', { gain: 0.35 });
+      return true;
+    },
+    // (gone: the picture is; done: and the light it was made of)
+    close(gone, done) {
+      Object.assign(cine, { want: false, gone, done });
+      if (cine.on > 0.5) sfx('dissolve', { gain: 0.6 });
+    },
+  };
+  const ciA = new THREE.Vector3(), ciB = new THREE.Vector3();
+  function stepCine(dt, now) {
+    const Q = cine, C = Q.C;
+    // (its looks made ready in a quiet moment, after the other's)
+    if (!Q.warm && holo.warm >= 1 && !reduced && !trans && (holo.warm += dt) > 2.2) { Q.warm = true; Q.make(); visor.beamer.visible = true; renderer.compile(scene, camera); visor.beamer.visible = false; }
+    if (!Q.want && !Q.k) { view.turn = 0; return; }
+    const v = Q.video, there = v.readyState >= 2;
+    // (away from here by some other way: the light is out at once, and the video is the page's)
+    Q.k = clamp01(Q.k + (Q.want ? dt / 0.55 : Q.on < 0.45 ? -dt / 0.4 : 0));
+    const on0 = Q.on;
+    Q.on = clamp01(Q.on + (Q.want ? (there && Q.k > 0.6 ? dt / 1.1 : 0) : -dt / 0.55));
+    if (!on0 && Q.on) sfx('reform', { gain: 0.8 });
+    // (he speaks once he is there)
+    if (Q.want && !Q.played && Q.on > 0.55) { Q.played = true; const p = v.play(); if (p) p.catch(() => {}); }
+    view.turn = (view.dock ? -0.1 : -0.34) * smooth(Q.k);
+    C.sheet.visible = Q.on > 0;
+    C.beam.visible = visor.beamer.visible = Q.k > 0;
+    // where the page has it
+    const r = Q.frame.getBoundingClientRect(), c = canvas.getBoundingClientRect(), kx = view.w / Math.max(1, c.width);
+    if (Q.want && r.width > 10) { Q.x = (r.left + r.width / 2 - c.left) * kx; Q.y = (r.top + r.height / 2 - c.top) * kx; Q.w = r.width * kx; }
+    Q.next -= dt;
+    if (Q.next < 0) { Q.next = 4 + Math.random() * 5; Q.slip = 0.22; }
+    Q.slip *= 1 - damp(9, dt);
+    const U = C.U, S = C.sheet, W = Q.w * view.wpp;
+    toWorld(Q.x, Q.y + 2.5 * Math.sin(time * 0.9), 0, S.position);
+    S.scale.setScalar(W);
+    const px = pointer.has ? clamp((pointer.x - Q.x) / view.w, -1, 1) : 0, py = pointer.has ? clamp((pointer.y - Q.y) / view.h, -1, 1) : 0, d = damp(2.6, dt);
+    S.rotation.y += ((view.dock ? 0 : 0.13) + 0.035 * Math.sin(time * 0.5) + 0.20 * px - S.rotation.y) * d;
+    S.rotation.x += (0.015 * Math.sin(time * 0.7) + 0.10 * py - S.rotation.x) * d;
+    S.updateMatrixWorld(true);
+    // from the glass to the picture, corner to corner
+    const P = visor.pane, B = visor.beamer;
+    B.updateWorldMatrix(true, false);
+    [[-1, 1], [1, 1], [1, -1], [-1, -1]].forEach(([sx, sy], i) => {
+      U.uVis.value[i].set(sx * P.x * 0.62, P.mid + sy * P.y * 0.62, P.z * 1.04).applyMatrix4(B.matrixWorld);
+      U.uRect.value[i].set(sx * 0.488, sy * 0.488 * C.H, 0.008).applyMatrix4(S.matrixWorld);
+    });
+    ciA.set(0, P.mid, P.z * 1.08).applyMatrix4(B.matrixWorld);
+    C.flare.position.copy(ciA);
+    C.flare.scale.setScalar(ciB.set(P.x, P.mid, P.z).applyMatrix4(B.matrixWorld).distanceTo(ciA) * 3.4);
+    U.uTime.value = time % 600;
+    U.uPx.value = Q.w * view.dpr;
+    U.uK.value = smooth(Q.k);
+    U.uOn.value = Q.on;
+    U.uSlip.value = Math.max(Q.slip, (1 - Q.on) * 0.8);
+    U.uAt.value = v.duration ? v.currentTime / v.duration : 0;
+    if (!Q.want && Q.on < 0.12 && Q.gone) { const f = Q.gone; Q.gone = null; f(); }
+    if (!Q.want && !Q.k) {
+      C.sheet.visible = C.beam.visible = visor.beamer.visible = false;
+      stageOver(false);
+      Q.shut = now;
+      const f = Q.done;
+      Q.done = null;
+      if (f) f();
+    }
+  }
+  // (over the open air at its side; in its corner of a small screen, over its head)
+  function placeHolo() {
+    const h = at.h;
+    if (view.dock) {
+      holo.o = -1;
+      holo.S = Math.min(h * 0.96, view.w * 0.68);
+      holo.x = at.x + h * 0.02;
+      holo.y = at.y - h * 1.12;
+    } else {
+      const x0 = at.x + h * 0.27; // (the helmet's side)
+      holo.o = 1;
+      holo.S = clamp((view.w - x0 - 10) / 0.8, 120, h * 0.72);
+      holo.x = Math.min(x0 + holo.S * 0.33 + 8, view.w - holo.S * 0.42);
+      holo.y = at.y - h * 0.52;
+    }
+  }
+  const hoU = new THREE.Vector3(), hoT = new THREE.Vector3();
+  function presentHand() {
+    const w = smooth(holo.hand);
+    if (w < 0.001) {
+      if (holo.port) { holo.port = false; blastOff(); }
+      return;
+    }
+    const o = holo.o, i = arms.findIndex((_, n) => modelDir(armSide[n], 0, 0, vD).x * o > 0), arm = arms[i], P = blast.ports[i];
+    if (!arm || !P) return;
+    arm[0].getWorldPosition(vT);
+    const len = vT.distanceTo(arm[1].getWorldPosition(vS)) + vS.distanceTo(arm[2].getWorldPosition(vD));
+    // out to the side and a little to us, the elbow under it, the hand level with the waist
+    const bob = 0.02 * Math.sin(time * 1.7);
+    vT.addScaledVector(vD.set(o * 0.78, (view.dock ? 0.02 : -0.46) + bob, 0.46), 0.9 * len);
+    reach(arm, vT, w, vPo.set(o * 0.25, -1, -0.35));
+    // (the palm up, a little to us, the fingers out)
+    squarePalm(i, hoT.set(o * 0.10, 1, 0.42).normalize(), w, hoU.set(o, -0.05, 0.35));
+    openHand(i, w);
+    const open = smooth(clamp01((holo.hand - 0.45) / 0.55)), lit = open * (0.75 + 0.25 * Math.sin(time * 9));
+    blast.drawIris(open);
+    lightPort(lit);
+    for (const Q of blast.ports) if (Q) Q.visible = Q === P && open > 0.01;
+    chest.flare = Math.max(chest.flare, 0.5 * lit);
+    holo.port = true;
+    P.updateWorldMatrix(true, false);
+    P.getWorldPosition(holo.palm || (holo.palm = new THREE.Vector3()));
+  }
+  function stepHolo(dt) {
+    const Q = holo;
+    // (fetched, and its looks made ready, in a quiet moment, not as it is asked for)
+    if (Q.warm < 1 && section === 'inicio' && !reduced && !trans && (Q.warm += dt * 0.35) >= 1) {
+      Q.fetch();
+      renderer.compile(Q.H.group, camera, scene);
+    }
+    Q.want = (Q.over || performance.now() < Q.until) && Q.can();
+    if (Q.want) Q.fetch();
+    if (!Q.want && !Q.hand) { if (Q.was) { Q.was = false; Q.H.group.visible = false; Q.clip.pause(); } Q.since = Q.again = 0; return; }
+    Q.was = true;
+    Q.since = Q.want ? Q.since + dt : 0;
+    const go = Q.want && Q.ready();
+    if (go && Q.clip.paused && (Q.again -= dt) < 0) { Q.again = 0.5; Q.play(); }
+    // the hand out, and then him; he goes first, and then the hand
+    const on0 = Q.on;
+    if (!Q.can()) { Q.on = Math.max(0, Q.on - dt / 0.2); Q.hand = Math.max(0, Q.hand - dt / 0.25); }
+    else {
+      Q.hand = clamp01(Q.hand + (Q.want ? dt / 0.42 : Q.on < 0.3 ? -dt / 0.5 : 0));
+      Q.on = clamp01(Q.on + (go && Q.hand > 0.7 ? dt / 0.85 : Q.want ? 0 : -dt / 0.5));
+    }
+    if (!on0 && Q.on) sfx('reform', { gain: 0.55 });
+    else if (on0 === 1 && Q.on < 1) sfx('dissolve', { gain: 0.45 });
+    Q.next -= dt;
+    if (Q.next < 0) { Q.next = 3 + Math.random() * 4; Q.slip = 0.3; }
+    Q.slip *= 1 - damp(9, dt);
+    placeHolo();
+    const H = Q.H, U = H.U, up = 3 * Math.sin(time * 1.1) * (view.dock ? 0.5 : 1);
+    if (Q.palm) Q.z = Q.palm.z;
+    const k = (CAM_Z - Q.z) / CAM_Z, unit = Q.S * view.wpp * k;
+    toWorld(Q.x, Q.y + up, Q.z, H.group.position);
+    H.group.scale.setScalar(unit);
+    H.group.visible = Q.hand > 0.4;
+    if (Q.palm) U.uA.value.copy(Q.palm).sub(H.group.position).divideScalar(unit);
+    // (he sways, and turns a little to wherever the pointer is)
+    const px = pointer.has ? clamp((pointer.x - Q.x) / view.w, -1, 1) : 0;
+    H.bust.rotation.y += (0.13 * Math.sin(time * 0.7) + 0.34 * px - H.bust.rotation.y) * damp(3, dt);
+    H.bust.rotation.x = 0.03 * Math.sin(time * 0.9 + 1);
+    U.uTime.value = time % 600;
+    U.uPx.value = Q.S * view.dpr;
+    U.uBeam.value = smooth(clamp01((Q.hand - 0.45) / 0.55)) * (0.55 + 0.45 * smooth(clamp01(Q.on * 3)));
+    U.uOn.value = Q.on;
+    U.uSlip.value = Math.max(Q.slip, (1 - Q.on) * 0.8);
+  }
   // (waiting: the button up and not yet lit, the case open and not on its way out)
   const playWaits = () => !!playEl && !playEl.hidden && !playEl.classList.contains('is-lit') && doc.classList.contains('is-detail');
   // the video's play button while the video waits on it (its middle, on the canvas)
@@ -6908,7 +7299,16 @@ export async function start({ reduced = false } = {}) {
   }
 
   const welcomeBtn = $('#hero-welcome-btn');
-  if (welcomeBtn) welcomeBtn.addEventListener('click', () => react('thumbs'));
+  if (welcomeBtn) {
+    welcomeBtn.addEventListener('click', () => { if (!cine.can()) react('thumbs'); });
+    // (who he is, already, with the pointer on the way in to it)
+    const over = (on) => () => { holo.over = on; };
+    welcomeBtn.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') over(true)(); });
+    welcomeBtn.addEventListener('pointerleave', over(false));
+    // (with the keyboard on it, a while: it may be left there)
+    welcomeBtn.addEventListener('focus', () => { if (welcomeBtn.matches(':focus-visible') && !holo.want && performance.now() - cine.shut > 600) holo.until = performance.now() + 7000; });
+    welcomeBtn.addEventListener('blur', () => { holo.until = 0; });
+  }
   const out = $('#terminal-output');
   const form = $('#terminal-form');
   if (out && 'MutationObserver' in window) {
@@ -7137,7 +7537,7 @@ export async function start({ reduced = false } = {}) {
     // (the stage is over a scene for the show alone: with any other scene open it is out
     // of the way again at once; with none, once the scene's way out has run, which it is
     // a layer of)
-    if (stage.over && !(trans && trans.kind === 'case') && (sceneOpen() || !doc.classList.contains('vt'))) stageOver(false);
+    if (stage.over && !(trans && trans.kind === 'case') && !cine.want && !cine.k && (sceneOpen() || !doc.classList.contains('vt'))) stageOver(false);
     if (!(trans && trans.kind === 'case')) stepSink(dt); // (the card it dented springs back)
     // (off the tunnels: portals and wake at rest, nothing behind the cards)
     if (tun.active && !tun.drove) leaveTunnel();
@@ -7219,6 +7619,9 @@ export async function start({ reduced = false } = {}) {
       pivot.updateMatrixWorld(true);
     }
     aimHead(dt, now, Math.max(level, 0.85 * cruise.k));
+    stepHolo(dt);
+    stepCine(dt, now);
+    stepRepel(dt);
     gripCard(dt);
     perchHold(dt);
     stepSalvo(dt);
@@ -7246,9 +7649,10 @@ export async function start({ reduced = false } = {}) {
       }
       const shut = !reduced && visor.blink < 0 ? Math.sin((-visor.blink / 0.13) * Math.PI) : 0;
       const k = clamp(1 + 0.45 * face.surprised - 0.5 * face.sad, 0.35, 1.5) * (1 - 0.92 * shut); // (wide with surprise, low when sad, shut in a blink: never taller than the visor)
-      for (const eye of visor.eyes) { eye.scale.y = k; eye.position.y = visor.y0 * (1 - k); }
+      const own = 1 - smooth(clamp01(cine.k * 2.5)); // (shut, while the glass is a lens)
+      for (const eye of visor.eyes) { eye.scale.y = Math.max(1e-3, k * own); eye.position.y = visor.y0 * (1 - k * own); eye.visible = own > 0.01; }
       visor.mat.emissiveIntensity = (1.7 + 1.2 * face.surprised) * (1 - 0.5 * face.sad);
-      if (visor.glow) visor.glow.opacity = 0.26 * (0.8 + 0.5 * face.surprised) * (1 - 0.5 * face.sad) * (1 - 0.9 * shut); // (its glow on the mask, out with the light)
+      if (visor.glow) visor.glow.opacity = 0.26 * (0.8 + 0.5 * face.surprised) * (1 - 0.5 * face.sad) * (1 - 0.9 * shut) * own; // (its glow on the mask, out with the light)
     }
 
     shed(dt);

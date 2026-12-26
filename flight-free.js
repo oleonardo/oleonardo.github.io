@@ -231,7 +231,7 @@ export function createControls({ hear, onKey, onNear, onTilt }) {
   hear(near, 'click', onNear);
   hear(tilt, 'click', onTilt);
   const [icon, word] = tilt.children;
-  let was = '', at = null, said = '';
+  let was = '', at = null, backs = false, said = '';
   return {
     root, bar, help, key, near, live, tilt, fire, dash, gift,
     flying(on) {
@@ -251,11 +251,12 @@ export function createControls({ hear, onKey, onNear, onTilt }) {
     give(o) { [gift.children[0].textContent, gift.children[1].textContent, gift.children[2].textContent] = [o.count, o.name, o.say]; },
     given: false,
     showGift(on) { if (on === this.given) return; this.given = on; gift.classList.toggle('is-on', on); },
-    // the place it is at: { name } or none
-    offer(o) {
-      if (o === at) return;
+    // the place it is at: { name } or none (back: the one it set off from)
+    offer(o, back = false) {
+      if (o === at && (!o || back === backs)) return;
       at = o;
-      if (o) near.firstElementChild.textContent = `Pousar · ${o.name}`;
+      backs = back;
+      if (o) near.firstElementChild.textContent = `${back ? 'Voltar' : 'Pousar'} · ${o.name}`;
       near.classList.toggle('is-on', !!o);
       near.tabIndex = o ? 0 : -1;
     },

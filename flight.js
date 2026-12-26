@@ -23,9 +23,10 @@
 // finger held down is more of it.
 import * as THREE from 'three';
 import { createSpace } from './flight-scene.js';
-import { createVoyage, WORLDS, GATE, SUN, START, HOME, GOV } from './flight-map.js';
+import { createVoyage, WORLDS, GATE, SUN, START, HOME, GOV, MOON } from './flight-map.js';
 import { createChart, createControls, createTilt, wholeRoad, ringsOf, upThere, behind, SOLID } from './flight-free.js';
 import { createObjects } from './flight-objects.js';
+import { createAid } from './flight-aid.js';
 import { RELICS, ALL_FIVE, relicSpots } from './flight-relics.js';
 import { createPanel, createPlay, createRec, createThumb, createFire } from './flight-hud.js';
 
@@ -64,6 +65,9 @@ const FLY = {
   // by thumb, or by the leaning of the phone (let: let go of, how long till it lands, s)
   soft: { cruise: 112, boost: 250, turn: 0.95, climb: 0.66, far: 2.4, let: 2.4 },
 };
+// The brake: its rockets go out, it flies on for a moment with nothing (cut, s), and then it is
+// its hands that stop it, as fast as they push (w, rad/s: from a cruise, from flat out).
+const BRAKE = { cut: 0.15, w: [6.2, 4.2] };
 const STICK = 78; // the thumb's: from its middle to the rim (px)
 // (a little of it does little: it is steered finely, and turns hard only at the rim)
 const bend = (k) => 0.36 * k + 0.64 * k * k * k;
@@ -114,6 +118,9 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
 
   // what avatar-scene.js draws the guide by (px on the screen, its feet at y)
   const guide = { on: false, x: 0, y: 0, h: 150, yaw: Math.PI, tilt: 0.3, roll: 0, spin: 0, fly: 0, thrust: 0.4, rest: 0, look: null, bump: 0, light: new V3(0, 1, 0), wind: 0, sway: null, give: 0, turn: 0, wx: 0, wy: 0, spot: { x: 0, y: 0, h: 150, yaw: Math.PI } };
+
+  // (stopping itself with its hands: see stepBrake)
+  guide.brake = { on: false, k: 0, jet: 0, load: 0, n: 0, x: 0, y: 0, z: -1 };
 
   const sfx = (id, o) => { if (window.abissalAudio) window.abissalAudio.play(id, o); };
 
@@ -263,6 +270,9 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     settled = 0;
     hold = null;
     if (!quiet && leg.L > 60) sfx('jet-burst');
+    // (from out of its own flight: the way there lit, as down to a place)
+    leg.lit = !!from && leg.L > 120;
+    if (leg.lit) { const l = leg; aid3.lay((u, o) => bez(l, clamp01(gone(l, u)), o), UP); }
     say();
   }
   // there already, with no flight (come at from below, or back from the other end)
@@ -321,14 +331,14 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   }
 
   const S0 = {}, S1 = {};
+  const gone = (l, u) => l.m0 * u * (u * (u - 2) + 1) + u * u * (3 - 2 * u); // (how far along it is at u)
   function stepAuto(dt) {
     const still = !leg;
     settled = still ? settled + dt : 0;
     const S = slot(dest, still ? smooth(settled / 4) : 0, S0);
     if (leg) {
       leg.t = Math.min(leg.T, leg.t + dt);
-      const u = leg.t / leg.T, u2 = u * u, u3 = u2 * u;
-      const s = leg.m0 * (u3 - 2 * u2 + u) + (3 * u2 - 2 * u3);
+      const u = leg.t / leg.T, s = gone(leg, u);
       a.copy(ship.p);
       bez(leg, clamp01(s), ship.p);
       if (dt > 1e-4) ship.v.subVectors(ship.p, a).divideScalar(dt);
@@ -344,8 +354,10 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       pull(cam, 'fov', swing, view.fov + 17 * fast, 8, 1, dt);
       ship.thrust = 0.55 + 0.85 * fast;
       if (u >= 1) {
+        const lit = leg.lit;
         leg = null;
         ship.v.set(0, 0, 0);
+        if (lit) say();
       }
     } else if (berth && berth.p) {
       // (what it had of a way on, let run out: nothing is begun)
@@ -432,6 +444,41 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     pull(cam, 'sy', swing, sy, 2 * k, 1, dt);
   }
 
+  // ---------- the brake ----------
+  // k: how far it is in it (sprung: its arms are thrown out, and settle); load: how much there
+  // is to stop, which it braces itself for; jet: how hard they push, which held still is only as much as
+  // keeps it there; side: the way it comes round, s that, eased; n: one more each time they light
+  const brk = { on: false, k: 0, v: { k: 0 }, jet: 0, load: 0, side: 1, s: 1, t: 9, n: 0, from: 0, lit: false };
+  function stepBrake(dt, on) {
+    const B = brk;
+    if (on && !B.on) {
+      Object.assign(B, { t: 0, from: ship.speed, lit: false });
+      // (round to the side it is turning to; or, straight on, to the other one than last time;
+      // by a world, so that the world stays on the right: its title and card are on the left)
+      B.side = near >= 0 ? -1 : Math.abs(ship.lean) > 0.2 ? Math.sign(ship.lean) : -B.side;
+      if (B.k < 0.05) B.s = B.side;
+    }
+    B.on = on;
+    B.t += dt;
+    B.s += (B.side - B.s) * damp(7, dt);
+    pull(B, 'k', B.v, on ? 1 : 0, on ? 13 : 8, on ? 0.7 : 1, dt);
+    const burn = on && B.t > BRAKE.cut, load = on ? ramp(ship.speed, 2, 74) : 0;
+    if (burn && !B.lit) {
+      B.lit = true;
+      B.n++;
+      const hit = ramp(B.from, 20, 300);
+      shake = Math.max(shake, 0.12 + 0.4 * hit);
+      body.v.give += 1.6 * hit;
+      sfx('palm-brake', { gain: 0.35 + 0.65 * hit, rate: 1.22 });
+    }
+    // (nothing pushes it any more, and then its hands do, back: its feet fly on ahead)
+    if (on && B.t < 0.32) body.v.tilt -= ramp(B.from, 20, 200) * (B.t < BRAKE.cut ? 24 : 15) * dt;
+    B.load += (load - B.load) * damp(load > B.load ? 28 : 7, dt);
+    const jet = burn ? 0.38 + 0.62 * B.load : 0;
+    B.jet += (jet - B.jet) * damp(jet > B.jet ? 28 : 11, dt);
+    if (burn && B.load > 0.02) shake = Math.max(shake, 0.09 * B.load);
+  }
+
   // ---------- by hand ----------
   const key = { left: 0, right: 0, up: 0, down: 0, go: 0, brake: 0, boost: 0 };
   let hold = null; // the pointer held down: { x, y, id }; a finger: { touch, x0, y0: where its stick is }
@@ -462,7 +509,13 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   function takeOff() {
     if (mode === 'hand') return true;
     if (!free()) return false;
-    const with1 = mode !== 'home' && shown && own <= 0; // (over the projects it is flying already)
+    const with1 = shown && own <= 0; // (over the projects, and on its way down, it is flying already)
+    if (mode === 'home') {
+      // (taken over: on with the pace it has, the way it is looked at)
+      if (landing.back || ship.rest > 0.3 || Math.abs(wrapPi(ship.yaw - cam.yaw)) > 1.2) { ship.yaw = cam.yaw; ship.pitch = clamp(cam.pitch, -0.6, 0.6); }
+      ship.speed = Math.min(ship.speed, FLY.boost);
+      still();
+    }
     if (!with1) {
       reframe(UP);
       const p = guideSeen(new V3());
@@ -525,7 +578,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       return;
     }
     reframe(UP);
-    landing = { t: 0, T: 0, C: null, s: o ? o.s : null, name: o ? o.name : '', v0: project(ship.p, new V3(), cam), yaw0: cam.yaw, pitch0: cam.pitch, turn: null, f0: cam.fov, m: ship.speed, yaw: guide.yaw, rest: ship.rest, late: false };
+    landing = { t: 0, T: 0, C: null, wait: 0, s: o ? o.s : null, name: o ? o.name : '', turn: null, yaw: 0.72, kept: false, back: false, turns: false, palms: false, down: false, late: false };
     mode = 'home';
     controls.offer(null);
     if (o) controls.live.textContent = `Pousando: ${o.name}`;
@@ -574,6 +627,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   function visit(o) {
     if (!o) return;
     if (o.world && near === o.i && mode === 'hand') { enter(o.i); return; }
+    // (asked for on its way down somewhere else: there, then, from where it is)
+    if (mode === 'home') { if (landing.s === o.s) return; takeOff(); }
     land(o);
   }
   // the stick is in the visitor's hands: all of the screen is it (on a touch screen, which
@@ -591,68 +646,168 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (api.onPlace) api.onPlace(o);
     if (o.world) lastIndex = o.i;
   }
-  const seat3 = new V3();
+  // The way down. It is flown, all of it, from the pace it has and the way it is going: out of
+  // that in a bend, along an approach laid out for it (flight-aid.js), stopped by its hands,
+  // and round to us as it stands. The view is behind it, as ever, and comes round it into the
+  // one the page has from there, so that it is there as it is.
+  //   seat3: where in that view it is to stand (x, y, how far off; yaw: how it faces us)
+  //   end3: where that is out there      kept: that is its own place, and it is flown right to it
+  const seat3 = new V3(), end3 = new V3(), up3 = new V3(), foot3 = new V3(), q3 = new THREE.Quaternion();
+  const aid3 = createAid({ scene: space.scene, time: space.clock, low });
+  function seatIn(x, o) {
+    o.yaw = 0.72;
+    if (home3(x, o)) return true;
+    const G = window.avatarGuide, id = x < 0.3 ? 'inicio' : x > 5.9 && x < 10.4 ? 'ai-governada' : '';
+    const A = id && G && G.seat && !O_stacked && !O_tall ? G.seat(id) : null;
+    if (!A || !(A.h > 1)) { o.set(-0.06, -0.1, 12); return false; }
+    o.set((A.x / view.w) * 2 - 1, 1 - (A.y / view.h) * 2, clamp((BODY * view.h) / 2 / tanV(V.fov) / A.h, 3, 40));
+    o.yaw = A.yaw;
+    return true;
+  }
+  // (how far along it is at u: from rest to rest; and how far what it had of a way on takes it)
+  const along = (u) => u * u * u * (10 + u * (6 * u - 15)), coast = (u) => u * (1 + u * u * (u * (8 - 3 * u) - 6));
+  function approach(H, yaw1) {
+    const from = ship.p.clone(), way = new V3().subVectors(end3, from), L = way.length(), v0 = ship.v.clone(), m = v0.length(), fw = new V3(0, 0, -1).applyQuaternion(V.q);
+    way.divideScalar(Math.max(L, 1e-3));
+    basis(ship.yaw, ship.pitch);
+    const off = m > 20 ? -v0.dot(way) / m : 0; // (1: it is on its way away from there)
+    // (just past where it is to stand, and looking on: it is pushed back there by its hands)
+    H.back = L < 170 && way.dot(fw) < -0.1 && F.dot(fw) > 0.1;
+    // in the way the view looks, where that is not a long way round, and down on to it
+    const d1 = way.clone();
+    if (!H.back) d1.lerp(fw, 0.8 * ramp(way.dot(fw), -0.55, 0.35)).addScaledVector(up3, -0.28).normalize();
+    const C = { c0: from, c1: from.clone().addScaledVector(way, L * 0.3).addScaledVector(up3, m < 20 ? Math.min(6, L * 0.12) : 0), c2: end3.clone().addScaledVector(d1, -Math.min(L * 0.34, 160)), c3: end3.clone() };
+    if (!H.back && off > -0.2) C.c1.addScaledVector(R, (Math.abs(ship.lean) > 0.2 ? Math.sign(ship.lean) : Math.sign(way.dot(R)) || 1) * ramp(off, -0.2, 0.7) * clamp(L * 0.35, 10, 140));
+    const turn = Math.abs(wrapPi(yaw1 - cam.yaw));
+    H.T = Math.max(clamp(1.5 + L / 430 + m / 900 + 0.8 * Math.max(0, off), 1.7, 5.4), 1.4 + 0.68 * turn);
+    H.lead = mix(0.42, 0.2, clamp01(turn / 2.4));
+    H.turns = !H.back && off > 0.4 && m > 60;
+    H.path = (u, o) => bez(C, along(u), o).addScaledVector(v0, H.T * coast(u));
+    // (a short way: we need not turn after it, only round to where we are to look)
+    H.calm = H.back ? 1 : (1 - ramp(L, 160, 420)) * (1 - ramp(turn, 0.6, 1.4));
+    // round whatever stands in the way (what it is in the middle of, only once it is out of it)
+    const stand = [...round, { c: MOON.c, keep: MOON.r * 1.35 }, ...chart.places.filter((o) => !o.world).map((o) => ({ c: o.c, keep: Math.min(o.r * 0.95 + (H.back ? 12 : 5), o.c.distanceTo(end3) - 2) }))].filter((o) => o.keep > 4 && o.c.distanceTo(end3) > o.keep + 1);
+    for (const W of stand) W.in = W.c.distanceTo(from) < W.keep + 1;
+    for (let n = 0; n < 14; n++) {
+      let ok = true;
+      for (const W of stand) {
+        let left = !W.in, near1 = W.keep, at1 = 0;
+        for (let k = 2; k < 31; k++) {
+          const d = H.path(k / 32, a).distanceTo(W.c);
+          if (d >= W.keep) left = true; else if (left && d < near1) { near1 = d; at1 = k; }
+        }
+        if (!at1) continue;
+        ok = false;
+        // (off to the side it goes by on; right through the middle of it, over it)
+        H.path((at1 + 1) / 32, b).sub(H.path((at1 - 1) / 32, a)).normalize();
+        H.path(at1 / 32, a).sub(W.c).addScaledVector(b, -a.dot(b));
+        if (a.length() < W.keep * 0.2) a.copy(up3).addScaledVector(b, -up3.dot(b));
+        const e = along(at1 / 32), m1 = (W.keep - near1) * 1.5;
+        a.normalize();
+        C.c1.addScaledVector(a, m1 * (1 - e));
+        C.c2.addScaledVector(a, m1 * e);
+      }
+      if (ok) break;
+    }
+    H.C = C;
+    H.cam = { yaw: cam.yaw, pitch: cam.pitch, roll: cam.roll, D: cam.D, sx: cam.sx, sy: cam.sy, fov: cam.fov };
+    H.rate = { ...swing };
+    aid3.lay(H.back ? null : H.path, up3);
+    if (L > 120 && !H.back) sfx('jet-burst', { gain: 0.35 });
+  }
   function stepHome(dt) {
     const H = landing;
     // (the page may not have got there yet, the first moment)
-    const at1 = H.t === 0 && H.s !== null ? H.s : s;
+    if (!H.C && H.s !== null && Math.abs(s - H.s) > 0.05 && (H.wait += dt) < 0.6) {
+      ship.p.addScaledVector(ship.v, dt);
+      frameCam();
+      return;
+    }
+    const at1 = H.C || H.s === null ? s : H.s, tv = tanV(V.fov), wide = view.w / view.h;
     voyageAt(at1, look1);
-    if (!H.C) {
-      const d1 = a.set(0, 0, -1).applyQuaternion(V.q).clone(), way = b.subVectors(V.p, cam.p), L = way.length();
-      const d0 = H.m > 25 ? ship.v.clone().normalize().lerp(way.clone().normalize(), 0.35).normalize() : way.clone().normalize();
-      H.C = curve(cam.p, d0, V.p, d1);
-      H.L = L;
-      H.T = clamp(1.5 + L / 430, 1.5, 4.2);
-      // (with time to turn, if it has far to)
-      eul.setFromQuaternion(V.q);
-      H.T = Math.max(H.T, 1.2 + 0.62 * Math.abs(wrapPi(-eul.y - H.yaw0)) + 0.5 * ramp(L, 160, 620) * Math.abs(wrapPi(yawOf(way) - H.yaw0)));
-      H.m0 = clamp((H.m * H.T) / Math.max(1, 3 * H.C.c0.distanceTo(H.C.c1)), 0, 2.4);
-      H.far = ramp(L, 160, 620);
-    }
+    H.kept = seatIn(at1, seat3);
+    H.yaw = seat3.yaw;
+    end3.set(seat3.x * tv * wide * seat3.z, seat3.y * tv * seat3.z, -seat3.z).applyQuaternion(V.q).add(V.p);
+    if (!H.C) reframe(upThere(end3, up3));
+    // the view to be, told as this one is: from the guide
+    q3.copy(V.q);
+    if (tipped) q3.premultiply(Gi);
+    eul.setFromQuaternion(q3);
+    const yaw1 = -eul.y, pitch1 = eul.x, roll1 = eul.z;
+    if (!H.C) approach(H, yaw1);
     H.t = Math.min(H.T, H.t + dt);
-    const u = H.t / H.T, u2 = u * u, u3 = u2 * u, k = clamp01(H.m0 * (u3 - 2 * u2 + u) + 3 * u2 - 2 * u3), e = smooth(u);
-    bez(H.C, k, cam.p);
-    bez(H.C, Math.min(1, k + 0.02), a);
-    if (k > 0.98) bez(H.C, k - 0.02, b), a.copy(cam.p).multiplyScalar(2).sub(b);
-    a.sub(cam.p).normalize();
-    cam.p.addScaledVector(b.subVectors(V.p, H.C.c3), e);
-    // (looking the way it goes, on a long one; and round to what there is to see there)
-    // (round to it, level, the way it began to: never over its head)
-    eul.setFromQuaternion(V.q);
-    H.turn = H.turn === null ? wrapPi(-eul.y - H.yaw0) : H.turn + wrapPi(-eul.y - H.yaw0 - H.turn);
-    const w = H.far * Math.pow(Math.sin(Math.PI * clamp01(u * 1.12)), 1.2) * 0.9, y0 = H.yaw0 + H.turn * e;
-    H.way = H.way === undefined ? y0 + wrapPi(yawOf(a) - y0) : H.way + clamp(wrapPi(yawOf(a) - H.way), -2.4 * dt, 2.4 * dt);
-    pull(cam, 'roll', swing, eul.z * e, 8, 1, dt);
-    pan(mix(y0, H.way, w), mix(mix(H.pitch0, eul.x, e), pitchOf(a), w), mix(3, 7, ramp(u, 0.45, 0.9)), dt);
-    face(cam.yaw, cam.pitch, cam.roll, cam.q);
-    cam.q.slerp(V.q, ramp(u, 0.55, 1));
-    cam.fov = mix(H.f0, V.fov, e) + 12 * w;
-    // the guide: from where in the view it was to where it is to be
-    if (home3(at1, seat3)) {
-      const th = tanV(cam.fov), ta = th * (view.w / view.h), z = mix(H.v0.z, seat3.z, e);
-      a.copy(ship.p);
-      ship.p.set(mix(H.v0.x, seat3.x, e) * ta * z, mix(H.v0.y, seat3.y, e) * th * z, -z).applyQuaternion(cam.q).add(cam.p);
-    } else {
-      const th = tanV(cam.fov), ta = th * (view.w / view.h), z = Math.max(4, H.v0.z);
-      a.copy(ship.p);
-      ship.p.set(H.v0.x * ta * z, H.v0.y * th * z, -z).applyQuaternion(cam.q).add(cam.p);
-    }
+    const u = H.t / H.T;
+    a.copy(ship.p);
+    H.path(u, ship.p).addScaledVector(b.subVectors(end3, H.C.c3), along(u));
     if (dt > 1e-4) ship.v.subVectors(ship.p, a).divideScalar(dt);
-    ship.speed += (Math.min(FLY.boost, ship.v.length()) * (1 - ramp(u, 0.7, 1)) - ship.speed) * damp(8, dt);
-    ship.rest = mix(H.rest * (1 - smooth(u * 4)), 1, ramp(u, 0.62, 1));
-    ship.yawV *= 1 - damp(4, dt);
-    ship.pitchV *= 1 - damp(4, dt);
-    eul.setFromQuaternion(cam.q);
-    ship.yaw = -eul.y;
-    ship.pitch = eul.x;
-    ship.thrust += (mix(1.0, 0.45, e) - ship.thrust) * damp(5, dt);
-    // (the page comes back as it gets there; where the guide has a place of its own, it goes
-    // down to that by itself)
-    if (!H.late && u > 0.58) { H.late = true; landed(); }
+    ship.speed = ship.v.length();
+    // it looks where it goes, till it is about there
+    const go = ramp(ship.speed, 8, 40) * (1 - ramp(u, 0.6, 0.9));
+    if (H.back) head(yaw1, 0, 2.5, dt); else head(go > 0.02 ? mixAngle(ship.yaw, yawOf(ship.v), go) : ship.yaw, pitchOf(ship.v) * go, mix(3, 6, go), dt);
+    // the view: behind it, and from there round into the page's own
+    const K = H.cam, v = H.rate, k = clamp01(ship.speed / FLY.boost);
+    pull(K, 'yaw', v, K.yaw + wrapPi(mixAngle(ship.yaw, yaw1, H.calm) - K.yaw), H.turns ? 4 : mix(5.6, 2.6, H.calm), 1, dt);
+    pull(K, 'pitch', v, mix(ship.pitch * 0.8, pitch1, H.calm), mix(5.6, 2.6, H.calm), 1, dt);
+    pull(K, 'roll', v, clamp(-ship.yawV * 0.12, -0.19, 0.19), 2.6, 1, dt);
+    pull(K, 'D', v, mix(11.5, 15.5, k), 5, 1, dt);
+    pull(K, 'sx', v, 0, 5, 1, dt);
+    pull(K, 'sy', v, -0.12, 5, 1, dt);
+    pull(K, 'fov', v, view.fov + 16 * k, 5, 1, dt);
+    basis(yaw1, pitch1);
+    a.subVectors(end3, V.p);
+    const D1 = a.dot(F), w = ramp(u, H.lead, 0.96), t = wrapPi(yaw1 - K.yaw);
+    H.turn = H.turn === null ? t : H.turn + wrapPi(t - H.turn);
+    cam.D = mix(K.D, D1, w);
+    cam.sx = mix(K.sx, a.dot(R) / (tv * wide * D1), w);
+    cam.sy = mix(K.sy, a.dot(U) / (tv * D1), w);
+    cam.yaw = K.yaw + H.turn * w;
+    cam.pitch = mix(K.pitch, pitch1, w);
+    cam.roll = mixAngle(K.roll, roll1, w);
+    cam.fov = mix(K.fov, V.fov, w);
+    frameCam();
+    // its hands stop it: before it turns back, and before it stands
+    H.palms = H.back ? u < 0.72 : (H.turns && u < 0.24) || (u > 0.5 && u < 0.88 && H.T > 1.75);
+    ship.rest = ramp(u, 0.74, 1);
+    ship.thrust += ((H.palms ? 0 : u < 0.5 ? 1.05 : 0.5) - ship.thrust) * damp(H.palms ? 16 : 6, dt);
+    if (!H.down && u > 0.93) {
+      H.down = true;
+      if (H.kept) {
+        aid3.touch();
+        body.crouch = 0.11; // (it gives at the knees)
+        sfx('land', { gain: 0.4 });
+      }
+    }
+    // (the page comes back as it gets there; where the guide has a way of its own to its place,
+    // it goes down to that by itself)
+    if (!H.late && u > 0.62) { H.late = true; landed(); }
     if (u >= 1) {
       landing = null;
       if (at1 > 5.5) { place(worlds.length - 1); lastIndex = worlds.length - 1; } else { reset(); lastIndex = -1; }
     }
+  }
+  // What E takes it to: the place it is at; the one ahead; or, with none there, the nearest,
+  // which is as a rule the one it has come from (back).
+  const aid = { o: null, back: false, t: 0 };
+  function pick(dt) {
+    if ((aid.t -= dt) > 0) return;
+    aid.t = 0.12;
+    let o = near >= 0 ? chart.world(near) : out.near, back = false;
+    aim(ship.yaw, ship.pitch, F);
+    if (!o) {
+      let best = 1e9;
+      for (const q of chart.places) {
+        const d = a.subVectors(q.c, ship.p).length(), ang = Math.acos(clamp(a.dot(F) / Math.max(d, 1e-3), -1, 1)), k = ang / 0.6 + d / 1500 - (q === aid.o ? 0.25 : 0);
+        if (ang > 0.6 || d > 2600 || k >= best || behind(ship.p, q.c)) continue;
+        best = k;
+        o = q;
+      }
+    }
+    if (!o) { o = chart.nearest(ship.p, out.here); back = true; }
+    back = back || o === out.start;
+    if (o === aid.o && back === aid.back) return;
+    aid.o = o;
+    aid.back = back;
+    if (out.here) choose(out.here);
   }
   // the world whose zone it is in, from any side (up to its edge, and a little past that once
   // it is in; the one it sets off from is let go of as it leaves)
@@ -731,6 +886,9 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // (by touch: how; let go of, it glides on a while; how hard it is turned)
     const G = soft && !course ? FLY.soft : FLY, glides = soft && !go && !course && !key.brake && out.moved && out.idle < G.let, hard = Math.min(1, Math.hypot(mx, my));
     if (go) { out.moved = true; out.idle = 0; } else out.idle += dt;
+    // (held on the brake it stays where it is: it lands once that is let go of)
+    if (key.brake) out.idle = 0;
+    stepBrake(dt, !!key.brake);
     // (by a world, whichever side of it: its card is up, and let go of it stops there)
     // (with somebody on the trigger it stays; off only to shoot, it goes back down after)
     const busy1 = gun.idle < 1;
@@ -763,7 +921,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       // (at full tilt it takes a way to slow down: that much sooner)
       want = Math.min(want * mix(1, 1.6, ramp(rest, 420, 1100)), 70 + Math.max(0, rest - 0.9 * Math.max(0, ship.speed - 500)) * 1.3) * mix(1, 0.3, ramp(Math.hypot(dy, dp), 0.45, 1.5));
     }
-    pull(ship, 'speed', pace1, want, want > ship.speed ? (thrown ? 11 : fast ? 5.2 : 4.4) : key.brake ? 6 : soft && !course ? 4.4 : 2.8, 1, dt);
+    pull(ship, 'speed', pace1, want, want > ship.speed ? (thrown ? 11 : fast ? 5.2 : 4.4) : key.brake ? mix(0.8, mix(BRAKE.w[0], BRAKE.w[1], ramp(brk.from, 220, 900)), brk.jet) : soft && !course ? 4.4 : 2.8, 1, dt);
     if (ship.speed < 0) ship.speed = pace1.speed = 0;
     ship.lean = mx;
     if (fast && !wasFast && !course && ship.speed > 40) whirl(3);
@@ -931,13 +1089,15 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     const k = clamp01(ship.speed / FLY.boost), e0 = out.from ? 3.5 : mix(1.5, 3.5, ramp(out.t, 0.2, 1.6));
     // (it goes first, and is seen to: over to the side it turns to, off ahead as it speeds
     // up; the camera takes a moment to be with it again)
-    pan(ship.yaw, ship.pitch, 3.3, dt);
     // (firing, it is looked at over its shoulder: what it shoots at is not behind it)
     const by1 = gun.idle < GUN.up ? 1 : 0;
-    ease(mix(12, 15.5, k) - (relics.taking ? 1.8 : 0) + clamp(ship.push * 0.011, -1.6, 2.6), clamp(ship.yawV * 0.15, -0.22, 0.22) - (view.tall ? 0.17 : 0.10) * by1, (view.tall ? -0.06 : -0.12) - (view.tall ? 0.17 : 0.23) * by1 + clamp(ship.pitchV * 0.13, -0.14, 0.14), e0, dt);
+    // (braking, from its side and nearer: its hands, and what they do, are ahead of it)
+    const stop = clamp01(brk.k) * (1 - by1), round2 = brk.s * stop;
+    pan(ship.yaw + round2 * mix(0.42, 0.82, brk.load), ship.pitch - 0.04 * stop, mix(3.3, 3.9, stop), dt);
+    ease(mix(mix(12, 15.5, k), 8.6 - 0.8 * brk.load, stop) - (relics.taking ? 1.8 : 0) + clamp(ship.push * 0.011, -1.6, 2.6) * (1 - 0.7 * stop), clamp(ship.yawV * 0.15, -0.22, 0.22) + (view.tall ? 0.10 : 0.13) * round2 - (view.tall ? 0.17 : 0.10) * by1, (view.tall ? -0.06 : -0.12) - (view.tall ? 0.17 : 0.23) * by1 + clamp(ship.pitchV * 0.13, -0.14, 0.14), e0, dt);
     // (a narrow screen sees more to its sides then)
-    pull(cam, 'fov', swing, view.fov + (soft && view.tall ? 8 : 0) + 18 * k + (thrown ? 9 : 0), 6, 1, dt);
-    ship.thrust += ((go || glides ? (fast ? 1.4 : 0.95) : 0.4) - ship.thrust) * damp(6, dt);
+    pull(cam, 'fov', swing, view.fov + (soft && view.tall ? 8 : 0) + 18 * k + (thrown ? 9 : 0) - 4 * brk.load, 6, 1, dt);
+    ship.thrust += ((key.brake ? 0 : go || glides ? (fast ? 1.4 : 0.95) : 0.4) - ship.thrust) * damp(key.brake ? 18 : 6, dt);
   }
   let lost = false, wasFast = false;
   // In the way: how much to turn to go round it (c, no nearer than keep; from room before that;
@@ -955,8 +1115,11 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   guide.aim = { k: 0, x: 0, y: 0, kick: 0 };
   const aimed = new V3(), muzzle = new V3(), way1 = new V3(), u1 = new V3();
   // who: a key, the mouse, a finger, the key on the screen
+  // (on its way down it fires as it goes, and is not kept from landing by it)
+  const fires = () => mode === 'hand' || (mode === 'home' && !!landing.C && !landing.late);
   function trigger(who, n = 1, at = null) {
-    if (mode !== 'hand') { if (!takeOff()) return false; gun.still = true; }
+    if (mode === 'home' && !fires()) return false;
+    if (!fires()) { if (!takeOff()) return false; gun.still = true; }
     if (who) gun.by.add(who);
     gun.idle = 0;
     gun.owed = Math.max(gun.owed, n);
@@ -989,7 +1152,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (n) { aimed.copy(n.p); if (n.v) aimed.addScaledVector(n.v, n.p.distanceTo(ship.p) / space.shots.SHOT.v); } else aimed.copy(ship.p).addScaledVector(way1, 620);
   }
   function stepGun(dt) {
-    const on = mode === 'hand', A = guide.aim;
+    const on = fires(), A = guide.aim;
     if (!on && mode !== 'home') { gun.by.clear(); gun.owed = 0; gun.lock = gun.point = null; gun.idle = 99; }
     const wants = on && (gun.by.size > 0 || gun.owed > 0);
     gun.next -= dt;
@@ -1665,7 +1828,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       out.d = o.d;
       out.near = o.d < o.reach ? o : null;
       if (out.sync < 0 && !cut.on) { const w = worldBy(), at = w < 0 ? o : chart.world(w); out.sync = 0.3; chart.settle(); sync(at); choose(at); }
-      controls.offer(out.near && !out.near.world && out.near !== out.start ? out.near : null);
+      pick(dt);
+      controls.offer(out.near && !out.near.world && (out.near !== out.start || out.t > 2.5) ? out.near : null, out.near === out.start);
     }
     out.k += ((by ? 1 : 0) - out.k) * damp(5, dt);
     out.page += ((roams() ? 1 : 0) - out.page) * damp(mode === 'hand' ? 7 : 4, dt);
@@ -1678,7 +1842,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     O_tall = !!O.tall;
     const orbits = O_tall && !busy && !by && s >= 5 && s < 10.16;
     // (landing where it has a place of its own on the page, it is let go of on the way there)
-    const own1 = mode === 'home' && landing.late && !home3(s, seat3);
+    const own1 = mode === 'home' && landing.late && !landing.kept;
     guide.on = (by ? !own1 : on && O.k > 0.6) || (escorts && !O.stacked) || orbits;
     if (on !== live1) {
       live1 = on;
@@ -1690,6 +1854,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     }
     shown = on || by;
     if (shown) fly(dt, O);
+    aid3.step(dt, mode === 'home' && landing.C ? landing.t / landing.T : mode === 'auto' && leg && leg.lit ? leg.t / leg.T : null, mode === 'home' && landing.kept ? foot3.copy(end3).addScaledVector(up3, -BODY * 0.5) : null, up3);
     if (busy && mode !== 'rise') { lens.p.copy(cam.p); lens.q.copy(cam.q); lens.fov = cam.fov; own = 0; } else stepVoyage(O);
     moved = stepCarry(dt);
     out.calm = Math.max(0, out.calm - dt);
@@ -1744,7 +1909,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     ease1(roadK, 'road', all ? 1 : ramp(s, 4.2, 4.6));
     ease1(roadK, 'worlds', all || s > 5 ? 1 : ramp(s, 4.12, 4.62), all || out.k > 0 ? 3 : 12);
     // (too near to be over the road of the projects: it comes up with the gate)
-    if (s > 5.02 && !abroad()) roadK.gov = 1; else ease1(roadK, 'gov', all ? 1 : 0, 3);
+    if (s > 5.02 && !abroad()) roadK.gov = 1; else ease1(roadK, 'gov', all || s > 5.02 ? 1 : 0, 3);
     space.showRoad(roadK);
   }
   // Down the road of the years the guide flies ahead of us, and stops by each of its stations
@@ -1816,9 +1981,12 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       if (mode === 'auto') stepAuto(dt);
     }
     if (mode === 'home') { stepHome(dt); flash *= 1 - damp(6, dt); heat *= 1 - damp(6, dt); }
+    // (landing, or stopping by a world it has been taken to, it is its hands that do it too)
+    const palms = mode === 'home' ? landing.palms : mode === 'auto' && !!leg && leg.T > 1.7 && leg.t / leg.T > 0.6 && leg.t / leg.T < 0.9;
+    if (mode !== 'hand' && (palms || brk.on || brk.k > 1e-4 || brk.jet > 1e-4)) stepBrake(dt, palms);
     if (mode === 'wait' || mode === 'auto' || mode === 'hand') {
       // (off from over a planet, or leaning into its shadow, it rights itself slowly)
-      pull(cam, 'roll', swing, clamp(-ship.yawV * 0.12, -0.19, 0.19), mode === 'hand' ? mix(7, 2.6, ramp(Math.abs(cam.roll), 0.2, 0.55)) : 8, 1, dt);
+      pull(cam, 'roll', swing, clamp(-ship.yawV * 0.12, -0.19, 0.19) + 0.045 * brk.s * brk.load, mode === 'hand' ? mix(7, 2.6, ramp(Math.abs(cam.roll), 0.2, 0.55)) : 8, 1, dt);
       frameCam();
       stepHoops();
       // stopped at a world, it turns round to us and looks over at it
@@ -1874,7 +2042,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       const rel = wrapPi(ship.yaw + eul.y), relP = ship.pitch - eul.x;
       const flat = mode === 'dive' ? 1 : mode === 'rise' ? 1 - ship.rest : smooth(ship.speed / 190);
       const r = ship.rest;
-      guide.yaw = mix(Math.PI - clamp(rel, -1.5, 1.5), mode === 'home' ? 0.72 : 0.62, r);
+      const turned = mode === 'home' ? Math.PI - clamp(rel, -2.9, 2.9) : Math.PI - clamp(rel, -1.5, 1.5);
+      guide.yaw = mode === 'home' ? turned + wrapPi(landing.yaw - turned) * r : mix(turned, 0.62, r);
       if (mode === 'rise') guide.yaw = mix(0.1, 0.62, r); // (it comes out of there toward us)
       guide.tilt = mix(0.3 + 0.62 * flat - clamp(relP, -0.7, 0.7) * 0.8 + 0.2 * clamp(ship.push / 260, -1, 1), 0.16, r);
       guide.roll = clamp(mode === 'dive' ? -ship.lean * 0.42 : (-ship.yawV * 0.36 - ship.lean * 0.3) * (soft ? 1.15 : 1), -0.95, 0.95) * (1 - r);
@@ -1882,6 +2051,17 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       guide.rest = r;
       guide.thrust = ship.thrust;
       guide.wind = pace;
+      // braking: thrown back off what its hands push at, its feet ahead of it, and round to a
+      // side; stopped, upright, and never quite still
+      const B = guide.brake, bk = clamp(brk.k, 0, 1.1) * (1 - r), L = brk.load, calm = bk * (1 - L);
+      Object.assign(B, { on: brk.on, k: bk, jet: brk.jet * (1 - r), load: L, n: brk.n, x: Math.sin(rel) * Math.cos(relP), y: Math.sin(relP), z: -Math.cos(rel) * Math.cos(relP) });
+      if (bk > 1e-3) {
+        guide.tilt = mix(guide.tilt, mix(0.03 + 0.03 * Math.sin(clock * 1.7), -0.56, L), bk);
+        guide.fly *= 1 - clamp01(bk);
+        guide.yaw += brk.s * bk * mix(0.20, 0.46, L);
+        guide.roll = mix(guide.roll, guide.roll * 0.5 - 0.13 * brk.s * L, bk) + 0.05 * Math.sin(clock * 1.25) * calm;
+        guide.y += guide.h * 0.014 * Math.sin(clock * 2.1) * calm;
+      }
       if (escorts) {
         // (with us on the road, all of it or in part: coming back from the first world)
         const w = mode === 'wait' ? 1 : own, f1 = smooth(E.v / 150) * (1 - E.rest);
@@ -2103,7 +2283,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // is shown)
   const AREAS = ['inicio', 'historia', 'projetos', 'ai-governada', 'contato'], AREA = { historia: 'Linha do tempo', projetos: 'Projetos', 'ai-governada': 'AI Governada' };
   const marked = [...WORLDS.map((w, i) => ({ c: w.c, r: w.r, i, n: String(i + 1).padStart(2, '0'), name: shorts[i], place: chart.world(i) })), { c: GATE.c, r: GATE.r * 1.1, i: -1, n: '', name: 'AI Governada', place: null }, ...relics.cores.map((C) => ({ c: C.c, r: 5, i: -3, n: '', name: 'Sinal de IA', place: null, relic: C })), ...chart.places.filter((o) => !o.world).map((o) => ({ c: o.c, r: o.r, i: -2, n: '', name: o.name, place: o }))].map((o) => {
-    o.el = make('button', `mark${o.i === -1 ? ' is-gate' : ''}`, `<i class="mark-box"></i><span class="mark-tag mono"><b>${o.n ? `<em>${o.n}</em> ` : ''}${o.name}</b><small></small></span><svg class="mark-arrow" viewBox="0 0 16 16"><path d="M4 2l8 6-8 6z"/></svg>`, { type: 'button', tabindex: '-1' });
+    o.el = make('button', `mark${o.i === -1 ? ' is-gate' : ''}`, `<i class="mark-box"></i><span class="mark-tag mono"><b>${o.n ? `<em>${o.n}</em> ` : ''}${o.name}</b><small></small><i class="mark-key">E</i></span><svg class="mark-arrow" viewBox="0 0 16 16"><path d="M4 2l8 6-8 6z"/></svg>`, { type: 'button', tabindex: '-1' });
     o.word = o.el.querySelector('b');
     o.off = o.i <= -2;
     o.far = o.el.querySelector('small');
@@ -2126,6 +2306,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       // (a core, once it is near enough to be heard; the next one from anywhere, to who can search)
       if (o.relic) { const C = o.relic, sees = got('search') && C === gifts.near; o.off = C.got || relics.taking || (C.d > 640 && !sees); o.points = !o.off; continue; }
       if (!o.place) { o.off = Math.min(best.projetos.place.d, best['ai-governada'].place.d) > 1300; call(o, 'Portal'); continue; }
+      // (the one E goes to is always marked, by its own name)
+      if (o.place === aid.o) { o.off = false; o.points = true; call(o, o.name, o.n); continue; }
       const B = best[o.place.id], far = !!AREA[o.place.id] && B.place.d > 640, by1 = Math.abs(AREAS.indexOf(o.place.id) - at1);
       o.off = by1 > 1 || (far && B !== o);
       call(o, far ? AREA[o.place.id] : o.name, far ? '' : o.n);
@@ -2228,14 +2410,15 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     const WASD = '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>';
     if (note && clock > note.till) note = null;
     const byHand = (last) => {
-      const fire = '<kbd>Espaço</kbd> atira', fast = '<kbd>Shift</kbd> turbo', more = got('thrust') ? ['<kbd>Q</kbd> impulso'] : [];
-      return [[`${WASD} ou mouse`, fire, fast, ...more, last], [`${WASD} ou mouse`, fire, fast, ...more], [WASD, fire, fast, ...more], [WASD, fire, ...more], [WASD, fire], [`${WASD} para pilotar`]].map((q) => q.join(' · '));
+      const fire = '<kbd>Espaço</kbd> atira', fast = '<kbd>Shift</kbd> turbo', down = '<kbd>E</kbd> pousa', more = got('thrust') ? ['<kbd>Q</kbd> impulso'] : [];
+      return [[`${WASD} ou mouse`, fire, fast, ...more, down, last], [`${WASD} ou mouse`, fire, fast, ...more, down], [WASD, fire, fast, ...more, down], [WASD, fire, ...more, down], [WASD, fire, down], [WASD, down], [`${WASD} para pilotar`]].map((q) => q.join(' · '));
     };
     const line = note ? note.t : mode === 'hand'
       ? lost ? 'Longe demais: voltando para a rota'
         : course ? `Rota: ${course.to.name} · ${touch ? (tilt.on ? 'incline para pilotar' : 'arraste para pilotar') : 'role para acelerar'}`
           : touch ? (tilt.on ? 'Incline para guiar · segure a tela: turbo' : 'Arraste para guiar · solte e ele pousa') : byHand(`role ${game ? 'para a próxima parada' : 'a página para pousar'}`)
-      : mode === 'home' ? (landing.name ? `Pousando: ${landing.name}` : 'Voltando para a página')
+      : mode === 'home' ? (!landing.name ? 'Voltando para a página' : touch || landing.late ? `Pousando: ${landing.name}` : [`Pousando: ${landing.name} · ${WASD} para assumir`, `Pousando: ${landing.name}`])
+        : leg && leg.lit ? (touch ? `Indo até: ${chart.world(dest).name}` : [`Indo até: ${chart.world(dest).name} · ${WASD} para assumir`, `Indo até: ${chart.world(dest).name}`])
         : touch ? (game ? 'Segure a tela para pilotar' : 'Toque num mundo para voar até ele') : game && !over2 && s >= 0.3 ? `${WASD} para pilotar` : [`Segure o mouse ou use ${WASD} para pilotar`, `${WASD} para pilotar`];
     const t = Array.isArray(line) ? fit(line) : line;
     // (how it is done is said in full at the start, over the projects and to who is flying;
@@ -2347,7 +2530,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       }
       o.mx = x;
       o.my = y;
-      const is = o.i >= 0 ? o.i === near : by && !!o.place && o.place === out.near;
+      const is = o.i >= 0 ? o.i === near : by && !!o.place && (o.place === out.near || o.place === aid.o), eyed = by && !!o.place && o.place === aid.o && !coarse.matches && !(o.i === near && near >= 0);
+      if (eyed !== !!o.eyed) { o.eyed = eyed; o.el.classList.toggle('is-aid', eyed); }
       let s = clamp(o.R * 2.1, 26, Math.min(view.w, view.h) * 0.9);
       // (the frame of the one it is at keeps off its card, and off the title)
       if (is && o.i >= 0 && !out) s = Math.min(s, 2 * Math.min(clearOf(cardBox, x, y), clearOf(titleBox, x, y), y - (view.tall ? 82 : 92), view.h - y - 26) - 28);
@@ -2421,8 +2605,13 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       return;
     }
     if (e.defaultPrevented || !free()) return;
-    if (e.code === 'KeyE' && near >= 0 && api.pinned) { e.preventDefault(); enter(near); return; }
-    if (e.code === 'KeyE' && mode === 'hand' && controls.offered) { e.preventDefault(); land(controls.offered); return; }
+    // (E: into the world it is at; down at the place there is ahead, or back at the one it has
+    // come from; and on its way there, once more: not after all)
+    if (e.code === 'KeyE') {
+      if (e.repeat) return;
+      if (near >= 0 && api.pinned) { e.preventDefault(); enter(near); } else if (mode === 'hand' && !course) { e.preventDefault(); aid.t = 0; pick(0); land(aid.o); } else if ((mode === 'home' && !landing.late) || (mode === 'hand' && course) || (mode === 'auto' && leg && leg.lit)) { e.preventDefault(); if (mode !== 'hand') takeOff(); else { course = null; say(); } }
+      return;
+    }
     if (e.code === 'Escape' && mode === 'hand') { land(out.near || chart.nearest(ship.p, out.here)); return; }
     if (e.code === 'KeyF') { e.preventDefault(); if (!e.repeat) trigger(e.code); return; }
     if (e.code === 'KeyQ' && got('thrust')) { e.preventDefault(); if (!e.repeat) dash(); return; }
@@ -2432,6 +2621,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // are for that: over the projects, only those up and down)
     if (mode !== 'hand' && (k === 'boost' || ((!game || long) && (/^Arrow(Up|Down)/.test(e.code) || (/^Arrow/.test(e.code) && !api.pinned))))) return;
     e.preventDefault();
+    // (a key still held from before it came down is nobody asking to be off again)
+    if (e.repeat && mode !== 'hand') return;
     if (takeOff()) key[k] = 1;
   });
   hear(window, 'keyup', (e) => { const k = KEYS[e.code]; if (k) key[k] = 0; letOff(e.code); });
@@ -2520,7 +2711,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     drive,
     // (to that place, by its order in the page: from the air, or taking off for it)
     go(k) { if (mode !== 'hand' && !(game && takeOff())) return false; land(chart.places[k]); return true; },
-    visit(x) { if (mode === 'hand') visit(x === 5 ? chart.places.filter((o) => o.world).sort((p, q) => p.d - q.d)[0] : chart.at(x)); },
+    visit(x) { if (abroad()) visit(x === 5 ? chart.places.filter((o) => o.world).sort((p, q) => p.d - q.d)[0] : chart.at(x)); },
     pinned: false, exit: null, ready: space.ready,
     get mode() { return mode; }, get near() { return near; }, get dest() { return dest; }, get at() { return s; },
     // gone for good (its canvas lost, say): the page is as it was before it
@@ -2549,7 +2740,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     furnish(dom) { objects.furnish({ ...dom, gift: controls.gift }); objects.lay(); }, relay: objects.lay, letGo: objects.free, send: objects.send,
     // the pad on the screen: { x, y } and how large it is to what it was at rest
     pad() { const T = objects.things.find((q) => q.name === 'pad'); if (!T.o) return null; project(T.top, a); return { x: (a.x * 0.5 + 0.5) * view.w, y: (0.5 - a.y * 0.5) * view.h, z: a.z, d: T.d }; },
-    dbg: { tilt, stick, gun, trigger, letOff, gifts, relics, dash, space, get hold() { return hold; }, aimAt(p) { a.subVectors(p, ship.p); ship.yaw = cam.yaw = yawOf(a); ship.pitch = cam.pitch = pitchOf(a); }, E, out, chart, marked, controls, takeOff, land, voyageAt, get landing() { return landing; }, objects, ship, cam, lens, cut, voyage, space, key, quality, view, slot, get leg() { return leg; }, get course() { return course; }, get ways() { return ways; }, get clock() { return clock; } },
+    dbg: { tilt, stick, gun, trigger, letOff, gifts, relics, dash, space, get hold() { return hold; }, aimAt(p) { a.subVectors(p, ship.p); ship.yaw = cam.yaw = yawOf(a); ship.pitch = cam.pitch = pitchOf(a); }, E, out, chart, marked, controls, takeOff, land, voyageAt, get landing() { return landing; }, aid, aid3, objects, ship, cam, lens, cut, voyage, space, key, quality, view, slot, get leg() { return leg; }, get course() { return course; }, get ways() { return ways; }, get clock() { return clock; } },
   };
   guide.sun = SUN;
   resize(window.innerWidth, window.innerHeight);

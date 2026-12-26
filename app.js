@@ -629,7 +629,7 @@
       if (!flight) engine.setChart(chart.x, chart.y, chart.s, chart.k); // (in the space it keeps its place in the sky: flight.js)
       engine.setStage(L.desktop ? 0.48 : 0, L.desktop ? 1 : 0.2); // (stacked, they stand behind the text: faint)
       t.grid = s.detail ? 1 : 0;
-      t.welcome = s.welcome ? 1 : 0;
+      t.welcome = s.welcome && !el.welcomeVideo.dataset.air ? 1 : 0; // (in the air, it is the picture that is looked at)
       // the Way winds round the cards, in the space placeStory lays them out in; stacked, it
       // only passes behind them
       const f = s.storyP * (N - 1), i0 = Math.min(N - 2, Math.floor(f)), i1 = f - i0;
@@ -1645,7 +1645,7 @@
       if (done) return;
       done = true;
       closing.delete(dialog);
-      dialog.classList.remove('is-closing', 'via-portal');
+      dialog.classList.remove('is-closing', 'via-portal', 'is-holo');
       if (!dialog.open) return;
       if (typeof dialog.close === 'function') dialog.close();
       else {
@@ -1653,6 +1653,13 @@
         sceneClosed(dialog);
       }
     };
+    // (in the air, the light it is made of goes back into the guide's visor)
+    if (dialog.classList.contains('is-holo')) {
+      dialog.classList.add('is-closing');
+      window.avatarGuide.cinema.close(() => sceneClosed(dialog), finish); // (the page back as the picture is gone, and then the light)
+      setTimeout(finish, 1800);
+      return;
+    }
     // (over a world it neither came out of anything on the page nor goes back into it)
     const viaPortal = !dialog.classList.contains('is-air') && portal(
       $('.video-frame', dialog),
@@ -1734,21 +1741,58 @@
     );
   });
 
-  function openWelcome() {
+  // Who he is. With the guide there, his video is thrown into the air by its visor
+  // (avatar-scene.js: cine): the scene is the same, with nothing in it to be seen but the key
+  // that shuts it, and the video in the picture's place, for a press on it to hold it or let
+  // it go on. Without the guide, it opens out of the key, in a frame.
+  const HOLO = 'assets/whoiam-holo.mp4';
+  function forAir(on) {
     const v = el.welcomeVideo;
+    if (!!v.dataset.air === on) return;
+    if (on) { v.dataset.air = '1'; v.src = HOLO; } else { delete v.dataset.air; v.removeAttribute('src'); v.load(); }
+    v.controls = !on;
+    for (const [k, x] of [['tabindex', '0'], ['role', 'button'], ['aria-label', 'Pausar ou continuar o vídeo']]) { if (on) v.setAttribute(k, x); else v.removeAttribute(k); }
+  }
+  function openWelcome() {
+    const v = el.welcomeVideo, cinema = window.avatarGuide && window.avatarGuide.cinema;
+    if (s.welcome || el.welcome.open) return;
+    const air = !reduced && !!cinema && cinema.can();
+    forAir(air);
     if (!v.getAttribute('poster')) v.poster = v.dataset.poster; // fetched on first open, not at page load
     try { v.currentTime = 0; } catch (e) { /* not loaded yet */ }
     const show = () => {
       s.welcome = true;
       openScene(el.welcome);
     };
+    const play = () => { const p = v.play(); if (p && p.catch) p.catch(() => {}); };
+    el.welcome.classList.toggle('is-holo', air);
+    if (air) {
+      // (let play by this very press, and held till the picture is there: the guide's to start)
+      play();
+      v.pause();
+      show();
+      if (cinema.open(v, $('.video-frame', el.welcome))) return;
+      el.welcome.classList.remove('is-holo');
+      v.controls = true;
+      play();
+      return;
+    }
     if (portal($('#hero-welcome-btn'), $('.video-frame', el.welcome), show)) el.welcome.classList.add('via-portal');
     else show();
-    const p = v.play();
-    if (p && p.catch) p.catch(() => {});
+    play();
   }
 
   $('#hero-welcome-btn').addEventListener('click', openWelcome);
+  // (on its way there already with a pointer on the key)
+  $('#hero-welcome-btn').addEventListener('pointerenter', () => {
+    const g = window.avatarGuide;
+    if (el.welcome.open || el.welcomeVideo.dataset.air || !g || !g.cinema || !g.cinema.can()) return;
+    forAir(true);
+    el.welcomeVideo.preload = 'auto';
+  });
+  const holdOrGo = () => { const v = el.welcomeVideo; if (v.dataset.air && s.welcome && !v.ended) { if (v.paused) v.play().catch(() => {}); else v.pause(); } };
+  el.welcomeVideo.addEventListener('click', holdOrGo);
+  el.welcomeVideo.addEventListener('keydown', (e) => { if (el.welcomeVideo.dataset.air && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); e.stopPropagation(); holdOrGo(); } });
   el.welcomeVideo.addEventListener('ended', () => closeScene(el.welcome));
 
   // The case's video, held: opened by the guide's show, it waits (its play button up,

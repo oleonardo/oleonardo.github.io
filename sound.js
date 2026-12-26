@@ -71,6 +71,8 @@
       dash: { gain: 0.42, cool: 0.5, vary: 0.04 },
       chain: { gain: 0.34, cool: 0.4, vary: 0.04 },
       'jet-off': { gain: 0.4, cool: 0.6 },
+      // stopping itself with its hands (flight.js, stepBrake)
+      'palm-brake': { file: 'jet-burst', gain: 0.44, cool: 0.3, vary: 0.04 },
       'phones-gather': { gain: 0.3, cool: 0.5, edge: true },
       'phones-clamp': { gain: 0.3, cool: 0.5, edge: true },
       'phones-away': { gain: 0.3, cool: 0.5, edge: true },
@@ -86,7 +88,9 @@
     },
     // The jetpack: a loop under the one-shots, as loud and as bright as the thrust
     // (lo, hi: where its low-pass sits with the jets barely lit and at full burn).
+    // And the jets in its palms, when it is them that hold it (pass: thinner than those).
     jet: { id: 'jet-loop', gain: 0.34, xfade: 0.6, lo: 420, hi: 5200 },
+    palms: { id: 'jet-loop', gain: 0.42, xfade: 0.6, lo: 1500, hi: 700, pass: 'highpass' },
   };
   const KEY = 'abissal_sound';
   const RATE = 44100; // the sample rate the audio files are made at
@@ -139,6 +143,7 @@
     level() { return 0; },
     play() { return false; }, // an effect by its id (see SOUND.fx)
     jet() {}, // the jetpack's thrust, 0 to 1 and a little over: told every frame
+    palms() {}, // and that of the jets in its palms
     place() {}, // where the guide is across the page (-1 to 1), and whether behind a card
   };
   window.abissalAudio = api;
@@ -162,7 +167,7 @@
   // The graph (built inside the first gesture, never before)
   // ---------------------------------------------------------------------------
   let ctx = null, master = null, tone = null, duck = null, analyser = null, levelBuf = null, limiter = null;
-  let fxIn = null, fxPan = null, fxTone = null, edge = null, jetGain = null, jetTone = null;
+  let fxIn = null, fxPan = null, fxTone = null, edge = null;
   const buses = {};
 
   function graph() {
@@ -210,14 +215,8 @@
     fxPan = ctx.createStereoPanner ? ctx.createStereoPanner() : null; // (none on an old Safari: straight ahead there)
     if (fxPan) fxPan.connect(fxTone);
     fxIn = fxPan || fxTone;
-    jetGain = ctx.createGain();
-    jetGain.gain.value = 0;
-    jetTone = ctx.createBiquadFilter();
-    jetTone.type = 'lowpass';
-    jetTone.Q.value = 0.6;
-    jetTone.frequency.value = SOUND.jet.lo;
-    jetTone.connect(jetGain);
-    jetGain.connect(fxIn);
+    jets.make();
+    palms.make();
     edge = ctx.createGain(); // (round the master fade: see SOUND.fx)
     edge.connect(limiter);
     ctx.addEventListener('statechange', onCtxState);
@@ -438,28 +437,53 @@
   // The jetpack: its loop runs while there is thrust, behind a gain and a low-pass that
   // follow it. Told every frame by the page; should the telling stop (the page asleep),
   // the loop dies away by itself.
-  const jetLoop = looper(() => jetTone);
-  let jetV = 0, jetAt = -1;
-  function jet(v) {
-    const J = SOUND.jet, buffer = fx[J.id];
-    if (state !== 'on' || !ctx || !buffer) return;
-    v = Math.max(0, Math.min(1.5, +v || 0));
-    const t = ctx.currentTime;
-    if (v < 0.02 && jetV < 0.02) { // (off, and said so already: the loop is let go after a while)
-      if (jetLoop.n && t - jetAt > 1.5) jetLoop.stop();
-      return;
-    }
-    if (t - jetAt < 0.04 || (Math.abs(v - jetV) < 0.02 && t - jetAt < 0.12)) return;
-    jetV = v;
-    jetAt = t;
-    if (v >= 0.02 && !jetLoop.n) jetLoop.start(buffer, J.xfade);
-    const k = Math.min(1, v);
-    jetGain.gain.cancelScheduledValues(t);
-    jetGain.gain.setTargetAtTime(J.gain * Math.pow(k, 1.3) * (1 + 0.3 * (v - k)), t, 0.07);
-    jetGain.gain.setTargetAtTime(0, t + 0.5, 0.12);
-    jetTone.frequency.cancelScheduledValues(t);
-    jetTone.frequency.setTargetAtTime(J.lo + (J.hi - J.lo) * k * k, t, 0.09);
+  // (J: which of them, see SOUND.jet; each its own gain and filter, made with the graph)
+  function burner(J) {
+    let gain = null, tone = null, last = 0, at = -1;
+    const loop = looper(() => tone);
+    return {
+      make() {
+        gain = ctx.createGain();
+        gain.gain.value = 0;
+        tone = ctx.createBiquadFilter();
+        tone.type = J.pass || 'lowpass';
+        tone.Q.value = 0.6;
+        tone.frequency.value = J.lo;
+        tone.connect(gain);
+        gain.connect(fxIn);
+      },
+      set(v) {
+        const buffer = fx[J.id];
+        if (state !== 'on' || !ctx || !buffer) return;
+        v = Math.max(0, Math.min(1.5, +v || 0));
+        const t = ctx.currentTime;
+        if (v < 0.02 && last < 0.02) { // (off, and said so already: the loop is let go after a while)
+          if (loop.n && t - at > 1.5) loop.stop();
+          return;
+        }
+        if (t - at < 0.04 || (Math.abs(v - last) < 0.02 && t - at < 0.12)) return;
+        last = v;
+        at = t;
+        if (v >= 0.02 && !loop.n) loop.start(buffer, J.xfade);
+        const k = Math.min(1, v);
+        gain.gain.cancelScheduledValues(t);
+        gain.gain.setTargetAtTime(J.gain * Math.pow(k, 1.3) * (1 + 0.3 * (v - k)), t, 0.07);
+        gain.gain.setTargetAtTime(0, t + 0.5, 0.12);
+        tone.frequency.cancelScheduledValues(t);
+        tone.frequency.setTargetAtTime(J.lo + (J.hi - J.lo) * k * k, t, 0.09);
+      },
+      hush() {
+        loop.stop();
+        last = 0;
+        if (gain) {
+          gain.gain.cancelScheduledValues(0);
+          gain.gain.value = 0;
+        }
+      },
+      get now() { return { v: last, voices: loop.n }; },
+    };
   }
+  const jets = burner(SOUND.jet), palms = burner(SOUND.palms);
 
   // Where the guide is across the page (-1 left, 1 right) and whether it is behind a
   // card: its effects come from there, never hard to one side.
@@ -478,12 +502,8 @@
   // Everything of the guide's let go at once (the sound going to sleep: nothing is left
   // hanging to sound on when it wakes).
   function stopEffects() {
-    jetLoop.stop();
-    jetV = 0;
-    if (jetGain) {
-      jetGain.gain.cancelScheduledValues(0);
-      jetGain.gain.value = 0;
-    }
+    jets.hush();
+    palms.hush();
     for (const one of live.splice(0)) {
       one.src.onended = null;
       try { one.src.stop(); } catch (e) { /* already stopped */ }
@@ -684,7 +704,8 @@
   api.disable = disable;
   api.level = level;
   api.play = play;
-  api.jet = jet;
+  api.jet = jets.set;
+  api.palms = palms.set;
   api.place = place;
 
   btn.hidden = false;
@@ -801,7 +822,7 @@
     get limiter() { return limiter; },
     get voices() { return music.n; },
     get ducked() { return ducked; },
-    get effects() { return { loaded: Object.keys(fx), live: live.length, jet: { v: jetV, voices: jetLoop.n }, pan: panNow, hidden: hidNow }; },
+    get effects() { return { loaded: Object.keys(fx), live: live.length, jet: jets.now, palms: palms.now, pan: panNow, hidden: hidNow }; },
     buses,
     table: SOUND,
   };

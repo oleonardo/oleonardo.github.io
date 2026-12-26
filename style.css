@@ -1960,6 +1960,24 @@ html[data-sound="on"] .sound-bars i {
   font-variant-numeric: tabular-nums;
 }
 
+/* the one the key takes it down to */
+.mark-key {
+  display: none;
+  align-self: center;
+  min-width: 1.7em;
+  padding: 0.12em 0.4em;
+  border: 1px solid var(--amber);
+  border-radius: 3px;
+  color: var(--amber);
+  font-style: normal;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.mark.is-aid .mark-key {
+  display: block;
+}
+
 .mark-arrow {
   position: absolute;
   display: none;
@@ -5201,6 +5219,72 @@ html.gate:is(.gate-3d, :not(.gate-ready)) :is(main, .topbar) {
   background: #000;
 }
 
+/* Who he is, thrown into the air by the guide's visor (avatar-holo.js draws it, over all of
+   this): the frame is only where the picture stands, clear of the guide at the right, and the
+   video in it is what is pressed to hold it. */
+.scene-welcome.is-holo {
+  justify-items: start;
+}
+
+.is-holo .scene-panel {
+  width: min(57vw, (100vh - 200px) * 16 / 9);
+  animation: none;
+}
+
+.is-holo .video-frame {
+  overflow: visible;
+}
+
+.is-holo .video-frame video {
+  opacity: 0;
+  cursor: pointer;
+}
+
+.is-holo:not(.is-closing) .video-frame:has(video:focus-visible) {
+  outline: 2px solid var(--foam);
+  outline-offset: -6px;
+}
+
+.is-holo :is(.hud-rec, .hud-telemetry, .hud-corners) {
+  display: none;
+}
+
+/* (the guide in its corner: over it, as wide as there is, its edges going out of the screen) */
+@media (max-width: 1024px) and (max-aspect-ratio: 1/1) {
+  .scene-welcome.is-holo {
+    justify-items: center;
+    padding-bottom: 30vh;
+  }
+
+  .is-holo .scene-panel {
+    width: 100%;
+  }
+
+  .is-holo .video-frame {
+    margin-inline: -7vw;
+  }
+}
+
+/* (a phone held on its side) */
+@media (max-width: 1024px) and (max-height: 560px) and (min-aspect-ratio: 1/1) {
+  .is-holo .welcome-panel {
+    width: min(56vw, (100vh - 96px) * 16 / 9);
+  }
+}
+
+/* (what is said at the foot of it: at its side of the screen, clear of the guide) */
+.is-holo.is-closing .scene-hint {
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.is-holo .scene-hint {
+  right: 150px;
+  left: calc(clamp(16px, 4vw, 57px) + env(safe-area-inset-left, 0px));
+  line-height: 1.5;
+  text-align: left;
+}
+
 .hud-corners {
   --c: rgba(255, 179, 92, 0.75);
   position: absolute;
@@ -6259,7 +6343,7 @@ html.gate :is(.hud-pod, .nav-link, .eyebrow, .hero-actions, .legend, .scroll-cue
   --dock-w: 104px;
   --dock-h: 132px;
   --dock-l: 64px;
-  --dock-t: 96px;
+  --dock-t: 136px;
   --dock-r: 12px;
   --dock-b: 12px;
   inset: auto calc(max(12px, env(safe-area-inset-right, 0px)) - var(--dock-r)) calc(max(12px, env(safe-area-inset-bottom, 0px)) - var(--dock-b)) auto;

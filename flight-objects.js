@@ -1688,7 +1688,7 @@ export function createObjects({ space, voyage, view, low }) {
     }
     if (byPage) {
       // (moved about by the page: it stands behind wherever that has it)
-      const there = S.kind === 'form' && typing ? false : S.D ? S.D.since > (S.kind === 'film' ? (S.D.el.classList.contains('is-air') ? 0.78 : 0.30) : S.D.el.classList.contains('is-air') ? 0.24 : 0.05) : S.kind === 'case' ? C.near === S.i : S.kind === 'gift' ? C.gift >= 0 : C.free ? false : going ? !C.aside : S.kind === 'form' ? s > 10.05 : s > 5.5 && C.b < 0.5;
+      const there = (S.kind === 'form' && typing) || (S.kind === 'film' && S.D.el.classList.contains('is-holo')) ? false : S.D ? S.D.since > (S.kind === 'film' ? (S.D.el.classList.contains('is-air') ? 0.78 : 0.30) : S.D.el.classList.contains('is-air') ? 0.24 : 0.05) : S.kind === 'case' ? C.near === S.i : S.kind === 'gift' ? C.gift >= 0 : C.free ? false : going ? !C.aside : S.kind === 'form' ? s > 10.05 : s > 5.5 && C.b < 0.5;
       on = text = there ? (S.kind === 'proof' && !going ? (1 - ramp(C.b, 0.1, 0.5)) * (C.page === undefined ? 1 : C.page) : 1) : 0;
       if (S.kind === 'form' && typing) S.on = 0;
       hot = S.kind === 'form' ? 0.4 : S.kind === 'proof' ? (S.i === 2 ? 0.75 : 0.15) : S.kind === 'film' ? 0.8 : 0.6;
