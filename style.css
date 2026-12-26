@@ -2242,63 +2242,15 @@ html[data-sound="on"] .sound-bars i {
   display: none;
 }
 
-/* the phone as the stick: a key where there is one to lean, its sign held as it is */
-.free-hud:not(.has-tilt) .tilt-btn,
-.free-hud:not(.has-help, .is-out) .tilt-btn {
-  display: none;
-}
-
-.tilt-btn {
-  position: relative;
-  min-height: 34px;
-  padding: 0 12px 0 10px;
-  gap: 8px;
-  font-size: 0.66rem;
-  white-space: nowrap;
-}
-
-/* (a very narrow screen: its sign is enough) */
+/* (a very narrow screen: past the start the line would be over the title of the area) */
 @media (max-width: 350px) {
-  .tilt-word {
+  .is-game .free-hud:not(.at-start, .is-out) .flight-help {
     display: none;
-  }
-
-  .free-hud .tilt-btn {
-    padding: 0 12px;
   }
 
   .is-out .flight-help {
     letter-spacing: -0.01em;
   }
-}
-
-/* (what a finger needs) */
-.tilt-btn::before {
-  content: "";
-  position: absolute;
-  inset: -6px -8px;
-}
-
-.tilt-btn b {
-  display: inline-block;
-  min-width: 2.05em;
-  color: var(--mist);
-  font-weight: inherit;
-  text-align: left;
-}
-
-.tilt-btn[aria-pressed="true"] :is(b, .tilt-icon) {
-  color: var(--amber);
-}
-
-.tilt-icon {
-  display: inline-grid;
-  will-change: transform;
-}
-
-.tilt-icon svg {
-  width: 16px;
-  height: 16px;
 }
 
 /* the stick under a thumb (flight-hud.js: createThumb) */
@@ -2745,13 +2697,6 @@ html[data-sound="on"] .sound-bars i {
     gap: 9px;
   }
 
-  /* (a phone on its side has two keys there: next to each other) */
-  .has-key .free-bar {
-    flex-direction: row;
-    align-items: center;
-    gap: 24px;
-  }
-
   .free-bar .flight-help {
     display: none;
   }
@@ -2763,11 +2708,6 @@ html[data-sound="on"] .sound-bars i {
     padding: 3px 9px 2px;
     background: rgba(4, 7, 14, 0.5);
     clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
-  }
-
-  /* (past the start, where there is the key for the phone itself, that is enough) */
-  .is-game .has-tilt:not(.at-start, .is-out) .flight-help {
-    display: none;
   }
 
   .is-out .free-bar .flight-help,

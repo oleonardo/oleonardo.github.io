@@ -19,12 +19,11 @@
 //
 // On a phone it is lighter in the hand: the stick is where the thumb comes down, it slows
 // into its turns, its nose is drawn to the place ahead, and let go of it glides on there and
-// lands. Or the phone itself is the stick ("Inclinar": flight-free.js, createTilt), and a
-// finger held down is more of it.
+// lands.
 import * as THREE from 'three';
 import { createSpace } from './flight-scene.js';
 import { createVoyage, WORLDS, GATE, SUN, START, HOME, GOV, MOON } from './flight-map.js';
-import { createChart, createControls, createTilt, wholeRoad, ringsOf, upThere, behind, SOLID } from './flight-free.js';
+import { createChart, createControls, wholeRoad, ringsOf, upThere, behind, SOLID } from './flight-free.js';
 import { createObjects } from './flight-objects.js';
 import { createAid } from './flight-aid.js';
 import { VESSEL, BULK, ROOM, hullAt } from './flight-ship.js';
@@ -545,7 +544,6 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   let hold = null; // the pointer held down: { x, y, id }; a finger: { touch, x0, y0: where its stick is }
   let soft = false; // flown by touch
   const stick = { x: 0, y: 0 };
-  const tilt = createTilt();
   // (game: it is one, here; long: the place the page is at is longer than the screen, and
   // has its own scroll)
   let game = false, long = false;
@@ -633,7 +631,6 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     }
     soft = coarse.matches;
     if (soft) stickOut(true);
-    tilt.fly(true);
     if (!with1 || off) { sfx('takeoff', { gain: 0.6 }); body.crouch = 0.17; } // (it gathers itself, and springs off)
     controls.flying(true);
     if (api.onFree) api.onFree(true);
@@ -685,7 +682,6 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     out.near = out.here = null;
     out.calm = 0.3; // (the page is on its way there)
     if (pilot) stickOut(false);
-    tilt.fly(false);
     controls.flying(false);
     controls.offer(null);
     choose(null); // (each marked by its own name again)
@@ -1080,13 +1076,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     out.t += dt;
     reframe(upThere(ship.p, upN));
     let mx = key.right - key.left, my = key.up - key.down, go = key.go || key.boost || mx || my ? 1 : 0;
-    if (tilt.on) {
-      // (on its way by itself, it is leant in earnest that takes it over; laid down, nobody
-      // is flying)
-      tilt.step(dt);
-      controls.held(tilt.x, tilt.y);
-      if (!tilt.idle && (!course || Math.hypot(tilt.x, tilt.y) > 0.4 || (hold && !hold.took))) { mx += tilt.x; my += tilt.y; go = 1; }
-    } else if (hold && hold.touch) {
+    if (hold && hold.touch) {
       thumb(hold);
       mx += stick.x;
       my += stick.y;
@@ -1105,7 +1095,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     const thrown = gifts.dash < 0.5; // (all it has, for that long)
     if (thrown && !key.brake) go = 1;
     boostT = Math.max(0, boostT - dt);
-    const fast = key.boost || boostT > 0 || (tilt.on && hold && !hold.took);
+    const fast = key.boost || boostT > 0;
     // (by touch: how; let go of, it glides on a while; how hard it is turned)
     const G = soft && !course ? FLY.soft : FLY, glides = soft && !go && !course && !key.brake && near < 0 && out.moved && out.idle < G.let, hard = Math.min(1, Math.hypot(mx, my));
     if (go) { out.moved = true; out.idle = 0; } else out.idle += dt;
@@ -2825,7 +2815,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // (stacked, the page's text runs over all of it: held down there)
     const under = abroad() ? 1 : O.stacked ? 1 - 0.42 * smooth((s - 5.6) / 0.4) - 0.12 * looking - (s > 10 && s < 11 ? 0.16 * Math.sin(Math.PI * (s - 10)) : 0) : O.tall ? 1 - 0.42 * smooth((s - 10.3) / 0.6) : 1;
     veil += ((O.aside ? 0.5 : 1) * under - veil) * damp(4, idle);
-    objects.step(idle, { s, b: s > 10 ? 4 : clamp(s - 6, 0, 4), phase: O.phase, layer: O.layer, road: O.road, seat: O.seat, shift: O.shift, aside: O.aside, page: coming ? 0 : O.page * (1 - out.page), fade: coming ? 0 : O.page, free: roams(), keys: controls.on && (controls.keyed || controls.leans) ? 1 : 0, help: controls.on && helps ? 1 : 0, offer: controls.on && controls.offered ? 1 : 0, dock: controls.on && bay.on ? 1 : 0, gift: controls.given && gifts.card ? gifts.card.i : -1, marks: mode === 'hand' || (s > 4.5 && s < 5.4 && stage.matches('.is-live.is-pinned')), near: shown && stage.classList.contains('has-near') && warp < 0.02 && mode !== 'inside' && mode !== 'dive' ? near : -1, lens, guide: guideAt() });
+    objects.step(idle, { s, b: s > 10 ? 4 : clamp(s - 6, 0, 4), phase: O.phase, layer: O.layer, road: O.road, seat: O.seat, shift: O.shift, aside: O.aside, page: coming ? 0 : O.page * (1 - out.page), fade: coming ? 0 : O.page, free: roams(), keys: controls.on && controls.keyed ? 1 : 0, help: controls.on && helps ? 1 : 0, offer: controls.on && controls.offered ? 1 : 0, dock: controls.on && bay.on ? 1 : 0, gift: controls.given && gifts.card ? gifts.card.i : -1, marks: mode === 'hand' || (s > 4.5 && s < 5.4 && stage.matches('.is-live.is-pinned')), near: shown && stage.classList.contains('has-near') && warp < 0.02 && mode !== 'inside' && mode !== 'dive' ? near : -1, lens, guide: guideAt() });
     panel.step(idle);
     panel.paint();
     playKey.step(idle);
@@ -2833,7 +2823,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     recLamp.paint();
     if (fireKey) fireKey.paint();
     if (dashKey && got('thrust')) dashKey.paint();
-    if (thumbs) { thumbs.paint(); thumbs.at(mode === 'hand' && !tilt.on && hold && hold.touch && hold.dx !== undefined ? hold : null, STICK, stick.x, stick.y); }
+    if (thumbs) { thumbs.paint(); thumbs.at(mode === 'hand' && hold && hold.touch && hold.dx !== undefined ? hold : null, STICK, stick.x, stick.y); }
     // (a change of its size empties the picture: only ever right before it is drawn again)
     watch(dt);
     thro1 = through1();
@@ -3035,15 +3025,6 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     onNear() { if (controls.offered) land(controls.offered); },
     onReset(e) { if (e.detail) e.currentTarget.blur(); askReset(); },
     onOff(e) { if (e.detail) e.currentTarget.blur(); if (aboard()) takeOff(); },
-    // The phone as the stick, from there on; and not any more.
-    async onTilt(e) {
-      if (e.detail) controls.tilt.blur(); // (tapped, it does not keep the keyboard)
-      if (tilt.on) { if (mode === 'hand') tilt.stop(); else takeOff(); say(); return; }
-      const how = await tilt.start();
-      if (how !== 'ok') { note = { t: how === 'no' ? 'Sem acesso ao movimento: guie com o dedo' : 'Este aparelho não informa a inclinação', till: clock + 5 }; controls.live.textContent = note.t; say(); return; }
-      if (mode !== 'hand') takeOff();
-      say();
-    },
   });
   let note = null; // (something else to say for a moment: { t, till })
   const { help, live } = controls;
@@ -3053,7 +3034,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   const bar = make('div', 'flight-bar');
   bar.append(route);
   stage.append(bar);
-  const deckEl = stage.querySelector('.deck'), keepOff = [stage.querySelector('.work-head'), deckEl, route, help, controls.key, controls.tilt, controls.near, controls.fire, controls.dash, controls.gift, controls.dock];
+  const deckEl = stage.querySelector('.deck'), keepOff = [stage.querySelector('.work-head'), deckEl, route, help, controls.key, controls.near, controls.fire, controls.dash, controls.gift, controls.dock];
   nodes.forEach((n) => {
     const cta = n.querySelector('.cta');
     n.ctaWas = cta.textContent;
@@ -3122,8 +3103,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     };
     const line = note ? note.t : mode === 'hand'
       ? lost ? 'Longe demais: voltando para a rota'
-        : course ? `Rota: ${course.to.name} · ${touch ? (tilt.on ? 'incline para pilotar' : 'arraste para pilotar') : 'role para acelerar'}`
-          : touch ? (tilt.on ? 'Incline para guiar · segure a tela: turbo' : near >= 0 && !(out.face === near) ? 'Solte e ele para aqui' : 'Arraste para guiar · solte para parar') : byHand(`role ${game ? 'para a próxima parada' : 'a página para pousar'}`)
+        : course ? `Rota: ${course.to.name} · ${touch ? 'arraste para pilotar' : 'role para acelerar'}`
+          : touch ? (near >= 0 && !(out.face === near) ? 'Solte e ele para aqui' : 'Arraste para guiar · solte para parar') : byHand(`role ${game ? 'para a próxima parada' : 'a página para pousar'}`)
       : landing && landing.first ? ''
       : aboard() ? (touch ? '' : `${WASD} para decolar`)
       : mode === 'home' ? (!landing.name ? 'Voltando para a página' : touch || landing.late ? `Pousando: ${landing.name}` : [`Pousando: ${landing.name} · ${WASD} para assumir`, `Pousando: ${landing.name}`])
@@ -3134,9 +3115,6 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // over an area with text of its own, in short)
     const h = mode === 'hand' || mode === 'home' || over2 || (touch ? game && s < 4.98 : game || (!O_stacked && s < 0.3));
     controls.keep(!game);
-    // (nor over the words of the contact, come down to)
-    controls.lean(touch && tilt.can && !(landing && (landing.first || (landing.late && landing.s > 10.4))) && (game || mode === 'hand'));
-    controls.tilting(tilt.on, mode === 'hand');
     if (h !== helps) { helps = h; controls.root.classList.toggle('has-help', h); }
     const first1 = s < 0.6 && !abroad();
     if (first1 !== starts) { starts = first1; controls.root.classList.toggle('at-start', first1); }
@@ -3342,7 +3320,6 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   });
   hear(window, 'keyup', (e) => { const k = KEYS[e.code]; if (k) key[k] = 0; letOff(e.code); });
   hear(window, 'blur', freeHands);
-  hear(window, 'orientationchange', () => tilt.zero());
   let press = null, held = false; // (held: the press under way was a hold, no click)
   // (what has a use of its own, and, till it is in the air, whatever there is to read)
   const USES = 'a, button:not(.mark, .avatar-hit), .project-card, dialog, .sound-gate', FORMS = `${USES}, input, textarea, select, label, .terminal, .seat-panel, .topbar`, READS = `${USES}, .avatar-hit, input, textarea, select, label, form, .tl-card, .terminal, .seat-panel, .phase, .layer, .level, .proof, p, h1, h2, h3, h4, .topbar, .footer`;
@@ -3445,7 +3422,6 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       recLamp.drop();
       if (abroad() && api.onFree) api.onFree(false);
       document.documentElement.classList.remove('is-pilot', 'is-held');
-      tilt.stop();
       controls.drop();
       for (const n of [layer, bar]) n.remove();
       for (const n of nodes) { n.classList.remove('is-active'); n.querySelector('.cta').textContent = n.ctaWas; const h = n.querySelector('.flight-hint'); if (h) h.remove(); }
@@ -3462,7 +3438,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     furnish(dom) { objects.furnish({ ...dom, gift: controls.gift, dock: controls.dock }); objects.lay(); }, relay: objects.lay, letGo: objects.free, send: objects.send,
     // the pad on the screen: { x, y } and how large it is to what it was at rest
     pad() { const T = objects.things.find((q) => q.name === 'pad'); if (!T.o) return null; project(T.top, a); return { x: (a.x * 0.5 + 0.5) * view.w, y: (0.5 - a.y * 0.5) * view.h, z: a.z, d: T.d }; },
-    dbg: { tilt, stick, gaze, gun, trigger, letOff, gifts, relics, evo, weather, dash, space, get hold() { return hold; }, aimAt(p) { a.subVectors(p, ship.p); ship.yaw = cam.yaw = yawOf(a); ship.pitch = cam.pitch = pitchOf(a); }, E, out, chart, marked, controls, takeOff, land, voyageAt, get landing() { return landing; }, get pass() { return pass; }, GATE, aid, aid3, objects, ship, cam, lens, cut, voyage, space, key, quality, view, slot, get leg() { return leg; }, get course() { return course; }, get ways() { return ways; }, get clock() { return clock; } },
+    dbg: { stick, gaze, gun, trigger, letOff, gifts, relics, evo, weather, dash, space, get hold() { return hold; }, aimAt(p) { a.subVectors(p, ship.p); ship.yaw = cam.yaw = yawOf(a); ship.pitch = cam.pitch = pitchOf(a); }, E, out, chart, marked, controls, takeOff, land, voyageAt, get landing() { return landing; }, get pass() { return pass; }, GATE, aid, aid3, objects, ship, cam, lens, cut, voyage, space, key, quality, view, slot, get leg() { return leg; }, get course() { return course; }, get ways() { return ways; }, get clock() { return clock; } },
   };
   guide.sun = SUN;
   resize(window.innerWidth, window.innerHeight);
