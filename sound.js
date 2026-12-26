@@ -72,7 +72,7 @@
       chain: { gain: 0.34, cool: 0.4, vary: 0.04 },
       'jet-off': { gain: 0.4, cool: 0.6 },
       // stopping itself with its hands (flight.js, stepBrake)
-      'palm-brake': { file: 'jet-burst', gain: 0.44, cool: 0.3, vary: 0.04 },
+      'palm-brake': { gain: 0.5, cool: 0.3, vary: 0.04 },
       'phones-gather': { gain: 0.3, cool: 0.5, edge: true },
       'phones-clamp': { gain: 0.3, cool: 0.5, edge: true },
       'phones-away': { gain: 0.3, cool: 0.5, edge: true },
@@ -88,9 +88,9 @@
     },
     // The jetpack: a loop under the one-shots, as loud and as bright as the thrust
     // (lo, hi: where its low-pass sits with the jets barely lit and at full burn).
-    // And the jets in its palms, when it is them that hold it (pass: thinner than those).
+    // And the jets in its palms, when it is them that hold it: brighter, and under those.
     jet: { id: 'jet-loop', gain: 0.34, xfade: 0.6, lo: 420, hi: 5200 },
-    palms: { id: 'jet-loop', gain: 0.42, xfade: 0.6, lo: 1500, hi: 700, pass: 'highpass' },
+    palms: { id: 'palm-loop', gain: 0.34, xfade: 0.6, lo: 1100, hi: 8000 },
   };
   const KEY = 'abissal_sound';
   const RATE = 44100; // the sample rate the audio files are made at
@@ -384,7 +384,7 @@
   }
   function loadEffects(edgeOnly) {
     for (const id of Object.keys(SOUND.fx)) if (!edgeOnly || SOUND.fx[id].edge) loadFx(id);
-    if (!edgeOnly) loadFx(SOUND.jet.id);
+    if (!edgeOnly) for (const J of [SOUND.jet, SOUND.palms]) loadFx(J.id);
   }
 
   const live = []; // the one-shots sounding now
@@ -446,7 +446,7 @@
         gain = ctx.createGain();
         gain.gain.value = 0;
         tone = ctx.createBiquadFilter();
-        tone.type = J.pass || 'lowpass';
+        tone.type = 'lowpass';
         tone.Q.value = 0.6;
         tone.frequency.value = J.lo;
         tone.connect(gain);

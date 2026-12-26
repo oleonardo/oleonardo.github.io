@@ -469,7 +469,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       const hit = ramp(B.from, 20, 300);
       shake = Math.max(shake, 0.12 + 0.4 * hit);
       body.v.give += 1.6 * hit;
-      sfx('palm-brake', { gain: 0.35 + 0.65 * hit, rate: 1.22 });
+      sfx('palm-brake', { gain: 0.35 + 0.65 * hit });
     }
     // (nothing pushes it any more, and then its hands do, back: its feet fly on ahead)
     if (on && B.t < 0.32) body.v.tilt -= ramp(B.from, 20, 200) * (B.t < BRAKE.cut ? 24 : 15) * dt;
