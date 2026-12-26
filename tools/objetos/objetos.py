@@ -2,8 +2,8 @@
 # their own. Sizes are its own; flight-objects.js says how big and where each one stands.
 from kit import *
 
-ALL = ['wheel', 'forge', 'comb', 'mind', 'drone', 'gate', 'decks', 'levels', 'table', 'dish', 'pad', 'slate', 'key', 'bits', 'relic']
-REACH = {'wheel': 2.6, 'forge': 2.0, 'comb': 2.2, 'mind': 2.4, 'drone': 0.5, 'gate': 1.4, 'decks': 1.6, 'levels': 1.4, 'table': 1.2, 'dish': 2.2, 'pad': 1.6, 'slate': 0.25, 'key': 0.16, 'bits': 0.16, 'relic': 0.45}  # how far around a point looks for what shades it
+ALL = ['wheel', 'forge', 'comb', 'mind', 'drone', 'gate', 'decks', 'levels', 'table', 'dish', 'pad', 'slate', 'key', 'bits', 'relic', 'nave']
+REACH = {'wheel': 2.6, 'forge': 2.0, 'comb': 2.2, 'mind': 2.4, 'drone': 0.5, 'gate': 1.4, 'decks': 1.6, 'levels': 1.4, 'table': 1.2, 'dish': 2.2, 'pad': 1.6, 'slate': 0.25, 'key': 0.16, 'bits': 0.16, 'relic': 0.45, 'nave': 1.7}  # how far around a point looks for what shades it
 
 
 def sectors(n, M, r0, r1, nr, na, a0=0.0, a1=TAU, gap=0.035, thick=(0.03, 0.09), mats=((WHITE, 8), (GRAPHITE, 2), (METAL, 1)), skip=0.05, seg=3, bevel=0.018):
@@ -1241,3 +1241,301 @@ def relic():
     out += hearts + [n]
     for i, n in enumerate(out[2:]): n.origin = Vector(((i + 1) * 9.0, 0, 0))
     return out
+
+
+# ---------------------------------------------------------------------------
+# The ship out there (flight-ship.js): the guide lands on her, and only there is it put back
+# as it was made. Bow at +x, her deck at z = 0 with the landing ring forward, the hangar and
+# the bridge aft of it, an engine out on a wing at either side. Two arms stand by the ring.
+# ---------------------------------------------------------------------------
+NAVE = dict(pad=5.6, ring=3.3, arm=(2.05, 1.95))
+
+def sheet(n, A, B, C, D, least=0.8, gap=0.035, thick=(0.03, 0.09), mats=((WHITE, 8), (GRAPHITE, 2), (METAL, 1)), skip=0.05, bevel=0.02, edge=0.05):
+    """plates over any four-cornered side: A to B along it, A to D up it, facing (B - A) x (D - A)"""
+    R = n.rnd
+    A, B, C, D = (Vector(p) for p in (A, B, C, D))
+    bag = [m for m, k in mats for _ in range(k)]
+    U, V = ((B - A).length + (C - D).length) / 2, ((D - A).length + (C - B).length) / 2
+    N = (C - A).cross(D - B).normalized()
+    at = lambda u, v: A.lerp(B, u).lerp(D.lerp(C, u), v)
+    if U < 0.12 or V < 0.12: return
+    for x0, y0, x1, y1 in n.cells(edge, edge, U - edge, V - edge, least):
+        if R.random() < skip or x1 - x0 < 0.08 + gap or y1 - y0 < 0.08 + gap: continue
+        t, m = R.uniform(*thick), R.choice(bag)
+        b, g = min(bevel, t * 0.8), gap / 2
+        b2 = bmesh.new()
+        rows = [[b2.verts.new(at(x / U, y / V) + N * z) for x, y in ((x0 + e, y0 + e), (x1 - e, y0 + e), (x1 - e, y1 - e), (x0 + e, y1 - e))] for e, z in ((g, 0), (g, t - b), (g + b, t))]
+        for P, Q in zip(rows, rows[1:]):
+            for i in range(4): b2.faces.new((P[i], P[(i + 1) % 4], Q[(i + 1) % 4], Q[i]))
+        b2.faces.new(rows[-1])
+        n._take(b2, Matrix(), m)
+
+
+def shell(n, secs, least=0.9, bare=(), core=GRAPHITE, **kw):
+    """a body out of its cross-sections, stern to bow, its plates on: secs: [(x, [(y, z)...])], each
+    outline the same way round (clockwise seen from the bow); bare: the sides left without"""
+    R = [[n.bm.verts.new((x, y, z)) for y, z in P] for x, P in secs]
+    m = len(R[0])
+    n.bm.faces.new(R[0][::-1]).material_index = core
+    n.bm.faces.new(R[-1]).material_index = core
+    for A, B in zip(R, R[1:]):
+        for i in range(m):
+            q = (A[i], B[i], B[(i + 1) % m], A[(i + 1) % m])
+            if (q[0].co - q[3].co).length < 1e-5 and (q[1].co - q[2].co).length < 1e-5: continue
+            n.bm.faces.new(q).material_index = core
+            if i in bare: continue
+            sheet(n, q[0].co, q[1].co, q[2].co, q[3].co, least, **kw)
+
+
+def nave():
+    I, X = Matrix(), RY(math.pi / 2)  # (X: z along her, toward the bow)
+    PX, PR = NAVE['pad'], NAVE['ring']
+    # ---- the hull ----
+    h = Node('hull', 301)
+    six = lambda a, b, c, zt, zc, zk: [(a, zt), (b, zc), (c, zk), (-c, zk), (-b, zc), (-a, zt)]
+    S = [(-15.2, 3.3, 4.0, 2.4, -0.35, -1.7, -3.1), (-12.6, 4.3, 5.1, 3.5, -0.22, -1.7, -3.6), (-4.0, 4.9, 5.7, 4.1, -0.22, -1.6, -3.7),
+         (5.6, 4.9, 5.6, 4.1, -0.22, -1.5, -3.3), (10.4, 4.5, 5.1, 3.5, -0.22, -1.4, -2.8), (12.4, 3.5, 4.1, 2.6, -0.24, -1.3, -2.3)]
+    shell(h, [(q[0], six(*q[1:])) for q in S], 0.95, bare=(5,), skip=0.035, mats=((WHITE, 11), (GRAPHITE, 3), (METAL, 1)))
+    side = lambda x: next(((A, B, (x - A[0]) / (B[0] - A[0])) for A, B in zip(S, S[1:]) if A[0] <= x <= B[0]))
+    def flank(x, sg, v):
+        """a frame on her side, above the chine: x along her, v from the chine (0) to the deck (1)"""
+        A, B, u = side(x)
+        q = [A[i] + (B[i] - A[i]) * u for i in range(7)]
+        p = Vector((x, sg * (q[2] + (q[1] - q[2]) * v), q[5] + (q[4] - q[5]) * v))
+        d = Vector((B[0] - A[0], sg * ((B[2] - A[2]) * (1 - v) + (B[1] - A[1]) * v), 0)).normalized()
+        w = Vector((0, sg * (q[1] - q[2]), q[4] - q[5])).normalized()
+        nrm = d.cross(w).normalized() if sg < 0 else w.cross(d).normalized()
+        M = Matrix((d, nrm.cross(d), nrm)).transposed().to_4x4()
+        M.translation = p + nrm * 0.075
+        return M
+    for sg in (1, -1):
+        # her windows, two rows of them aft and one forward; a line of light along the chine
+        for x, v, k in ((-9.6, 0.66, 9), (-9.9, 0.28, 7), (-3.4, 0.62, 10), (-0.4, 0.28, 6), (6.9, 0.52, 7)): h.windows(flank(x, sg, v), k, 0.34, 0.17, 0.24, 0.74)
+        for x in (-13.7, -6.6, 1.4, 7.0): h.lamp(flank(x, sg, 0.045), 1.5, 0.075)
+        # a hatch and a port, and what stands off her
+        h.port(flank(-6.7, sg, 0.42) @ T(0, 0, 0.02), 0.46)
+        h.hatch(flank(1.9, sg, 0.52), 0.40)
+        for x in (-12.2, 3.6, 9.6): h.clutter(flank(x, sg, 0.42), 1.1, 0.8, 9, (0.12, 0.42), (0.05, 0.2))
+        # the tanks slung under the chine
+        for x in (-7.4, -1.0, 1.9):
+            F = T(x, sg * 4.95, -3.05)
+            h.lathe(F @ X, [(0, -1.25, FOIL), (0.42, -1.1, FOIL), (0.62, -0.72, FOIL), (0.62, 0.72, FOIL), (0.42, 1.1, FOIL), (0, 1.25, FOIL)], 20)
+            for z in (-0.6, 0.6): h.lathe(F @ X, [(0.60, z - 0.06, METAL), (0.68, z - 0.05, METAL), (0.68, z + 0.05, METAL), (0.60, z + 0.06, METAL)], 20)
+            for z in (-0.6, 0.6): h.bar((x + z, sg * 4.5, -3.0), (x + z, sg * 5.1, -2.2), 0.14, GRAPHITE, 0.02)
+    # under her: the keel, what is bolted on to it, and her belly lamps
+    h.box(T(-3.4, 0, -3.8), 14.5, 2.4, 0.5, GRAPHITE, 0.16)
+    h.skin(T(-3.4, 0, -4.05) @ RX(math.pi), 13.9, 2.1, 0.7)
+    for x in (-8.5, -3.2, 2.0): h.clutter(T(x, 0, -3.62) @ RX(math.pi), 3.0, 6.4, 18, (0.2, 0.7), (0.1, 0.36))
+    for x in (-8.6, 1.2):
+        h.lathe(T(x, 0, -4.05) @ RX(math.pi), [(1.0, 0, WHITE), (1.0, 0.16, WHITE), (0.86, 0.22, GRAPHITE), (0.80, 0.14, AMBER), (0.66, 0.12, GRAPHITE), (0.60, 0.04, DARK), (0, 0.04, DARK)], 40)
+    # her bow: cut off square, two jaws ahead of it, and what she sees by held between them
+    h.lathe(T(12.35, 0, -1.25) @ X, [(1.25, -0.2, GRAPHITE), (1.25, 0.16, WHITE), (1.12, 0.30, WHITE), (0.98, 0.30, AMBER), (0.90, 0.26, GRAPHITE), (0.82, 0.10, METAL), (0.34, 0.10, METAL), (0.30, 0.62, METAL), (0.20, 0.74, COLD), (0, 0.78, COLD)], 48)
+    for k in range(8): h.box(T(12.35, 0, -1.25) @ X @ RZ(TAU * k / 8) @ T(0.60, 0, 0.13), 0.36, 0.06, 0.12, GRAPHITE, 0.01)
+    for sg in (1, -1):
+        jaw = lambda c, w, zt, zm, zk: [(sg * c + q[0] * w, q[1]) for q in ((0.62, zt), (1.0, zm), (0.72, zk), (-0.72, zk), (-1.0, zm), (-0.62, zt))]
+        J = [(10.9, 3.35, 1.30, -0.30, -1.25, -2.45), (13.4, 3.15, 1.24, -0.34, -1.20, -2.20), (16.4, 2.75, 0.92, -0.55, -1.15, -1.85), (17.9, 2.52, 0.52, -0.80, -1.12, -1.55)]
+        shell(h, [(q[0], jaw(*q[1:])) for q in J], 0.62, skip=0.03, mats=((WHITE, 11), (GRAPHITE, 3), (METAL, 1)))
+        h.box(T(17.95, sg * 2.52, -1.15), 0.22, 0.62, 0.42, GRAPHITE, 0.06)
+        h.box(T(18.07, sg * 2.52, -1.15), 0.05, 0.42, 0.12, AMBER, 0.01)
+        for a, b in zip(J[:3], J[1:]):
+            for q in (1, -1):
+                p0, p1 = Vector((a[0], sg * a[1] + q * (a[2] + 0.07), a[4])), Vector((b[0], sg * b[1] + q * (b[2] + 0.07), b[4]))
+                h.box(along((p0 + p1) / 2, p1 - p0), 0.10, 0.10, (p1 - p0).length - 0.24, GRAPHITE, 0.02)
+                h.box(along((p0 + p1) / 2 + Vector((0, q * 0.04, 0)), p1 - p0), 0.05, 0.07, (p1 - p0).length * 0.62, AMBER, 0.008)
+        h.clutter(T(13.9, sg * 3.1, -0.37), 2.2, 1.1, 9, (0.12, 0.4), (0.06, 0.2))
+        h.truss((13.2, 0, -1.25), (13.9, sg * 1.95, -1.25), 0.3, 3, 0.03, METAL)
+
+    # ---- the deck ----
+    d = Node('deck', 302)
+    edge = [(-1.9, 5.15), (6.0, 5.15), (10.4, 4.75), (12.75, 3.55)]
+    out = [(x, -y) for x, y in edge] + [(x, y) for x, y in reversed(edge)]
+    d.plate(T(0, 0, -0.24), out, 0.20, GRAPHITE, 0.05)
+    wide = lambda x: next((a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]) for a, b in zip(edge, edge[1:]) if a[0] <= x <= b[0]), 0)
+    # its plates: small and well fitted, clear of the ring and of the edge
+    bag = [GRAPHITE] * 9 + [WHITE] * 2 + [METAL]
+    for x0, y0, x1, y1 in d.cells(-1.85, -4.9, 12.65, 4.9, 0.62):
+        far = max(abs(y0), abs(y1))
+        if far > min(wide(x0), wide(min(12.75, x1))) - 0.30: continue
+        nx, ny = max(x0, min(PX, x1)), max(y0, min(0, y1))
+        if math.hypot(nx - PX, ny) < PR + 0.72: continue
+        t = d.rnd.uniform(0.035, 0.05)
+        d.box(T((x0 + x1) / 2, (y0 + y1) / 2, -0.04 + t / 2), x1 - x0 - 0.03, y1 - y0 - 0.03, t, d.rnd.choice(bag), 0.012)
+    # the ring: a drum let into it, lights round it, the mark in the middle
+    P = T(PX, 0, 0)
+    d.lathe(P, [(0, -0.02, GRAPHITE), (PR + 0.70, -0.02, GRAPHITE), (PR + 0.70, -0.06, GRAPHITE)], 72)
+    sectors(d, P @ T(0, 0, -0.02), PR + 0.12, PR + 0.68, 1, 40, seg=2, skip=0.0, gap=0.03, thick=(0.035, 0.045), mats=((WHITE, 9), (GRAPHITE, 1)))
+    for k in range(24):
+        a = TAU * k / 24
+        d.lathe(P, [(PR - 0.10, -0.02, GRAPHITE), (PR - 0.10, 0.025, GRAPHITE), (PR - 0.06, 0.035, AMBER), (PR + 0.03, 0.035, GRAPHITE), (PR + 0.07, 0.025, GRAPHITE), (PR + 0.07, -0.02, GRAPHITE)], 4, AMBER, a + 0.03, a + TAU / 24 - 0.03)
+    sectors(d, P @ T(0, 0, -0.02), 1.62, PR - 0.14, 2, 24, seg=3, skip=0.0, gap=0.028, thick=(0.025, 0.035), mats=((GRAPHITE, 7), (METAL, 2)))
+    d.lathe(P, [(1.36, -0.02, METAL), (1.36, 0.028, METAL), (1.40, 0.036, METAL), (1.54, 0.036, METAL), (1.58, 0.028, METAL), (1.58, -0.02, METAL)], 64)
+    sectors(d, P @ T(0, 0, -0.02), 0.62, 1.32, 1, 12, seg=5, skip=0.0, gap=0.028, thick=(0.028, 0.032), mats=((WHITE, 1),))
+    d.lathe(P, [(0.0, 0.012, GRAPHITE), (0.42, 0.012, GRAPHITE), (0.45, 0.024, AMBER), (0.52, 0.024, GRAPHITE), (0.58, 0.0, GRAPHITE)], 48)
+    # what leads in to it: chevrons from the bow, a run of lamps down either side
+    for i in range(3):
+        x = 12.2 - i * 0.82
+        for sg in (1, -1): d.box(T(x, sg * 0.30, 0.022) @ RZ(sg * 0.72), 0.78, 0.13, 0.03, AMBER, 0.008)
+    d.box(T(12.78, 0, -0.14), 0.20, 6.9, 0.24, WHITE, 0.06)
+    d.box(T(12.89, 0, -0.13), 0.03, 4.6, 0.07, AMBER, 0.01)
+    x = -1.2
+    while x < 12.4:
+        for sg in (1, -1):
+            y = wide(x) - 0.17
+            d.box(T(x, sg * y, 0.02), 0.62, 0.20, 0.11, WHITE, 0.03)
+            d.box(T(x, sg * y, 0.08), 0.30, 0.07, 0.03, AMBER, 0.008)
+        x += 1.42
+    for a, b in zip(edge, edge[1:]):
+        for sg in (1, -1): d.box(along(((a[0] + b[0]) / 2, sg * (a[1] + b[1]) / 2, -0.15), (b[0] - a[0], sg * (b[1] - a[1]), 0)), 0.22, 0.16, math.hypot(b[0] - a[0], b[1] - a[1]) - 0.06, WHITE, 0.05)
+    # where the arms stand, and what is stowed about it
+    for sg in (1, -1):
+        d.cyl(T(PX - 0.9, sg * 4.32, -0.02), 0.44, 0.16, 28, WHITE, 0.03)
+        d.cyl(T(PX - 0.9, sg * 4.32, 0.13), 0.33, 0.05, 28, AMBER, 0.01)
+        R = d.rnd
+        for i, (x, w) in enumerate(((0.1, 0.9), (1.15, 0.7), (-0.95, 0.8))):
+            H = R.uniform(0.45, 0.8)
+            d.box(T(x, sg * 4.15, H / 2), w, 0.72, H, [WHITE, COPPER, GRAPHITE][i], 0.05)
+            d.box(T(x, sg * 4.15, H), w * 0.7, 0.5, 0.05, GRAPHITE, 0.02)
+            d.box(T(x, sg * 3.785, H * 0.55), w * 0.6, 0.03, 0.07, AMBER, 0.006)
+        d.tube([(-0.4, sg * 3.55, 0.03), (0.8, sg * 3.5, 0.05), (2.0, sg * 3.9, 0.05), (3.2, sg * 4.3, 0.05), (PX - 1.3, sg * 4.32, 0.06)], 0.045, 7, COPPER)
+        d.tube([(-0.4, sg * 3.42, 0.03), (0.8, sg * 3.36, 0.05), (2.0, sg * 3.76, 0.05), (3.2, sg * 4.18, 0.05), (PX - 1.3, sg * 4.22, 0.06)], 0.03, 6, METAL)
+
+    # ---- aft: the hangar, the bridge over it, what drives her ----
+    t = Node('tower', 303)
+    W, H0, x0, x1 = 2.55, 2.75, -7.4, -1.75  # (its mouth: half as wide, as high; from the back of it to the front)
+    for sg in (1, -1):
+        wall = [(x0 - 4.4, sg * W), (x1, sg * W), (x1, sg * 3.75), (x1 - 1.0, sg * 4.35), (x0 - 3.2, sg * 4.35), (x0 - 4.4, sg * 3.5)]
+        t.plate(T(0, 0, -0.1), wall if sg > 0 else wall[::-1], H0 + 0.1, GRAPHITE, 0.05)
+        a, b = (x1 - 1.0, sg * 4.35), (x0 - 3.2, sg * 4.35)
+        q = [(b[0], b[1], 0.05), (a[0], a[1], 0.05), (a[0], a[1], H0), (b[0], b[1], H0)]
+        sheet(t, *(q if sg < 0 else [q[1], q[0], q[3], q[2]]), 0.8)
+        q = [(x1 - 1.0, sg * 4.35, 0.05), (x1, sg * 3.75, 0.05), (x1, sg * 3.75, H0), (x1 - 1.0, sg * 4.35, H0)]
+        sheet(t, *(q if sg < 0 else [q[1], q[0], q[3], q[2]]), 0.6)
+        t.windows(T(-6.6, sg * 4.44, 1.95) @ RX(-sg * math.pi / 2) @ (I if sg < 0 else RZ(math.pi)), 9, 0.36, 0.18, 0.26, 0.8)
+        t.lamp(T(-6.6, sg * 4.44, 0.62) @ RX(-sg * math.pi / 2), 2.4, 0.08)
+        # the jamb of its mouth
+        t.box(T(x1 + 0.10, sg * (W + 0.42), H0 / 2), 0.42, 0.84, H0, WHITE, 0.08, 2)
+        t.box(T(x1 + 0.325, sg * (W + 0.13), H0 / 2), 0.03, 0.09, H0 - 0.5, AMBER, 0.01)
+        for k in range(4): t.box(T(x1 + 0.32, sg * (W + 0.55), 0.35 + k * 0.62) @ RX(sg * 0.7), 0.03, 0.42, 0.10, GRAPHITE if k & 1 else AMBER, 0.008)
+        # inside: its ribs, and the lamps along its walls
+        for k in range(5):
+            x = x1 - 0.7 - k * 1.05
+            t.box(T(x, sg * (W - 0.08), H0 / 2), 0.20, 0.20, H0, METAL, 0.03)
+            t.box(T(x - 0.52, sg * (W - 0.02), 1.55), 0.62, 0.05, 0.10, AMBER, 0.01)
+            t.box(T(x - 0.52, sg * (W - 0.12), 0.35), 0.78, 0.28, 0.62, [GRAPHITE, WHITE, COPPER][k % 3], 0.04)
+            t.box(T(x, sg * (W - 0.46), H0 - 0.34) @ RX(sg * 0.785), 0.16, 0.95, 0.12, METAL, 0.02)
+    # its roof, its back wall and the door in that
+    t.box(T((x0 + x1) / 2, 0, H0 + 0.16), x1 - x0 + 0.1, 2 * W + 0.4, 0.34, GRAPHITE, 0.05)
+    for k in range(5): t.lamp(T(x1 - 1.22 - k * 1.05, 0, H0 - 0.02) @ RX(math.pi) @ RZ(math.pi / 2), 2.2, 0.10)
+    t.box(T(x0 - 0.2, 0, H0 / 2), 0.4, 2 * W, H0, GRAPHITE, 0.05)
+    t.box(T(x0 + 0.05, 0, 1.0), 0.12, 1.7, 2.0, METAL, 0.05)
+    for sg in (1, -1): t.box(T(x0 + 0.12, sg * 0.40, 0.98), 0.08, 0.74, 1.8, WHITE, 0.04)
+    t.box(T(x0 + 0.14, 0, 2.28), 0.08, 1.5, 0.14, AMBER, 0.02)
+    for sg in (1, -1): t.windows(T(x0 + 0.02, sg * 1.75, 1.75) @ RZ(math.pi / 2) @ RX(math.pi / 2), 3, 0.34, 0.2, 0.3, 1.0)
+    t.box(T((x0 + x1) / 2, 0, -0.02), x1 - x0, 2 * W, 0.06, METAL, 0.01)
+    # the lintel over the mouth
+    t.box(T(x1 + 0.10, 0, H0 + 0.24), 0.50, 2 * W + 1.9, 0.66, WHITE, 0.10, 2)
+    t.box(T(x1 + 0.37, 0, H0 + 0.02), 0.04, 2 * W - 0.2, 0.09, AMBER, 0.01)
+    t.box(T(x1 + 0.36, 0, H0 + 0.32), 0.05, 2.6, 0.26, GRAPHITE, 0.03)
+    for k in range(3): t.box(T(x1 + 0.395, (k - 1) * 0.62, H0 + 0.32), 0.03, 0.34, 0.10, AMBER, 0.01)
+    # the bridge: set back, its glass leaning out over the deck
+    z = H0 + 0.33
+    B = [(-11.6, 2.4, 3.3, z, z + 0.7, z + 1.5), (-9.0, 2.9, 3.9, z, z + 0.8, z + 2.0), (-3.9, 2.9, 3.8, z, z + 0.8, z + 2.0), (-3.05, 2.5, 3.1, z, z + 0.8, z + 0.85)]
+    shell(t, [(x, [(a * 0.86, c), (b, m), (a, l), (-a, l), (-b, m), (-a * 0.86, c)]) for x, a, b, l, m, c in B[:3]], 0.7, bare=(2,), skip=0.03)
+    # (its face: two rows of slabs, and the glass between)
+    for k in range(9):
+        y = (k - 4) * 0.70
+        q = 0.10 * abs(k - 4) ** 1.5
+        F = T(-3.72 - q, y, 0) @ RZ(-0.075 * (k - 4) * 1.0)
+        t.box(F @ T(0.10, 0, z + 0.34), 0.62, 0.70, 0.68, WHITE if k & 1 else GRAPHITE, 0.05)
+        t.box(F @ T(0.16, 0, z + 1.14) @ RY(0.30), 0.34, 0.70, 0.90, GRAPHITE, 0.03)
+        t.box(F @ T(0.34, 0, z + 1.16) @ RY(0.30), 0.06, 0.58, 0.72, WINDOW, 0.02)
+        t.box(F @ T(0.14, 0, z + 1.80), 0.90, 0.71, 0.34, WHITE, 0.07)
+    t.box(T(-3.0, 0, z + 1.80), 0.05, 1.7, 0.08, AMBER, 0.01)
+    # on its roof: a second step, the mast, what it listens with
+    r = z + 2.0
+    shell(t, [(-10.0, [(1.4, r + 0.7), (1.9, r + 0.3), (1.9, r - 0.05), (-1.9, r - 0.05), (-1.9, r + 0.3), (-1.4, r + 0.7)]), (-5.6, [(1.2, r + 0.9), (1.6, r + 0.4), (1.6, r - 0.05), (-1.6, r - 0.05), (-1.6, r + 0.4), (-1.2, r + 0.9)])], 0.6, bare=(2,))
+    t.windows(T(-5.52, 0, r + 0.42) @ RZ(math.pi / 2) @ RX(math.pi / 2), 5, 0.36, 0.2, 0.22, 1.0)
+    t.lathe(T(-9.0, 0, r + 0.72), [(1.0, -0.1, GRAPHITE), (1.0, 0.14, WHITE), (0.92, 0.22, WHITE), (0.84, 0.22, AMBER), (0.80, 0.20, GRAPHITE), (0.76, 0.34, WHITE), (0.62, 0.62, WHITE), (0.40, 0.82, WHITE), (0.16, 0.92, GRAPHITE), (0, 0.93, GRAPHITE)], 40)
+    for sg in (1, -1): t.whip(T(-5.9, sg * 1.2, r + 0.75), 1.1, 0.014)
+    t.dish(T(-6.7, 0.0, r + 1.25) @ RY(0.75), 0.75)
+    t.cyl(T(-6.7, 0, r + 0.75), 0.16, 0.5, 14, METAL, 0.02)
+    t.clutter(T(-10.7, 0, z + 1.5), 1.2, 3.0, 14, (0.14, 0.5), (0.08, 0.34))
+    # behind it: the machine house, and the fins it throws its heat off with
+    shell(t, [(-15.0, [(2.4, 1.9), (3.1, 1.0), (3.2, -0.3), (-3.2, -0.3), (-3.1, 1.0), (-2.4, 1.9)]), (-11.7, [(2.7, 2.9), (3.5, 1.4), (3.6, -0.3), (-3.6, -0.3), (-3.5, 1.4), (-2.7, 2.9)])], 0.7, bare=(2,), mats=((WHITE, 8), (GRAPHITE, 3), (METAL, 1), (COPPER, 1)))
+    t.clutter(T(-13.3, 0, 2.42) @ RY(-0.29), 2.6, 3.4, 26, (0.2, 0.7), (0.1, 0.5))
+    for sg in (1, -1):
+        for k in range(3):
+            F = T(-13.4 + k * 0.95, sg * 2.5, 2.0) @ RX(-sg * 0.42)
+            t.plate(F @ RX(math.pi / 2) @ T(0, 0, -0.04), [(-0.40, 0), (0.40, 0), (0.12, 2.5), (-0.62, 2.7)], 0.08, GRAPHITE, 0.02)
+            for j in range(7): t.box(F @ T(-0.09 - j * 0.035, 0, 0.36 + j * 0.30), 0.60, 0.13, 0.035, METAL if j % 3 else COPPER, 0.006)
+            t.box(F @ T(-0.25, 0, 2.62), 0.6, 0.11, 0.06, AMBER, 0.01)
+
+    # ---- her engines ----
+    e = Node('drive', 304)
+    # three of them in her stern
+    e.lathe(T(-15.9, 0, -1.75) @ X @ RZ(math.pi / 8), [(0, 0, GRAPHITE), (2.7, 0, GRAPHITE), (3.0, 0.3, METAL), (3.0, 0.95, METAL), (0, 0.95, METAL)], 8)
+    for y, zz, k in ((0, -1.15, 1.25), (1.85, -2.15, 0.95), (-1.85, -2.15, 0.95)): e.bell(T(-15.75, y, zz) @ RY(-math.pi / 2), k, 1.9 * k)
+    e.clutter(T(-15.95, 0, -1.7) @ RY(-math.pi / 2), 4.0, 4.6, 26, (0.16, 0.5), (0.08, 0.3))
+    for sg in (1, -1):
+        # and one out on a wing at either side
+        C = Vector((-9.4, sg * 9.6, -1.55))
+        F = T(*C) @ X @ RZ(math.pi / 8)
+        body = [(0, -4.6, GRAPHITE), (0.95, -4.6, GRAPHITE), (1.30, -4.0, GRAPHITE), (1.42, -3.0, GRAPHITE), (1.42, 2.6, GRAPHITE), (1.26, 3.7, GRAPHITE), (1.06, 4.3, GRAPHITE), (0, 4.3, GRAPHITE)]
+        e.lathe(F, body, 8)
+        ap = math.cos(math.pi / 8)
+        for k in range(8):
+            a0, a1 = TAU * k / 8, TAU * (k + 1) / 8
+            at = lambda rr, zz, a: F @ Vector((rr * math.cos(a), rr * math.sin(a), zz))
+            for (ra, za), (rb, zb), m in (((1.30, -4.0), (1.42, -3.0), 0.5), ((1.42, -3.0), (1.42, 2.6), 0.75), ((1.42, 2.6), (1.26, 3.7), 0.5)):
+                sheet(e, at(ra, za, a0), at(ra, za, a1), at(rb, zb, a1), at(rb, zb, a0), m, skip=0.03, mats=((WHITE, 10), (GRAPHITE, 2), (METAL, 1)))
+        # its mouth: a ring of light round a turbine
+        G = T(C.x + 4.3, C.y, C.z) @ X
+        e.lathe(G, [(1.06, -0.1, WHITE), (1.24, 0.0, WHITE), (1.24, 0.34, WHITE), (1.12, 0.46, METAL), (0.98, 0.42, AMBER), (0.90, 0.36, GRAPHITE), (0.86, 0.0, GRAPHITE), (0.86, -0.1, GRAPHITE)], 40)
+        e.lathe(G, [(0.30, 0.0, METAL), (0.26, 0.22, METAL), (0.10, 0.36, AMBER), (0, 0.38, AMBER)], 24)
+        for k in range(14): e.box(G @ RZ(TAU * k / 14) @ T(0.57, 0, 0.06) @ RX(0.6), 0.58, 0.16, 0.025, METAL, 0.006)
+        e.bell(T(C.x - 4.45, C.y, C.z) @ RY(-math.pi / 2), 1.12, 2.0)
+        e.lamp(T(C.x, C.y + sg * 1.42, C.z) @ RX(-sg * math.pi / 2), 3.4, 0.09)
+        e.box(T(C.x + 0.2, C.y, C.z + 1.42), 4.4, 0.30, 0.30, GRAPHITE, 0.06)
+        e.box(T(C.x - 1.8, C.y, C.z + 1.95), 1.9, 0.14, 0.95, WHITE, 0.05, taper=(0.55, 1))
+        e.box(T(C.x - 1.95, C.y, C.z + 2.42), 0.8, 0.10, 0.06, AMBER, 0.01)
+        # the wing
+        root, tip = [(-13.0, sg * 4.6), (-4.6, sg * 5.1)], [(-6.6, sg * 8.1), (-12.2, sg * 8.1)]
+        wg = root + tip
+        A0, A1 = (wg if sg > 0 else wg[::-1]), -1.95
+        e.plate(T(0, 0, A1), A0, 0.44, GRAPHITE, 0.10)
+        for zz, up in ((A1 + 0.44, 1), (A1, -1)):
+            q = [(-12.8, sg * 5.2, zz), (-5.0, sg * 5.3, zz), (-6.85, sg * 7.9, zz), (-12.0, sg * 7.9, zz)]
+            sheet(e, *(q if sg * up > 0 else [q[1], q[0], q[3], q[2]]), 0.75, thick=(0.03, 0.06))
+        L = [Vector((-4.72, sg * 5.2, A1 + 0.22)), Vector((-6.62, sg * 8.0, A1 + 0.22))]
+        e.box(along((L[0] + L[1]) / 2, L[1] - L[0]), 0.40, 0.16, (L[1] - L[0]).length, WHITE, 0.06)
+        e.box(along((L[0] + L[1]) / 2 + Vector((0.20, sg * 0.13, 0)), L[1] - L[0]), 0.07, 0.07, (L[1] - L[0]).length * 0.8, AMBER, 0.01)
+        for k in range(3): e.tube([(-11.6 + k * 0.22, sg * 5.0, A1 + 0.52), (-11.3 + k * 0.22, sg * 6.4, A1 + 0.56), (-11.0 + k * 0.22, sg * 8.2, A1 + 0.60)], 0.05, 7, COPPER if k == 1 else METAL)
+
+    # ---- the two arms ----
+    pieces = [h, d, t, e]
+    La, Lb = NAVE['arm']
+    for i, sg in enumerate((1, -1)):
+        at = Vector((PX - 0.9, sg * 4.32, 0.36))
+        a = Node('up%d' % i, 310 + i)  # (from the shoulder up along z)
+        a.origin = at
+        a.cyl(T(0, 0, -0.20), 0.27, 0.26, 24, GRAPHITE, 0.03)
+        a.cyl(RX(math.pi / 2) @ T(0, 0, -0.20), 0.20, 0.40, 24, METAL, 0.03)
+        a.box(T(0, 0, La * 0.5), 0.24, 0.26, La - 0.34, WHITE, 0.06, 2)
+        a.box(T(0.13, 0, La * 0.5), 0.03, 0.09, La * 0.52, AMBER, 0.008)
+        for q in (1, -1): a.box(T(0, q * 0.15, La * 0.5), 0.12, 0.05, La * 0.6, GRAPHITE, 0.015)
+        a.tube([(-0.16, 0, 0.1), (-0.21, 0, La * 0.4), (-0.21, 0, La * 0.7), (-0.10, 0, La - 0.05)], 0.032, 7, COPPER)
+        b = Node('fo%d' % i, 312 + i)  # (from the elbow on)
+        b.origin = at + Vector((0, 0, La))
+        b.cyl(RX(math.pi / 2) @ T(0, 0, -0.17), 0.17, 0.34, 24, METAL, 0.03)
+        b.box(T(0, 0, Lb * 0.46), 0.18, 0.20, Lb * 0.74, WHITE, 0.05, 2)
+        b.box(T(0.095, 0, Lb * 0.46), 0.03, 0.06, Lb * 0.44, AMBER, 0.006)
+        b.tube([(-0.13, 0, 0.05), (-0.16, 0, Lb * 0.4), (-0.12, 0, Lb * 0.84)], 0.024, 6, COPPER)
+        # (its hand: a ring to see through, three fingers about it)
+        b.cyl(T(0, 0, Lb * 0.84), 0.13, 0.12, 20, GRAPHITE, 0.02)
+        b.lathe(T(0, 0, Lb * 0.90), [(0.10, 0.0, METAL), (0.17, 0.03, METAL), (0.17, 0.10, METAL), (0.13, 0.13, AMBER), (0.09, 0.12, GRAPHITE), (0.06, 0.06, DARK), (0, 0.06, DARK)], 24)
+        for k in range(3):
+            F = RZ(TAU * k / 3) @ T(0.16, 0, Lb * 0.92)
+            b.box(F @ T(0.02, 0, 0.08) @ RY(0.35), 0.05, 0.08, 0.20, WHITE, 0.015)
+            b.box(F @ T(0.035, 0, 0.22) @ RY(-0.30), 0.04, 0.06, 0.16, GRAPHITE, 0.01)
+        pieces += [a, b]
+    return pieces

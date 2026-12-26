@@ -8,6 +8,7 @@
 // Built by tools/objetos, read and drawn by flight-kit.js.
 import * as THREE from 'three';
 import { DECK_TONE } from './flight-kit.js';
+import { createVessel } from './flight-ship.js';
 
 const V3 = THREE.Vector3;
 const TAU = Math.PI * 2;
@@ -548,7 +549,7 @@ export function createObjects({ space, voyage, view, low }) {
   };
   kit.load('key').then((proto) => { keyed = proto; keys.forEach(keyUp); }).catch((e) => console.warn('[space] key', e));
   function stepKey(K, dt, C) {
-    const near = K.base && !(asks && !door.keys.includes(K)) ? K.there(C) * (K.own ? C.fade : C.page) : 0;
+    const near = K.base && !(asks && !door.keys.includes(K)) ? K.there(C) * (asks ? 1 : K.own ? C.fade : C.page) : 0;
     let on = near, r = null;
     if (typing && K.there === spots.contact) K.on = 0;
     if (near > 0.004 || K.on > 0.004) {
@@ -568,8 +569,10 @@ export function createObjects({ space, voyage, view, low }) {
     K.hot += ((picked ? 1 : K.want || focused ? 0.8 : 0) - K.hot) * damp(9, dt);
     // (a chosen one stays half way down)
     K.down += ((K.press || K.held > 0 ? 1 : picked ? 0.42 : 0) - K.down) * damp(K.press || K.held > 0 ? 30 : 13, dt);
-    K.yaw += (K.want * K.tx * 0.13 - K.yaw) * damp(9, dt);
-    K.pitch += (K.want * K.ty * 0.16 - K.pitch) * damp(9, dt);
+    // (a well is set in the console: it lights up, and does not turn, or as wide as it is its far end would go into the card)
+    const give = K.kind === 'well' ? 0 : K.want;
+    K.yaw += (give * K.tx * 0.13 - K.yaw) * damp(9, dt);
+    K.pitch += (give * K.ty * 0.16 - K.pitch) * damp(9, dt);
     const P = C.lens, u = (2 * K.d * th(P.fov)) / view.h, unit = K.unit || (slim() ? 36 : 46);
     const keep = view.fov;
     view.fov = P.fov;
@@ -779,7 +782,7 @@ export function createObjects({ space, voyage, view, low }) {
   }
 
   // The worlds' marks: a frame that closes on each, or, for one out of sight, a pointer at the
-  // edge of the screen; and the sights of who flies by hand. Where they are is the flight's
+  // edge of the screen; and the sight of who flies by hand. Where they are is the flight's
   // to say (flight.js, hud): { mx, my, s: px, out, ang, is, hide, i }.
   let sights = null; // { marked, sight, root, list: [{ o, frame, dart, on, k }], aims }
   function mark(what) { sights = what; if (bits) markUp(); }
@@ -787,7 +790,7 @@ export function createObjects({ space, voyage, view, low }) {
     if (!sights || sights.list) return;
     const add = (name, base) => { const m = bit(name, base); m.visible = false; space.deck.add(m); return m; };
     sights.list = sights.marked.map((o) => ({ o, frame: add('ret', [2, 2]), dart: add('point', [0.5, 0.5]), on: 0, k: 0, out: 0 }));
-    sights.aims = [add('aim', [0.5, 0.5]), add('aimi', [0.5, 0.5])].map((m) => ({ m, on: 0 }));
+    sights.aims = [{ m: add('aimi', [0.5, 0.5]), on: 0 }];
   }
   function stepMarks(dt, C) {
     if (!sights || !sights.list) return false;
@@ -828,15 +831,15 @@ export function createObjects({ space, voyage, view, low }) {
       const unit = Math.min(s * 0.48, mix(17, 34, M.k));
       sized(M.frame, s * u, s * u, unit * u);
     }
-    sights.aims.forEach((A, i) => {
-      const p = sights.sight.at && sights.sight.at[i], show = live && sights.sight.k && p;
+    sights.aims.forEach((A) => {
+      const p = sights.sight.at, show = live && sights.sight.k && p;
       A.on += ((show ? 1 : 0) - A.on) * damp(8, dt);
       A.m.visible = !!show && A.on > 0.01;
       if (!A.m.visible) return;
-      // (on what is about to be shot at, the inner one is as large as that, and lit)
-      const fit = i ? sights.sight.fit || 0 : 0, lock = clamp01(fit / 30);
-      const w = (i ? Math.max(19, fit) : 52) * (1 + 0.6 * (1 - A.on));
-      stand1(A.m, p[0], p[1], i ? 0.5 * t * lock : 1.2 * (1 - A.on), A.on, 0.9, 0.3 + 0.9 * lock);
+      // (on what is about to be shot at it is as large as that, and lit)
+      const fit = sights.sight.fit || 0, lock = clamp01(fit / 30);
+      const w = Math.max(19, fit) * (1 + 0.6 * (1 - A.on));
+      stand1(A.m, p[0], p[1], 0.5 * t * lock, A.on, 0.9, 0.3 + 0.9 * lock);
       sized(A.m, w * u, w * u, w * u);
     });
     return any;
@@ -877,7 +880,7 @@ export function createObjects({ space, voyage, view, low }) {
   // What is set into a slate: a plate under each tag, the years of a stage as a groove, and
   // its inlays. They go with it, turned as it is.
   function setIn(S, dt) {
-    if (!bits || S.kind === 'case' || S.kind === 'gift' || S.kind === 'proof' || S.kind === 'film') return;
+    if (!bits || S.kind === 'case' || S.kind === 'gift' || S.kind === 'dock' || S.kind === 'proof' || S.kind === 'film') return;
     const host = going && S.card ? S.card : S.el, els = [...S.el.querySelectorAll('.tags li')], sign = `${host.offsetWidth} ${host.offsetHeight} ${els.length}`;
     S.set = S.set || { chips: [], sign: '', bar: null };
     const Q = S.set, u = S.px;
@@ -1294,6 +1297,11 @@ export function createObjects({ space, voyage, view, low }) {
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // Off the road, of no part of the page: the ship to come down on (flight-ship.js)
+  // ---------------------------------------------------------------------------
+  const vessel = createVessel({ thing, ball, lampOf, clock });
+
   // ---------- light that goes along ----------
   const rounds = flow(low ? 260 : 620, true, { wide: 0.75, speed: 0.045, turns: 9 });
   const climb = flow(low ? 240 : 560, false, { from: TEAL, into: AMBER, wide: 0.55, speed: 0.05, turns: 7 });
@@ -1342,6 +1350,7 @@ export function createObjects({ space, voyage, view, low }) {
     groups.form = [slate(dom.form, { kind: 'form', i: 0, unit: 84 })];
     groups.cases = dom.cases.map((el, i) => slate(el, { kind: 'case', i, unit: 76 }));
     if (dom.gift) groups.gift = slate(dom.gift, { kind: 'gift', i: 0, unit: 66, d: 28.6 });
+    if (dom.dock) groups.dock = slate(dom.dock, { kind: 'dock', i: 0, unit: 72, d: 28.6 });
     groups.proof = dom.proof.map((el, i) => slate(el, { kind: 'proof', i, unit: 40 }));
     // the scenes: a video in its frame, what there is to read by it, and the key that shuts it
     for (const d of dom.scenes) {
@@ -1372,8 +1381,8 @@ export function createObjects({ space, voyage, view, low }) {
     spots.work = (C) => (C.s > 4.6 && C.s < 5.36 && groups.work.matches('.is-live.is-pinned:not(.is-away)') && !(C.free && view.tall) ? 1 - ramp(C.s - 5, 0.02, 0.34) : 0); // (on a phone their row is the help's, in the air)
     groups.work = dom.work;
     // (and the ship's own: to fly it, to come down; they go with no part of the page)
-    Object.assign(spots, { ship: (C) => C.keys, help: (C) => C.help, offer: (C) => C.offer });
-    for (const [el, at, opt] of dom.keys) key(el, 'key', spots[at], { ...opt, own: at === 'ship' || at === 'offer' || at === 'work' });
+    Object.assign(spots, { ship: (C) => C.keys, help: (C) => C.help, offer: (C) => C.offer, dock: (C) => ramp(C.dock, 0.5, 1) });
+    for (const [el, at, opt] of dom.keys) key(el, 'key', spots[at], { ...opt, own: at === 'ship' || at === 'offer' || at === 'dock' || at === 'work' });
     // (the worlds' numbers, small ones: the lit one is where the ship is)
     for (const el of dom.stops) key(el.querySelector('.route-n'), 'key', spots.work, { hand: el, here: true, unit: 28, own: true });
     dom.letters.forEach((el) => { const i = dom.cases.findIndex((c) => c.contains(el)); key(el, 'key', (C) => (C.near === i ? 1 : 0), { unit: 23, code: 'KeyE', d: 28.8, own: true }); });
@@ -1387,7 +1396,7 @@ export function createObjects({ space, voyage, view, low }) {
 
   const YEAR_AT = { d: [40, 40], x: [0.355, 0.5], y: [0.535, 0.70], yaw: [0.17, 0] };
   // (a phone's frames are slighter)
-  const UNIT = { year: [96, 62], phase: [62, 54], level: [58, 54], layers: [70, 54], seat: [74, 56], form: [84, 60], case: [76, 58], gift: [66, 54], proof: [40, 30], film: [84, 46], sheet: [80, 56], door: [84, 58] };
+  const UNIT = { year: [96, 62], phase: [62, 54], level: [58, 54], layers: [70, 54], seat: [74, 56], form: [84, 60], case: [76, 58], gift: [66, 54], dock: [72, 56], proof: [40, 30], film: [84, 46], sheet: [80, 56], door: [84, 58] };
   function measure() {
     for (const k of Object.keys(room)) delete room[k];
     origin();
@@ -1505,6 +1514,8 @@ export function createObjects({ space, voyage, view, low }) {
 
     // which of them are there
     let best = null;
+    // (hers first, for whoever is off to fly: nothing of the page waits for her)
+    if (C.free && !vessel.T.asked && !(asking && asking.asked && !asking.o)) { asking = vessel.T; bring(vessel.T); }
     for (const T of things) {
       // (flown by hand, all of them are where they are: one more fetched every few moments, and
       // seen from as far as there is something of it to see)
@@ -1613,9 +1624,11 @@ export function createObjects({ space, voyage, view, low }) {
       for (const h of deck.shades) {
         const r = boxOf(h.el);
         h.kind = going && h.el !== groups.work && !h.el.matches('.hero') && !scenes.some((D) => D.el === h.el) ? -1 : wide(h.kinds);
-        const k = h.kind >= 0 && (!h.when || h.when()) && r.bottom > 0 && r.top < view.h ? (h.el === groups.work ? C.fade : C.page) : 0;
+        const k = h.kind >= 0 && (!h.when || h.when()) && r.bottom > 0 && r.top < view.h ? (door && h === door.shade ? 1 : h.el === groups.work ? C.fade : C.page) : 0;
         h.k += (k - h.k) * (h.when ? damp(5, dt) : 1);
-        h.box.set(r.left / view.w, r.top / view.h, r.right / view.w, r.bottom / view.h);
+        // (on its way out it goes where it was: through the gate the page is suddenly elsewhere,
+        // and the foot of the shade would be seen coming down over the way)
+        if (k > 0 || h.k < 0.01) h.box.set(r.left / view.w, r.top / view.h, r.right / view.w, r.bottom / view.h);
       }
       asks = !!door && door.D.open();
       for (const D of scenes) D.since = D.open() ? D.since + dt : 0;
@@ -1653,7 +1666,7 @@ export function createObjects({ space, voyage, view, low }) {
   function stepSlate(S, dt, C) {
     const s = C.s;
     let on = 0, text = 0, hot = 0;
-    const byPage = going || S.kind === 'form' || S.kind === 'case' || S.kind === 'gift' || S.kind === 'proof' || !!S.D;
+    const byPage = going || S.kind === 'form' || S.kind === 'case' || S.kind === 'gift' || S.kind === 'dock' || S.kind === 'proof' || !!S.D;
     if (byPage) { /* see below */ } else if (S.kind === 'year') {
       const e = s - (S.i + 1);
       on = ramp(e, S.i ? -0.72 : -0.55, S.i ? -0.45 : -0.32) * (1 - ramp(e, 0.16, 0.34));
@@ -1709,13 +1722,13 @@ export function createObjects({ space, voyage, view, low }) {
     }
     if (byPage) {
       // (moved about by the page: it stands behind wherever that has it)
-      const there = (S.kind === 'form' && typing) || (S.kind === 'film' && S.D.el.classList.contains('is-holo')) ? false : S.D ? S.D.since > (S.kind === 'film' ? (S.D.el.classList.contains('is-air') ? 0.78 : 0.30) : S.D.el.classList.contains('is-air') ? 0.24 : 0.05) : S.kind === 'case' ? C.near === S.i : S.kind === 'gift' ? C.gift >= 0 : C.free ? false : going ? !C.aside : S.kind === 'form' ? s > 10.05 : s > 5.5 && C.b < 0.5;
+      const there = (S.kind === 'form' && typing) || (S.kind === 'film' && S.D.el.classList.contains('is-holo')) ? false : S.D ? S.D.since > (S.kind === 'film' ? (S.D.el.classList.contains('is-air') ? 0.78 : 0.30) : S.D.el.classList.contains('is-air') ? 0.24 : 0.05) : S.kind === 'case' ? C.near === S.i : S.kind === 'gift' ? C.gift >= 0 : S.kind === 'dock' ? C.dock > 0 : C.free ? false : going ? !C.aside : S.kind === 'form' ? s > 10.05 : s > 5.5 && C.b < 0.5;
       on = text = there ? (S.kind === 'proof' && !going ? (1 - ramp(C.b, 0.1, 0.5)) * (C.page === undefined ? 1 : C.page) : 1) : 0;
       if (S.kind === 'form' && typing) S.on = 0;
       hot = S.kind === 'form' ? 0.4 : S.kind === 'proof' ? (S.i === 2 ? 0.75 : 0.15) : S.kind === 'film' ? 0.8 : 0.6;
       if (there || S.on > 0.01) {
         const r = boxOf(going && S.card ? S.card : S.el);
-        if (going && S.kind !== 'case' && S.kind !== 'gift' && !S.D) hot = clamp01(1.2 - 1.7 * Math.abs((r.top + r.height / 2) / view.h - 0.55));
+        if (going && S.kind !== 'case' && S.kind !== 'gift' && S.kind !== 'dock' && !S.D) hot = clamp01(1.2 - 1.7 * Math.abs((r.top + r.height / 2) / view.h - 0.55));
         if (!r.width || r.right < -80 || r.left > view.w + 80 || r.top > view.h + 80 || r.bottom < -80) on = 0; else {
           S.box = r;
           const P = C.lens, keep = view.fov;
@@ -1727,7 +1740,7 @@ export function createObjects({ space, voyage, view, low }) {
       }
     }
     if (asks && S !== door.S) on = text = 0;
-    S.on += (on - S.on) * damp(S.kind === 'case' || S.kind === 'gift' ? 9 : 14, dt);
+    S.on += (on - S.on) * damp(S.kind === 'case' || S.kind === 'gift' || S.kind === 'dock' ? 9 : 14, dt);
     if (Math.abs(on - S.on) < 2e-3) S.on = on;
     S.text += (text - S.text) * damp(16, dt);
     S.hot += (hot - S.hot) * damp(5, dt);
@@ -1749,7 +1762,9 @@ export function createObjects({ space, voyage, view, low }) {
     if (byPage) return;
     // and its text
     const st = S.el.style, show = vis && S.text > 0.01 && overlay(S, C.lens);
-    if (S.beat && !view.tall && C.free !== S.freed) { S.freed = C.free; S.wasO = ''; if (!C.free) st.opacity = st.visibility = st.pointerEvents = ''; }
+    // (flown by hand it was hidden from here; back on the page it is the page's own to show
+    // again, on any screen: left out on a tall one, the seat's words never came back)
+    if (S.beat && C.free !== S.freed) { S.freed = C.free; S.wasO = ''; if (!C.free) st.opacity = st.visibility = st.pointerEvents = ''; }
     if (S.kind === 'year' || C.free || (view.tall && (S.beat === 1 || S.beat === 3))) {
       const o = show ? S.text.toFixed(3) : '0';
       if (o !== S.wasO) { S.wasO = o; st.opacity = o; st.visibility = show ? 'visible' : 'hidden'; st.pointerEvents = S.text > 0.6 && !C.free ? 'auto' : 'none'; }
@@ -1770,7 +1785,7 @@ export function createObjects({ space, voyage, view, low }) {
 
   return {
     set typing(v) { typing = v; }, get typing() { return typing; },
-    furnish, hints, mark, post, lay: () => { voyage.pose(4, P4); lay(); }, step, free, things, slates, keys, deck, groups,
+    furnish, hints, mark, post, vessel, lay: () => { voyage.pose(4, P4); lay(); }, step, free, things, slates, keys, deck, groups,
     // (something the page moves about has just moved: every frame counts)
     get stirred() { return held && clock.value - stirred < 0.25; },
     send() { sent = 0; },

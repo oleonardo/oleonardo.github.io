@@ -10,6 +10,8 @@
 (function () {
   'use strict';
 
+  window.abissalPage = true; // (here: see the page's head)
+
   const doc = document.documentElement;
   const $ = (sel, root) => (root || document).querySelector(sel);
   const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
@@ -285,7 +287,7 @@
           ...$$('.beat .help').map((n) => [n, 'lamp', `beat${el.beats.indexOf(n.closest('.beat'))}`])],
         // what is pressed: where it is, and whether it is the lit one
         keys: [['.hero', 'hero'], ['.beat-vision', 'vision'], ['.beat-seat', 'seat'], ['.contact', 'contact'], ['.free-bar', 'ship']]
-          .flatMap(([sel, at]) => $$(`${sel} :is(.btn, .seat, .social-link, .hero-exec)`).map((n) => [n, at, { lit: n.classList.contains('btn-amber'), dim: n.id === 'terminal-submit-btn' }])).concat($$('.land-btn').map((n) => [n, 'offer', { lit: true }])),
+          .flatMap(([sel, at]) => $$(`${sel} :is(.btn, .seat, .social-link, .hero-exec)`).map((n) => [n, at, { lit: n.classList.contains('btn-amber'), dim: n.id === 'terminal-submit-btn' }])).concat($$('.land-btn').map((n) => [n, 'offer', { lit: true }]), $$('.dock-btn').map((n) => [n, 'dock', { lit: n.classList.contains('btn-amber'), d: 27.4 }])),
         stops: $$('.route-bar button'),
         letters: $$('.flight-hint kbd'),
         wells: $$('.field :is(input, textarea)'),
@@ -427,15 +429,16 @@
   const painted = { story: -1, gate: -1, year: -1, orbit: -1, warp: -1, stop: -1, phase: -1, layer: -1 };
 
   // -------------------------------------------------------------------------
-  // The sky: the page's own (engine.js), or the space it flies through (flight.js), which
-  // comes up over it. engine: whichever of the two draws the figures of light.
+  // The sky: the space the page flies through (flight.js), or, where that cannot be, one of
+  // its own (engine.js), which is not made otherwise. engine: whichever draws the figures of
+  // light in it.
   // -------------------------------------------------------------------------
   let engine = null, sky = null;
   let ladder = [];
   let level = 0;
 
   function startEngine() {
-    if (!window.Abyss || !el.canvas) return;
+    if (sky || !window.Abyss || !el.canvas) return;
     const dprMax = window.devicePixelRatio || 1;
     const phone = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 820;
     const weak = (navigator.hardwareConcurrency || 8) < 4 || (navigator.deviceMemory || 8) < 4;
@@ -542,7 +545,7 @@
       if (!flight) watchQuality(ms, now);
     }
 
-    const keepGoing = engine ? !reduced || engine.busy || settling : settling;
+    const keepGoing = engine || flight ? !reduced || !engine || engine.busy || settling : settling;
     if (keepGoing && !document.hidden) {
       raf = requestAnimationFrame(frame);
     } else {
@@ -589,7 +592,7 @@
     // how far along the voyage that is (flight-map.js), and where the scroll is bound
     s.way = s.offP + yearsAt(s.storyP) + s.intoP + s.warpP + orbitAt(s.orbitP).b + s.endP;
     s.wayTo = storyIn + yearsAt(storyT) + intoT + (s.jump && s.jump.gate ? s.warpP : warpT) + orbitAt(orbitT).b + endT;
-    const away = ramp(s.warpP, 0.08, 0.4); // (the projects' code rain, gone)
+    const away = ramp(s.warpP, 0.08, 0.4); // (the projects, gone)
     const there = ramp(s.warpP, 0.5, 0.78); // (the orbit area, come up behind the streaks)
     const rush = Math.max(ramp(s.warpP, 0.1, 0.42) * (1 - ramp(s.warpP, 0.6, 0.94)), jumpRush());
     const O = orbitAt(s.orbitP);
@@ -1025,17 +1028,65 @@
 
   // -------------------------------------------------------------------------
   // The space the whole page flies through, run by its scroll; over the projects, a flight
-  // from world to world (flight.js). It is fetched as soon as the page is up, and comes up
-  // over the first sky. Without WebGL 2, with reduced motion or a poor connection, that sky
-  // stays and the cases are what they are in the page: a row of cards.
+  // from world to world (flight.js). It is fetched as soon as the page is up, and till it is
+  // there nothing of the page is (html.is-coming, from its head on): it is come to, wherever it
+  // is opened, with the guide, out of the deep. Without WebGL 2, with reduced motion or a poor
+  // connection, it has a sky of its own (engine.js) and the cases are a row of cards.
   // -------------------------------------------------------------------------
   let flight = null, flightAsked = false;
   const flies = () => doc.classList.contains('has-flight');
   // (and the page's cards are screens in it: from when it is up)
   const spaced = () => doc.classList.contains('on-stage');
   const M = el.projects.length;
-  const conn = navigator.connection || {};
-  if (!reduced && el.space && 'WebGL2RenderingContext' in window && !conn.saveData && !/(^|-)2g$/.test(conn.effectiveType || '')) doc.classList.add('has-flight');
+  const FLIGHT_COMES = 15000; // (as long as it may take: the page is not kept waiting for more)
+  const GUIDE_COMES = 6000; // (and the guide, once that is there)
+  // Where the page was left, by its areas and their parts: opened again (reloaded, or come back
+  // to) it is there again. The browser would only know of a scroll, and of another layout.
+  const LEFT = 'abissal_place';
+  let opening = null; // { id, f, m } or { to: the area a link asks for }
+  if (flies()) {
+    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+    const nav = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
+    if (nav && nav.type !== 'navigate') { try { opening = JSON.parse(sessionStorage.getItem(LEFT)); } catch (e) { /* private mode */ } }
+    if (!opening && location.hash.length > 1) opening = { to: location.hash.slice(1) };
+    const leave = () => {
+      if (opening || doc.classList.contains('is-coming')) return; // (it is not even there yet)
+      if (!place.kept) whereAt(window.scrollY);
+      try { sessionStorage.setItem(LEFT, JSON.stringify({ id: place.id, f: place.f, m: marks().indexOf(place.mark) })); } catch (e) { /* private mode */ }
+    };
+    window.addEventListener('pagehide', leave);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) leave(); });
+  }
+  function openThere() {
+    const o = opening;
+    opening = null;
+    if (!o) return;
+    if (o.to) {
+      if (!PLACES[o.to]) return;
+      window.scrollTo({ top: PLACES[o.to].top(), behavior: 'instant' });
+      s.scrollY = window.scrollY;
+      s.snap = true;
+      return;
+    }
+    Object.assign(place, { id: AREAS.includes(o.id) ? o.id : '', f: clamp01(o.f || 0), mark: marks()[o.m] || null });
+    backThere(window.scrollY, true);
+  }
+  // And come to: once the question on the way in is answered, and the guide is here.
+  let waits = 0, asked = false;
+  function comeIn(dt) {
+    if (!doc.classList.contains('is-coming')) return;
+    if (!asked) {
+      const guide = window.avatarGuide;
+      if (doc.classList.contains('gate')) return;
+      waits += dt;
+      if (!(guide && guide.ready) && waits < GUIDE_COMES / 1000) return;
+      asked = true;
+      markInput();
+      flight.come();
+      // (its stage is lit once it is drawn out there, not where it stood till now)
+      requestAnimationFrame(() => requestAnimationFrame(() => { if (asked && doc.classList.contains('is-coming')) doc.classList.add('is-nearing'); }));
+    } else if (!flight.arriving) doc.classList.remove('is-coming', 'is-nearing');
+  }
   function noFlight(err, again) {
     if (err) console.warn('[flight] not started:', err);
     if (flight) { flight.letGo(); flight.drop(); }
@@ -1046,15 +1097,21 @@
     engine = sky;
     el.space.classList.remove('is-on');
     el.workStage.classList.remove('is-live', 'is-ready');
-    if (!again) doc.classList.remove('has-flight');
+    doc.classList.toggle('is-coming', !!again);
+    doc.classList.remove('is-nearing');
+    if (!again) {
+      doc.classList.remove('has-flight');
+      startEngine();
+    }
     document.dispatchEvent(new CustomEvent('abissal:door')); // (nothing to wait for: see sound.js)
     sizeCanvas();
     setDeckHud(0, 0);
     measure();
+    if (!again) openThere();
   }
-  // The graphics card may take it all away (short of memory, back from sleep): the page goes
-  // on over its first sky, and a moment later the space is made again, on a canvas of its
-  // own. The second time a lighter one; after that the page stays without.
+  // The graphics card may take it all away (short of memory, back from sleep): it goes dark,
+  // and a moment later the space is made again, on a canvas of its own, and come to again. The
+  // second time a lighter one; after that the page stays without.
   let losses = 0, turn = 0;
   function lostFlight() {
     turn++;
@@ -1069,7 +1126,10 @@
   function startFlight() {
     if (flightAsked || !flies()) return;
     flightAsked = true;
+    waits = 0;
+    asked = false;
     const mine = ++turn;
+    setTimeout(() => { if (mine === turn && !flight) { turn++; noFlight('too long about it'); } }, FLIGHT_COMES);
     el.space.addEventListener('webglcontextlost', lostFlight, { once: true }); // (it may be while it is still being made)
     const low = losses > 1 || matchMedia('(pointer: coarse)').matches || Math.min(screen.width, screen.height) < 820 || (navigator.hardwareConcurrency || 8) < 4;
     import('./flight.js')
@@ -1078,8 +1138,8 @@
         if (mine !== turn) { f.drop(); return; }
         flight = window.abissalFlight = f;
         f.typing = typing;
-        // (the figures of light go on from where they are, drawn in there now)
-        const figures = sky && window.Abyss.create(el.space, { gl: f.gl, from: sky, reducedMotion: false, count: ladder[0].count, dpr: ladder[0].dpr, stages: spans.length, years: spans[spans.length - 1][1] });
+        // (the word in its sky, drawn in there)
+        const figures = window.Abyss && window.Abyss.create(el.space, { gl: f.gl });
         if (figures) f.over = engine = figures;
         f.onAsk = (i) => { if (stopAt(s.scrollY) !== i || !f.pinned) window.scrollTo({ top: stopTop(i), behavior: 'instant' }); };
         f.onGate = () => jumpTo('ai-governada');
@@ -1120,8 +1180,10 @@
         };
         el.workStage.classList.add('is-ready');
         measure();
+        openThere();
+        f.hold();
       })
-      .catch(noFlight);
+      .catch((err) => { if (mine === turn) noFlight(err); });
   }
   // the scroll's world, and the scroll that is in the middle of one's stretch
   const stopAt = (y) => Math.min(M - 1, Math.floor(clamp01((y - layout.work.top) / Math.max(1, layout.work.h - layout.vh)) * M));
@@ -1180,6 +1242,7 @@
       shift: Math.min(0, L.orbit.top + L.orbit.h - (el.orbitStage.offsetHeight || L.vh) - y),
       k, pinned: flight.pinned, away: !!(guide && guide.away && guide.away()), index: stopAt(y),
     });
+    comeIn(dt);
   }
 
   // The seat at the table: each one's own question. A tab list, arrows and all.
@@ -2019,11 +2082,11 @@
   });
 
   // -------------------------------------------------------------------------
-  // Boot: paint first, then light the sea.
+  // Boot: paint first, then light the sky.
   // -------------------------------------------------------------------------
   measure();
   if (!flies()) setDeckHud(0, 0);
-  const boot = () => setTimeout(() => { startEngine(); startFlight(); }, 0);
+  const boot = () => setTimeout(() => { if (flies()) startFlight(); else startEngine(); }, 0);
   if (document.readyState === 'complete') requestAnimationFrame(boot);
   else requestAnimationFrame(() => requestAnimationFrame(boot));
 })();

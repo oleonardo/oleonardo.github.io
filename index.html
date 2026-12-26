@@ -13,6 +13,14 @@
           try { seen = sessionStorage.getItem("abissal_gate"); } catch (e) { /* private mode */ }
           if (!seen) d.classList.add("gate");
         }
+        // the page flies through a space of its own (app.js: startFlight), where that can be:
+        // from the first paint on there is nothing to be seen of it till that is there, but
+        // a star far off (html.is-coming, style.css)
+        if ("WebGL2RenderingContext" in window && !matchMedia("(prefers-reduced-motion: reduce)").matches && !c.saveData && !/(^|-)2g$/.test(c.effectiveType || "")) {
+          d.classList.add("has-flight", "is-coming");
+          // (the code itself may not have come: then the page is what it is without it)
+          setTimeout(function () { if (!window.abissalPage) d.classList.remove("has-flight", "is-coming", "gate"); }, 12000);
+        }
       })(document.documentElement, navigator.connection || {});
     </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -56,8 +64,8 @@
     <script>
       // the space the page flies through (app.js: startFlight), on its way from the first
       // moment: what it is made of would otherwise be asked for one file after another
-      (function (d, c) {
-        if (!("WebGL2RenderingContext" in window) || matchMedia("(prefers-reduced-motion: reduce)").matches || c.saveData || /(^|-)2g$/.test(c.effectiveType || "")) return;
+      (function (d) {
+        if (!d.documentElement.classList.contains("has-flight")) return;
         function ahead(rel, href) {
           var l = d.createElement("link");
           l.rel = rel;
@@ -65,9 +73,9 @@
           if (rel === "preload") { l.as = "fetch"; l.crossOrigin = "anonymous"; }
           d.head.append(l);
         }
-        ["assets/vendor/three/three.module.min.js", "flight.js", "flight-scene.js", "flight-objects.js", "flight-kit.js", "flight-map.js", "flight-places.js", "flight-free.js", "flight-hud.js", "flight-rocks.js", "flight-shots.js", "flight-far.js"].forEach(function (f) { ahead("modulepreload", f); });
+        ["assets/vendor/three/three.module.min.js", "flight.js", "flight-scene.js", "flight-objects.js", "flight-kit.js", "flight-map.js", "flight-places.js", "flight-free.js", "flight-hud.js", "flight-rocks.js", "flight-shots.js", "flight-far.js", "flight-relics.js", "flight-weather.js", "flight-aid.js", "flight-gate.js", "flight-ship.js", "avatar-scene.js", "avatar-evo.js", "avatar-boots.js"].forEach(function (f) { ahead("modulepreload", f); });
         ["slate", "key", "bits"].forEach(function (f) { ahead("preload", "assets/objects/" + f + ".bin"); });
-      })(document, navigator.connection || {});
+      })(document);
     </script>
     <script src="engine.js" defer></script>
     <script src="app.js" defer></script>
@@ -84,7 +92,7 @@
         <p class="kicker mono">Antes da decolagem</p>
         <h2 id="gate-title" class="gate-title">Vai decolar <em>com som?</em></h2>
         <p id="gate-copy" class="gate-copy">
-          O guia tem voz, jetpack e trilha própria. Com fones fica ainda melhor.
+          O guia tem voz, propulsores e trilha própria. Com fones fica ainda melhor.
         </p>
         <div class="gate-actions">
           <button type="button" class="btn btn-amber gate-on" data-gate="on">

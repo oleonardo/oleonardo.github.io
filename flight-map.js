@@ -71,12 +71,14 @@ export const MOON = { c: new V3(-268, 233, 3814), r: 21 };
 // The five beats over GOV: the sun over its edge (degrees), where across the screen the
 // sun is and how high its edge (half heights), how far round it (phi). [wide, tall]: on a
 // tall screen the page's text runs over all of it, so there the sun stays down.
+// (from one to the next it is as far as one flies in a breath or two: any closer and what is
+// come to is not the one that was flown to. Each beyond the last, for who comes from the gate)
 const BEATS = [
   { up: [-2.4, -2.7], x: [1.48, 0.60], edge: [-0.55, -0.52], phi: 0 },
-  { up: [-1.8, -2.4], x: [1.42, 0.58], edge: [-0.86, -0.74], phi: 0.16 },
-  { up: [-1.2, -2.1], x: [1.34, 0.54], edge: [-0.88, -0.78], phi: 0.34 },
-  { up: [-0.5, -1.8], x: [1.28, 0.50], edge: [-0.88, -0.78], phi: 0.54 },
-  { up: [0.7, -1.3], x: [1.16, 0.42], edge: [-0.66, -0.56], phi: 0.72 },
+  { up: [-1.8, -2.4], x: [1.42, 0.58], edge: [-0.86, -0.74], phi: -0.46 },
+  { up: [-1.2, -2.1], x: [1.34, 0.54], edge: [-0.88, -0.78], phi: -0.92 },
+  { up: [-0.5, -1.8], x: [1.28, 0.50], edge: [-0.88, -0.78], phi: -1.40 },
+  { up: [0.7, -1.3], x: [1.16, 0.42], edge: [-0.66, -0.56], phi: -1.86 },
 ];
 
 // ---------------------------------------------------------------------------

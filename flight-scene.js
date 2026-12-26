@@ -23,6 +23,7 @@ import { createShots } from './flight-shots.js';
 import { createFar } from './flight-far.js';
 import { createRelics } from './flight-relics.js';
 import { createWeather, BLOCK_FS } from './flight-weather.js';
+import { createPassage } from './flight-gate.js';
 
 const TAU = Math.PI * 2;
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
@@ -757,29 +758,6 @@ void main() {
   gl_FragColor = vec4(col, uShow);
 }
 `;
-// what the gate holds: the way to the next area, turning
-const EYE_FS = `
-varying vec2 vUv;
-uniform float uTime;
-uniform float uLit;
-${NOISE}
-void main() {
-  vec2 p = vUv * 2.0 - 1.0;
-  float r = length(p);
-  if (r > 1.0) discard;
-  float a = atan(p.y, p.x);
-  float tw = a + 2.6 / (r + 0.25) - uTime * 0.35;
-  float n = fbm3(vec3(cos(tw) * 1.6, sin(tw) * 1.6, r * 3.0 - uTime * 0.22)) + 0.5;
-  float arm = smoothstep(0.45, 0.85, n);
-  vec3 c = mix(vec3(0.30, 0.11, 0.03), vec3(1.0, 0.62, 0.28), arm);
-  float deep = exp(-r * r * 5.0);
-  c = c * (0.16 + 0.75 * arm * smoothstep(0.05, 0.6, r)) + vec3(1.0, 0.88, 0.70) * deep * 1.5;
-  float edge = smoothstep(1.0, 0.86, r);
-  float al = (0.30 + 0.55 * arm + deep) * edge * (0.45 + 0.55 * uLit);
-  gl_FragColor = vec4(c * al * (0.8 + 1.2 * uLit), al * 0.6);
-}
-`;
-
 const STAR_VS = `
 attribute vec4 aS; // magnitude, temperature, phase, a spare
 uniform float uPx;
@@ -869,6 +847,7 @@ void main() {
 const DUST_VS = `
 attribute vec4 aP;     // its place in the box (0..1), its dice
 uniform vec3 uEye;
+uniform vec3 uSlip;    // how far the box itself has gone by (a jump: see flight.js, stepCut)
 uniform vec3 uVel;     // how far the camera goes in the time the eye holds
 uniform float uBox;
 uniform float uThin;
@@ -876,7 +855,7 @@ uniform float uAspect;
 varying float vA;
 varying float vK;
 void main() {
-  vec3 p = (fract(aP.xyz - uEye / uBox + 0.5) - 0.5) * uBox + uEye;
+  vec3 p = (fract(aP.xyz - (uEye + uSlip) / uBox + 0.5) - 0.5) * uBox + uEye;
   vec4 a = projectionMatrix * viewMatrix * vec4(p, 1.0);
   vec4 b = projectionMatrix * viewMatrix * vec4(p + uVel, 1.0);
   if (a.w < 0.4 || b.w < 0.4) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
@@ -954,6 +933,7 @@ uniform vec4 uCloud;   // the clouds of a world, gone through: their light side,
 uniform vec4 uShade;   // their other side; how far they have parted ahead
 uniform float uRun;    // how far of them has gone by
 uniform float uGrain;  // in the fog: how much of the picture is noise
+uniform vec4 uAir;     // the air of the weather one is in: its light, how much of it is before all else
 uniform float uDim;
 float h31(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 float puff(vec3 p) {
@@ -1023,6 +1003,12 @@ void main() {
     float lit = big - puff((p + vec3(0.0, 0.26, -0.22)) * 1.3 + 7.0);
     float sun = smoothstep(0.0, 1.05, 0.27 + lit * 0.75 + (n - 0.5) * 1.7) * 0.85 + 0.75 * exp(-r * 2.6);
     c = mix(c, mix(uShade.rgb, uCloud.rgb, sun), thick);
+  }
+  if (uAir.a > 0.003) {
+    // (over what is dark, not over what shines; thicker to the sides of where it heads)
+    vec2 q = (vP - uHead) * vec2(uAspect, 1.0);
+    float r = length(q), n = puff(vec3(q / (r + 0.25) * 1.6, log2(r + 0.2) * 1.1 - uTime * 0.35)) * 0.6 + puff(vec3(q * 1.7 + 3.0, uTime * 0.12)) * 0.4;
+    c = c * (1.0 - 0.42 * uAir.a) + uAir.rgb * uAir.a * (0.35 + 1.0 * n) * (0.55 + 0.45 * smoothstep(0.0, 1.1, r));
   }
   c = mix(c, uFlash.rgb, uFlash.a);
   c *= uDim;
@@ -1379,21 +1365,12 @@ export function createSpace(canvas, { low = false } = {}) {
     hoops = laid.road || null;
   }
   // What there is of the road: the ring before each stop, the hoops of the years and the
-  // projects', and the worlds themselves (each 0..1). Stopped at a station, what is only on the
-  // way, or a dot far beyond, is not there to be seen through it.
-  function showRoad({ rings, years, road, worlds: W1, gov: G1 }) {
+  // projects' (each 0..1). Stopped at a station, what is only on the way is not there to be
+  // seen through it. (The worlds are always there, each at its own size: a planet that grew or
+  // shrank by itself, as one came to a place or left it, was seen to.)
+  function showRoad({ rings, years, road }) {
     places.rings.forEach(({ g, parts: P }, i) => { g.visible = rings[i] > 0.004; for (const m of P) m.material.uniforms.uShow.value = rings[i]; });
     for (const [set, k] of [['years', years], ['road', road]]) if (laid[set]) { laid[set].m.visible = k > 0.004; laid[set].m.material.uniforms.uShow.value = k; }
-    gate.visible = W1 > 0.02;
-    for (const W of [...worlds, places.gov]) {
-      const W1 = W === places.gov ? G1 : arguments[0].worlds;
-      W.group.visible = W1 > 0.02;
-      if (W.shown === W1) continue;
-      W.shown = W1;
-      // (come up out of the distance)
-      W.group.scale.setScalar(Math.max(W1, 0.02));
-      if (W.shell) { const U = W.shell.material.uniforms.uAir.value; U.x = W.r * W1; U.y = W.r * W.air * W1; }
-    }
   }
   function lightHoop(i) {
     if (!hoops || i >= hoops.m.count) return;
@@ -1414,16 +1391,11 @@ export function createSpace(canvas, { low = false } = {}) {
       return m;
     };
     gate.userData.rings = [mk(1, 0.05, [24, 0.66, 2.4, 1.4]), mk(1.14, 0.022, [60, 0.4, 1.8, -2]), mk(1.25, 0.03, [12, 0.24, 2.6, 0.8])];
-    const eye = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
-      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `precision highp float;\n${EYE_FS}`, uniforms: { uTime: time, uLit: gateLit },
-      transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-    }));
-    eye.scale.setScalar(GATE.r * 0.97);
-    eye.renderOrder = 14;
-    gate.add(eye);
     scene.add(gate);
   }
+  // (the block of noise that way is made of, and the weather)
+  const billows = block(BLOCK_FS, low ? 48 : 64);
+  const passage = createPassage({ group: gate, at: GATE.c, n: GATE.n, R: GATE.r, noise: billows, NOISE, time, tri });
 
   // ---------- the places before and after ----------
   const places = addPlaces({ scene, bake, BAKE, parts: { NOISE, GLOBE, LIGHT, MOON_FS }, globeMat, addGlobe, addAir, ringMat, time, sun, low, rnd, shared });
@@ -1433,10 +1405,10 @@ export function createSpace(canvas, { low = false } = {}) {
   const shots = createShots({ scene, time, sun, low, field, bodies, hoops: () => (hoops && hoops.m.visible ? hoops.list : null) });
   const far = createFar({ scene, time, sun, low, dice, weather: shared.cloud, worlds, shots });
   const relics = createRelics({ scene, time, low, kit, shots });
-  const weather = createWeather({ scene, time, sun, low, kit, relics, noise: block(BLOCK_FS, low ? 48 : 64), tri, dice });
+  const weather = createWeather({ scene, time, sun, low, kit, relics, noise: billows, tri, dice });
 
   // ---------- dust ----------
-  const dustU = { uEye: { value: new V3() }, uVel: { value: new V3() }, uBox: { value: 150 }, uThin: { value: 0.001 }, uAspect: { value: 1 }, uGain: { value: 0.6 } };
+  const dustU = { uEye: { value: new V3() }, uSlip: { value: new V3() }, uVel: { value: new V3() }, uBox: { value: 150 }, uThin: { value: 0.001 }, uAspect: { value: 1 }, uGain: { value: 0.6 } };
   {
     const g = new THREE.InstancedBufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], 3));
@@ -1460,7 +1432,7 @@ export function createSpace(canvas, { low = false } = {}) {
   const last = pass(`#define TAPS ${low ? 9 : 14}\n${FINAL_FS}`, {
     uT: { value: null }, uBloom: { value: null }, uAspect: { value: 1 }, uTime: time, uRush: { value: 0 }, uHead: { value: new THREE.Vector2() },
     uFlare: { value: new THREE.Vector4() }, uHeat: { value: 0 }, uFlash: { value: new THREE.Vector4(0.95, 0.56, 0.25, 0) }, uDim: { value: 1 },
-    uCloud: { value: new THREE.Vector4() }, uShade: { value: new THREE.Vector4() }, uRun: { value: 0 }, uGrain: { value: 0 },
+    uCloud: { value: new THREE.Vector4() }, uShade: { value: new THREE.Vector4() }, uRun: { value: 0 }, uGrain: { value: 0 }, uAir: { value: new THREE.Vector4() },
   });
   // what each world's are like: in the light, and in the shade
   const CLOUDS = [[[0.50, 0.44, 0.38], [0.010, 0.040, 0.062]], [[0.95, 0.44, 0.12], [0.075, 0.022, 0.008]], [[0.66, 0.43, 0.24], [0.045, 0.024, 0.018]], [[0.62, 0.55, 0.48], [0.018, 0.045, 0.085]]];
@@ -1627,6 +1599,7 @@ export function createSpace(canvas, { low = false } = {}) {
     gateLit.value += ((S.lit || 0) - gateLit.value) * (1 - Math.exp(-1.2 * dt));
     gate.userData.rings.forEach((r, i) => { r.rotation.z += dt * [0.05, -0.11, 0.07][i] * (1 + 2 * gateLit.value); });
 
+    passage.step(camera, S.pass || null, size.h, gateLit.value);
     places.tick(dt);
     // (there first, and then shot at: a bolt never goes through what has only just moved)
     const W = S.wild;
@@ -1639,10 +1612,14 @@ export function createSpace(canvas, { low = false } = {}) {
     shots.step(dt, { aspect: camera.aspect, h: size.h });
 
     dustU.uEye.value.copy(camera.position);
-    dustU.uVel.value.copy(S.vel).multiplyScalar(0.022 + 0.05 * (S.warp || 0));
+    const slip = S.slip || 0;
+    tmp.set(0, 0, -slip).applyQuaternion(camera.quaternion);
+    if (slip) dustU.uSlip.value.addScaledVector(tmp, dt);
+    dustU.uVel.value.copy(S.vel).add(tmp).multiplyScalar(0.022 + 0.05 * (S.warp || 0));
     dustU.uAspect.value = camera.aspect;
     dustU.uThin.value = 1.05 / size.h;
-    dustU.uGain.value = 0.45 + Math.min(1, S.vel.length() / 260) * 0.9 + 1.4 * (S.warp || 0);
+    dustU.uGain.value = 0.45 + Math.min(1, S.vel.length() / 260) * 0.9 + 1.4 * (S.warp || 0) + slip * 0.012;
+    if (S.pass && S.pass.shade) dustU.uGain.value *= Math.max(0.05, 1 - 1.6 * S.pass.shade); // (none of it over what is read)
 
     // the sun on the lens: where, and how much of it the worlds leave showing
     tmp.copy(SUN).applyQuaternion(qInv.copy(camera.quaternion).invert());
@@ -1666,10 +1643,12 @@ export function createSpace(canvas, { low = false } = {}) {
     last.uniforms.uFlare.value.w = S.low ? 0 : 1;
 
     // (the weather's clouds, on a sheet of their own; and then all of it)
-    if (S.weather) { weather.step(dt, Object.assign(S.weather, { eye: camera.position, aspect: camera.aspect, fov: S.cam.fov, w: size.w, h: size.h, vel: S.vel })); weather.draw(renderer, camera); }
+    if (S.weather) { weather.step(dt, Object.assign(S.weather, { eye: camera.position, aspect: camera.aspect, fov: S.cam.fov, w: size.w, h: size.h, vel: S.vel })); if (!passage.all) weather.draw(renderer, camera); }
     renderer.setRenderTarget(main);
     renderer.clear();
-    renderer.render(scene, camera);
+    // (on the way through the gate, that is all there is)
+    if (!passage.all) renderer.render(scene, camera);
+    if (passage.on) renderer.render(passage.scene, camera);
 
     // the glow: down the sizes, and back up
     let src = main;
@@ -1694,6 +1673,8 @@ export function createSpace(canvas, { low = false } = {}) {
     L.uHead.value.set(S.head ? S.head.x : 0, S.head ? S.head.y : 0);
     L.uHeat.value = S.heat || 0;
     L.uGrain.value = S.grain || 0;
+    const air = weather.air;
+    L.uAir.value.set(air.x, air.y, air.z, passage.all ? 0 : air.w);
     L.uFlash.value.w = S.flash || 0;
     const K = S.cloud;
     if (K && K.k > 0) { const [light, dark] = CLOUDS[K.i]; L.uCloud.value.set(...light, K.k); L.uShade.value.set(...dark, K.part); L.uRun.value = K.run; } else L.uCloud.value.w = 0;
@@ -1717,13 +1698,13 @@ export function createSpace(canvas, { low = false } = {}) {
   const ready = (async () => {
     for (const m of [down, up, last]) { flat.material = m; await renderer.compileAsync(flatScene, flatCam).catch(() => {}); }
     await renderer.compileAsync(scene, camera).catch(() => {});
-    for (const S1 of [weather.dbg.sky, weather.dbg.evenScene]) await renderer.compileAsync(S1, camera).catch(() => {});
+    for (const S1 of [weather.dbg.sky, weather.dbg.evenScene, passage.scene]) await renderer.compileAsync(S1, camera).catch(() => {});
     await make(later);
   })();
   const whole = ready.then(() => make(0));
 
   return {
-    renderer, scene, deck, showDeck, strip, seal, camera, worlds, bodies, places, kit, rocks, field, shots, far, relics, weather, ready, whole, resize, render, clearRoad, clearView, layHoops, lightHoop, showRoad,
+    renderer, scene, deck, showDeck, strip, seal, camera, worlds, bodies, places, kit, rocks, field, shots, far, relics, weather, passage, ready, whole, resize, render, clearRoad, clearView, layHoops, lightHoop, showRoad,
     sun, clock: time,
     get time() { return time.value; },
     get left() { return left; },

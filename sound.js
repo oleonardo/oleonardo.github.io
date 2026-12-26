@@ -11,7 +11,7 @@
  * be playback, as a video is (heard); let go of again once the sound is off.
  *
  *   music bed   one decoded buffer, looped by crossfading two sources over it
- *   effects     what the guide does, heard: one-shots (play), and the jetpack's loop,
+ *   effects     what the guide does, heard: one-shots (play), and the loop of its jets,
  *               which follows its thrust (jet); all from where it is on the page (place)
  *   buses       music, amb, ui -> duck -> tone -> master -> limiter -> out
  *               (guide joins at tone: its effects are not ducked)
@@ -76,6 +76,7 @@
       zap: { gain: 0.2, cool: 0.1, vary: 0.08 },
       evolve: { gain: 0.5, cool: 1 },
       wings: { gain: 0.4, cool: 0.6 },
+      boots: { file: 'wings', gain: 0.13, cool: 0.35, vary: 0.04 }, // its boots, coming apart to fly and shutting again (avatar-boots.js): the same blades, smaller
       // stopping itself with its hands (flight.js, stepBrake)
       'palm-brake': { gain: 0.5, cool: 0.3, vary: 0.04 },
       'phones-gather': { gain: 0.3, cool: 0.5, edge: true },
@@ -91,7 +92,7 @@
       'chirp-jump': { file: 'voice-4', gain: 0.34, cool: 0.4, voice: true },
       'chirp-dance': { file: 'voice-3', gain: 0.36, cool: 0.4, voice: true },
     },
-    // The jetpack: a loop under the one-shots, as loud and as bright as the thrust
+    // The jets in its boots: a loop under the one-shots, as loud and as bright as the thrust
     // (lo, hi: where its low-pass sits with the jets barely lit and at full burn).
     // And the jets in its palms, when it is them that hold it: brighter, and under those.
     jet: { id: 'jet-loop', gain: 0.34, xfade: 0.6, lo: 420, hi: 5200 },
@@ -154,7 +155,7 @@
     disable() {},
     level() { return 0; },
     play() { return false; }, // an effect by its id (see SOUND.fx)
-    jet() {}, // the jetpack's thrust, 0 to 1 and a little over: told every frame
+    jet() {}, // the thrust of the jets in its boots, 0 to 1 and a little over: told every frame
     palms() {}, // and that of the jets in its palms
     sky() {}, // and how far into which of the skies it is
     place() {}, // where the guide is across the page (-1 to 1), and whether behind a card
@@ -219,7 +220,7 @@
     levelBuf = new Float32Array(analyser.fftSize);
     buses.music.connect(analyser);
     // The guide's effects: panned to where it is, dulled when it is behind a card. The
-    // jetpack's loop joins them through a gain and a low-pass of its own.
+    // jets' loop joins them through a gain and a low-pass of its own.
     fxTone = ctx.createBiquadFilter();
     fxTone.type = 'lowpass';
     fxTone.Q.value = 0.5;
@@ -448,7 +449,7 @@
     return true;
   }
 
-  // The jetpack: its loop runs while there is thrust, behind a gain and a low-pass that
+  // The jets: their loop runs while there is thrust, behind a gain and a low-pass that
   // follow it. Told every frame by the page; should the telling stop (the page asleep),
   // the loop dies away by itself.
   // (J: which of them, see SOUND.jet; each its own gain and filter, made with the graph)

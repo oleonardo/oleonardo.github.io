@@ -4,14 +4,18 @@
 //   neural  a net of light in all the seams of its armour, with thoughts running along it, and
 //           sparks that jump from one part of it to another (the light itself is in the
 //           armour's own shader: avatar-scene.js, uNeu)
-//   wings   wings: blades of its own plates that open like a fan off its jetpack, and fly:
+//   wings   wings: blades of its own plates that open like a fan off its back, and fly:
 //           swept back at speed, thrown open to brake, the inner one drawn in for a turn
-//   gen     a ring of plates that hangs round it: they come apart into noise and out of it
-//           again one by one, and with every shot one of them is thrown out and drawn back
+//   gen     more armour, that its own armour makes: lames over its helmet and its shoulders,
+//           blades round its forearms, plates at its hips and its boots. They come out of noise
+//           once, and are part of its body from then on: hinged where its plates end, they
+//           breathe, shut at speed, open to brake; and to fire, the blades of that arm run
+//           forward round the hand and are the mouth of a gun
 //
 // All of it is built with what built the suit (B: avatar-scene.js, "The armor"), of the same
 // metals: more of the same machine, not something it wears.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const TAU = Math.PI * 2, DEG = Math.PI / 180;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -47,13 +51,14 @@ void main() {
   gl_FragColor = vec4(c * smoothstep(6.0, 3.0, r) * vK, 0.0); // (only light: nothing behind it is hidden)
 }`;
 
-// B: { T (its height), plate, ball, turned, fuse, look(name, dissolve), back (the group its
-//    jetpack is in), root, occ (the balls its body is: uOcc), low }
+// B: { T (its height), plate, ball, turned, fuse, look(name, dissolve, arm: 1, -1, one of its
+//    arms: what passes behind a card), back (the group the plate on its back is in), root, frames (where
+//    the plates it has are: dome, pads, fores, hips, boots), occ (the balls its body is: uOcc), low }
 export function makeEvolution(B) {
   const { T, plate, ball, turned, fuse, look, back, root, occ, low } = B;
   const EDGE = 0.006 * T;
   const lathe = (pts, mat, seg = 26) => turned(pts.map(([r, y]) => [r * T, y * T]), mat, seg);
-  // (a group that goes wherever its jetpack does)
+  // (a group that goes wherever its back does)
   const ride = () => { const g = new THREE.Group(); back.parent.add(g); g.position.copy(back.position); g.quaternion.copy(back.quaternion); g.scale.copy(back.scale); g.visible = false; return g; };
   const loose = (g) => { g.traverse((o) => { if (o.isMesh) o.frustumCulled = false; }); return g; };
 
@@ -79,7 +84,7 @@ export function makeEvolution(B) {
     }
     return loose(fuse(g));
   }
-  // The arm, in two: up and out from the jetpack, and on from its elbow. (how far up each
+  // The arm, in two: up and out from its back, and on from its elbow. (how far up each
   // points, open, swept back at speed, thrown open to brake, shut; from level, deg)
   const ARM = [{ l: 0.165, a: [46, 24, 60, -66] }, { l: 0.215, a: [12, -34, 34, -84] }];
   // The blades hang from it, all of them down and back from its leading edge, one over the next
@@ -173,72 +178,163 @@ export function makeEvolution(B) {
   }
 
   // ---------------------------------------------------------------------------
-  // The ring
+  // The armour it makes for itself
   // ---------------------------------------------------------------------------
-  const RING = { n: low ? 7 : 9, r: 0.52, y: 0.105, z: -0.23 };
-  const ring = { g: null, plates: [], turn: 0, next: 1.5, last: 0, k: 0, shot: 0 };
-  function buildRing() {
-    ring.g = ride();
-    const hub = new THREE.Group();
-    hub.position.set(0, RING.y * T, RING.z * T);
-    ring.g.add(hub);
-    ring.hub = hub;
-    const span = (TAU / RING.n) * 0.74, wide = 0.066 * T, R = RING.r * T, t = 0.009 * T;
-    // (a piece of the ring, its middle at the origin, out along +y)
-    const at = (side) => (u, v, o) => {
-      const a = (u - 0.5) * span * (1 - 0.16 * v), r = R + (v - 0.5) * wide, c = 1 - (2 * v - 1) * (2 * v - 1);
-      return o.set(r * Math.sin(a), r * Math.cos(a) - R, side * wide * 0.13 * c);
+  // More of its own armour, on the same bones: every piece is hinged at the edge of a plate it
+  // already had, and lies over it. (frames: where those are, and their surfaces: avatar-scene.js,
+  // "The armor".) All of it is three meshes a side of the body, each with a bone a piece, so that
+  // it costs next to nothing however many there are.
+  const X = B.frames, NU = low ? 6 : 9, WAVE = 0.55;
+  const suit2 = { on: null, k: 0, born: 0, dis: { value: 1 }, meshes: [], pieces: [], lines: [], kick: 0, open: { a: 0, v: 0 } };
+  const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
+  function buildSuit() {
+    const Q = suit2, bones = [], sets = new Map();
+    const matOf = (arm, name) => {
+      const id = `${arm}|${name}`;
+      if (!sets.has(id)) { const m = look(name, Q.dis, arm); sets.set(id, { m, geos: [] }); if (name === 'Line') Q.lines.push(m); }
+      return sets.get(id);
     };
-    const shape = (M) => {
-      const g = new THREE.Group(), NU = low ? 8 : 12;
-      for (const side of [-1, 1]) {
-        const A = at(side), inside = flat(-side);
-        g.add(plate(NU, 4, A, t, 0.007 * T, M.suit, { inside }));
-        g.add(plate(NU, 1, (u, v, o) => A(0.14 + 0.72 * u, 0.40 + 0.075 * v, o), t * 0.4, EDGE * 0.2, M.line, { inside, base: t }));
-        g.add(plate(5, 2, (u, v, o) => A(0.36 + 0.28 * u + 0.05 * (u - 0.5) * v, 0.66 + 0.24 * v, o), t * 0.7, EDGE * 0.6, M.gold, { inside, base: t }));
-      }
-      return fuse(g);
-    };
-    let first = null;
-    for (let i = 0; i < RING.n; i++) {
-      const dis = { value: 1 }, M = { suit: look('Suit', dis), gold: look('Gold', dis), line: look('Line', dis) };
-      let m;
-      if (!first) m = first = shape(M); else { m = first.clone(); m.children.forEach((o) => { o.material = o.material.name === 'Suit' ? M.suit : o.material.name === 'Gold' ? M.gold : M.line; }); }
-      hub.add(m);
-      ring.plates.push({ m, dis, M, i, out: 0, outV: 0, hot: 0, gone: 9, spin: 0, spinV: 0 });
+    // One piece. G: the group it rides in; at(u, v, o): its surface there, u across and v from
+    // its hinge to its free end; mid(p, o): what is under a place on it. faces: what lies on it,
+    // [look, from u, to u, from v, to v, thickness (T)]. Its angle, a, opens it from there.
+    const h0 = new THREE.Vector3(), e0 = new THREE.Vector3(), n0 = new THREE.Vector3(), q = new THREE.Vector3();
+    function piece(kind, G, arm, t, at, mid, faces, o = {}) {
+      const bone = new THREE.Object3D(), i = bones.length, H = at(0.5, 0, new THREE.Vector3()).clone(), E = at(0.5, 1, e0).clone();
+      n0.copy(E).sub(mid(q.copy(E), h0)).normalize();
+      const r = E.clone().sub(H), axis = r.clone().cross(n0).normalize(), out = n0.clone();
+      const under1 = (p, w1) => mid(q.copy(p).add(H), w1).sub(H), over1 = (p, w1) => { under1(p, w1); return w1.multiplyScalar(-1).addScaledVector(p, 2); };
+      const lay = (name, nu, nv, f, t1, edge, opt) => {
+        const g = plate(nu, nv, f, t1 * T, edge * T, null, opt).geometry, n = g.attributes.position.count, S = matOf(arm, name);
+        const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+        for (let k = 0; k < n; k++) { si[k * 4] = i; sw[k * 4] = 1; }
+        g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
+        g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+        S.geos.push(g);
+      };
+      const own = (u, v, w1) => at(u, v, w1).sub(H), s = o.s || 1, nv = low ? 4 : 6;
+      lay('Suit', NU, nv, own, t * s, 0.0065 * s, { inside: under1 });
+      if (!o.flat) lay('Suit', NU, nv, own, t * 0.5 * s, 0.005 * s, { inside: over1 }); // (as good from behind)
+      for (const [name, u0, u1, v0, v1, t1] of faces) lay(name, name === 'Line' && v1 - v0 > u1 - u0 ? 1 : NU, name === 'Line' ? (v1 - v0 > u1 - u0 ? nv : 1) : 2, (u, v, w1) => own(mix(u0, u1, u), mix(v0, v1, v), w1), t1 * s, 0.002 * s, { inside: under1, base: t * s * T });
+      G.add(bone);
+      bones.push(bone);
+      const P = { kind, bone, H, axis, out, i, a: 0, v: 0, k: 0, kv: 0, sl: 0, sv: 0, ...o };
+      Q.pieces.push(P);
+      return P;
     }
-    loose(ring.g);
-  }
-  function stepRing(dt, S) {
-    const Q = ring, on = S.on, G = S.G, t = S.time;
-    Q.k += ((on ? 1 : 0) - Q.k) * damp(on ? 4 : 7, dt);
-    const seen = on || Q.k > 0.02;
-    Q.g.visible = seen;
-    if (!seen) return;
-    const brake = G.brake ? clamp01(G.brake.k) : 0;
-    Q.turn += dt * (0.32 + 1.0 * S.fast + 3.2 * S.dash + 0.9 * Q.shot);
-    Q.shot *= 1 - damp(4, dt);
-    // (one of them, thrown out by each shot; and one after another, made again out of noise)
-    if (S.kick > 0.7 && S.kick > Q.was + 0.2) { const P = Q.plates[(Q.last = (Q.last + 4) % RING.n)]; P.outV += 2.4; P.spinV += 7; P.hot = 1; Q.shot = 1; }
-    Q.was = S.kick;
-    if (S.born > 2.5 && (Q.next -= dt) < 0) { Q.next = 1.1 + 0.9 * Math.random(); Q.plates[Math.floor(Math.random() * RING.n)].gone = 0; }
-    const pinch = 1 - 0.10 * S.fast + 0.09 * brake;
-    Q.hub.rotation.x = 0.16 * Math.sin(t * 0.7) * (1 - S.fast);
-    Q.hub.rotation.y = 0.16 * Math.sin(t * 0.53 + 1) * (1 - S.fast) - 0.25 * clamp(G.turn || 0, -1, 1);
-    Q.plates.forEach((P, i) => {
-      const a = (i / RING.n) * TAU - Q.turn, come = on ? ramp(S.born, 0.05 + 0.11 * i, 0.75 + 0.11 * i) : 1;
-      P.gone += dt;
-      const cycle = P.gone < 1.5 ? Math.sin(Math.PI * clamp01(P.gone / 1.5)) : 0;
-      spring(P, 'out', 'outV', 0, 11, 0.34, dt);
-      spring(P, 'spin', 'spinV', 0, 9, 0.3, dt);
-      P.hot *= 1 - damp(5, dt);
-      const r = RING.r * T * pinch * (1 + 0.55 * (1 - come)) + P.out * 0.55 * T + 0.045 * T * cycle + 0.006 * T * Math.sin(t * 1.7 + i * 2.2);
-      P.m.position.set(r * Math.sin(a), r * Math.cos(a), 0.012 * T * Math.sin(t * 1.3 + i * 1.7));
-      P.m.rotation.set(P.spin + 2.6 * (1 - come), 0, -a);
-      P.dis.value = Math.max(on ? 1 - come : 1 - Q.k, 0.62 * smooth(cycle * 1.25));
-      P.m.visible = P.dis.value < 0.985;
-      P.M.line.emissiveIntensity = 1.2 + 4.5 * P.hot + 1.6 * cycle + 3 * (1 - ramp(S.born, 0.8, 2.2));
+
+    // Over the helmet, from above the visor over the crown and down to the nape: five of them,
+    // each from under the one before it, its free edge a blunt point.
+    if (X.dome) {
+      const D = X.dome, M = v3(0, D.h * 0.5, 0), N = 5, A0 = 50 * DEG, STEP = 29 * DEG;
+      const hull = (x, th, lift, o) => {
+        const c = Math.cos(th), s = Math.sin(th);
+        let lo = 0, hi = 0.36 * T;
+        for (let i = 0; i < 22; i++) { const m = (lo + hi) / 2; if (D.has(x, M.y + m * s, m * c)) lo = m; else hi = m; }
+        return o.set(x, M.y + (lo + lift) * s, (lo + lift) * c);
+      };
+      const wide = [0.072, 0.092, 0.104, 0.098, 0.080];
+      for (let i = 0; i < N; i++) piece('crest', D.g, 0, 0.011, (u, v, o) => {
+        const x = 2 * u - 1, W = wide[i] * T * (0.80 + 0.20 * Math.sin(Math.PI * Math.min(1, 0.15 + v * 0.75)));
+        return hull(x * W, A0 + STEP * (i + v * (1.30 + 0.24 * (1 - Math.pow(Math.abs(x), 1.6)))), (0.013 + 0.021 * v) * T, o);
+      }, (p, o) => o.copy(M).setX(p.x * 0.6), [['Line', 0.485, 0.515, 0.26, 0.74, 0.0022], ['Gold', 0.24, 0.76, 0.84, 0.95, 0.004]], { flat: true, order: i, delay: 0.08 * i });
+    }
+    // Over each shoulder: three, one from under the other, turned out at their lower edges.
+    X.pads.forEach((D) => {
+      const az = Math.atan2(D.out.z, D.out.x), r = D.r;
+      [[0.42, 0.78, 1.24, 0.14, 1.10], [0.86, 0.76, 1.31, 0.18, 1.16], [1.28, 0.74, 1.37, 0.24, 1.08]].forEach(([t0, span, k0, flare, half], i) => piece('pad', D.g, D.arm, 0.010, (u, v, o) => {
+        const x = 2 * u - 1, th = t0 + span * v * (1 - 0.16 * Math.pow(Math.abs(x), 2)), k = k0 + flare * Math.pow(v, 1.7), a = az + x * half * (1 - 0.10 * v);
+        return o.set(r[0] * k * Math.sin(th) * Math.cos(a), r[1] * k * Math.cos(th), r[2] * k * Math.sin(th) * Math.sin(a));
+      }, (p, o) => o.set(0, 0, 0), i === 1 ? [['Line', 0.16, 0.84, 0.60, 0.66, 0.002]] : i === 2 ? [['Gold', 0.14, 0.86, 0.80, 0.93, 0.004]] : [], { side: D.side, order: 1.5 + i, delay: 0.25 + 0.10 * i }));
     });
+    // Round each forearm: four blades, their roots at the cuff, their points back past the
+    // elbow. To fire they run forward round the hand, and open: with a ring before it, that is
+    // there only then.
+    X.fores.forEach((D) => {
+      const s = D.s, L = D.L, c = new THREE.Vector3();
+      const axis = (p, o) => o.set(0, p.y, 0);
+      [-1.26, -0.42, 0.42, 1.26].forEach((off, i) => piece('blade', D.g, D.arm, 0.009, (u, v, o) => {
+        const x = 2 * u - 1, y = 0.06 + 1.42 * v * (1 - 0.13 * Math.pow(Math.abs(x), 1.4)), w1 = 0.36 * (1 - 0.62 * Math.pow(v, 2.2));
+        D.R(0, Math.min(1, y), c);
+        const r1 = c.z + (0.021 + 0.034 * Math.pow(v, 1.5)) * s * T, phi = D.out + off + x * w1;
+        return o.set(r1 * Math.sin(phi), y * L, r1 * Math.cos(phi));
+      }, axis, [['Line', 0.46, 0.54, 0.14, 0.62, 0.002], ['Gold', 0.12, 0.88, 0.78, 0.90, 0.004]], { s, side: D.side, i4: i, L, order: 3 + 0.4 * i, delay: 0.55 + 0.07 * i, limb: D.i }));
+      const rr = 0.066 * s * T;
+      piece('mouth', D.g, D.arm, 0.010, (u, v, o) => o.set((rr + 0.016 * s * T * v) * Math.sin(u * TAU), -0.62 * L - 0.03 * s * T * v, (rr + 0.016 * s * T * v) * Math.cos(u * TAU)), axis, [['Line', 0, 1, 0.36, 0.60, 0.003]], { s, side: D.side, L, order: 5, delay: 0.7, limb: D.i });
+    });
+    // Down from its hips: a plate on each flank, and one behind each leg.
+    if (X.hips) {
+      const D = X.hips, c = new THREE.Vector3();
+      for (const side of [-1, 1]) [[1.30, 0.40, 0.135], [2.28, 0.42, 0.120]].forEach(([phi, half, len], i) => piece('skirt', D.g, 0, 0.009, (u, v, o) => {
+        const x = 2 * u - 1, f = phi * side + x * half * (1 - 0.16 * v);
+        D.skin(f, 0.11, c);
+        const k = 1.16 + 0.62 * v;
+        return o.set(c.x * k, c.y + 0.012 * T - len * T * v * (1 - 0.14 * x * x), c.z * k);
+      }, (p, o) => o.set(0, p.y, 0), i ? [['Line', 0.46, 0.54, 0.24, 0.70, 0.002]] : [['Gold', 0.14, 0.86, 0.80, 0.92, 0.004]], { side, order: 3 + i, delay: 0.5 + 0.1 * i, way: i }));
+    }
+    // And round the back of each boot: three, from under the knee down over the bell.
+    X.boots.forEach((D) => {
+      const c = new THREE.Vector3(), turn = Math.atan2(Math.sin(D.back - D.out), Math.cos(D.back - D.out)) > 0 ? 1 : -1;
+      [-0.42, 0.55, 1.50].forEach((off, i) => piece('flap', D.g, 0, 0.009, (u, v, o) => {
+        const x = 2 * u - 1, y = 0.90 - 0.70 * v * (1 - 0.12 * x * x), phi = D.out + turn * off + x * 0.44;
+        D.R(0, Math.max(0.3, y), c);
+        const r1 = mix(c.z + 0.016 * T, D.bell + 0.020 * T, Math.pow(v, 1.25));
+        return o.set(r1 * Math.sin(phi), y * D.L, r1 * Math.cos(phi));
+      }, (p, o) => o.set(0, p.y, 0), i === 1 ? [['Line', 0.46, 0.54, 0.20, 0.68, 0.002], ['Gold', 0.12, 0.88, 0.80, 0.92, 0.004]] : [['Gold', 0.12, 0.88, 0.80, 0.92, 0.004]], { side: D.side, order: 6 + 0.5 * i, delay: 0.85 + 0.08 * i, i3: i }));
+    });
+
+    const skeleton = new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4()));
+    for (const { m, geos } of sets.values()) {
+      const o = new THREE.SkinnedMesh(mergeGeometries(geos), m);
+      o.bind(skeleton, new THREE.Matrix4());
+      o.frustumCulled = o.visible = false;
+      o.receiveShadow = true;
+      root.add(o);
+      Q.meshes.push(o);
+    }
+  }
+  // S: as for the wings; lead: how far each arm is out to fire; thrust: how far with a shot;
+  // melt: how far it is gone, all of it
+  function stepSuit(dt, S) {
+    const Q = suit2, on = S.on;
+    Q.k += ((on ? 1 : 0) - Q.k) * damp(on ? 6 : 5, dt);
+    const seen = on || Q.k > 0.02;
+    // (out of noise, once: from then on it is there, as solid as the rest of it)
+    Q.dis.value = Math.max(on ? 1 - ramp(S.born, 0.1, 1.7) : 1 - ramp(Q.k, 0.02, 0.6), S.melt || 0);
+    for (const m of Q.meshes) m.visible = seen && Q.dis.value < 0.99;
+    if (!seen) return;
+    const G = S.G, t = S.time, brake = G.brake ? clamp01(G.brake.k) : 0, turn = clamp(G.turn || 0, -1, 1), fast = S.fast, rest = S.rest ? 1 : 0, still = (1 - ramp(G.fly || 0, 0.1, 0.8)) * (1 - rest);
+    // (thrown forward: all of it open, and shut again)
+    spring(Q.open, 'a', 'v', S.dash > 0.35 ? S.dash : 0, 12, 0.5, dt);
+    const burst = Q.open.a, fire = Math.max(S.lead[0], S.lead[1]) * (S.thrust || 0);
+    for (const P of Q.pieces) {
+      // (each of them grows out from under the plate it is hinged to, one after the other)
+      const born = on ? (S.born > P.delay + 0.25 ? 1 : 0) : 0;
+      let a = 0, sl = 0, out = 0, k = born;
+      // (a breath goes through it, from the crown down to the boots: held still, all of it is alive)
+      const breath = Math.sin(t * 1.55 - P.order * WAVE), wave = (0.5 + 0.5 * breath) * mix(0.35, 1, still) * (1 - rest);
+      const inner = P.side ? Math.max(0, turn * P.side) : 0;
+      if (P.kind === 'crest') a = 0.07 * wave + 0.34 * brake + 0.30 * burst - 0.10 * fast - 0.05 * rest + 0.12 * fire;
+      else if (P.kind === 'pad') a = 0.09 * wave + 0.36 * brake + 0.40 * burst - 0.16 * fast - 0.10 * rest + 0.20 * inner + 0.16 * fire;
+      else if (P.kind === 'skirt') { a = 0.09 * wave + 0.50 * brake + 0.45 * burst - 0.16 * fast + 0.22 * inner; k *= 1 - rest; }
+      else if (P.kind === 'flap') a = 0.08 * wave + 0.62 * brake + 0.50 * burst - 0.12 * fast - 0.05 * rest + 0.34 * inner + 0.36 * (S.boots || 0); // (out of the way of the walls of its boots, as those open)
+      else {
+        const f = S.lead[P.limb] || 0, shot = f * (S.thrust || 0);
+        if (P.kind === 'mouth') { k *= f; sl = -0.55 * (1 - f) + 0.16 * shot; } else {
+          a = mix(0.07 * wave + 0.40 * brake + 0.35 * burst - 0.07 * fast - 0.10 * rest, -0.20 - 0.26 * shot, f);
+          sl = f * (0.92 - 0.30 * shot) + 0.10 * brake;
+          out = f * (0.030 + 0.034 * shot) * P.s * T;
+        }
+      }
+      spring(P, 'a', 'v', a, 13 - 0.5 * P.order, 0.55, dt);
+      spring(P, 'sl', 'sv', sl, 17, 0.72, dt);
+      spring(P, 'k', 'kv', k, P.kind === 'mouth' ? 20 : 12, P.kind === 'mouth' ? 0.8 : 0.58, dt);
+      const sc = clamp(P.k, 0, 1.15);
+      P.bone.position.copy(P.H).addScaledVector(P.out, out - 0.022 * T * (P.s || 1) * (1 - Math.min(1, sc)));
+      if (P.L) P.bone.position.y -= P.sl * P.L;
+      P.bone.quaternion.setFromAxisAngle(P.axis, P.a - 0.5 * (1 - Math.min(1, sc)));
+      P.bone.scale.setScalar(Math.max(1e-3, sc));
+    }
+    for (const m of Q.lines) m.emissiveIntensity = 1.25 + 0.45 * Math.sin(t * 1.55) * still + 1.3 * fast + 2.2 * burst + 1.6 * brake + 3.2 * fire + 4.5 * (S.born < 4 ? ramp(S.born, 0.2, 0.9) * (1 - ramp(S.born, 1.2, 3)) : 0);
   }
 
   // ---------------------------------------------------------------------------
@@ -298,9 +394,9 @@ export function makeEvolution(B) {
   }
 
   buildWings();
-  buildRing();
+  buildSuit();
   buildArcs();
-  return { wings, ring, arcs, stepWings, stepRing, stepArcs };
+  return { wings, suit: suit2, arcs, stepWings, stepSuit, stepArcs };
 }
 
 // So many places on the skin of what is shown of it, each in its own heights from its middle,

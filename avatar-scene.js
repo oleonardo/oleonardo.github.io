@@ -2,8 +2,8 @@
  * Leonardo de Oliveira · Abissal
  * avatar-scene.js: the guide. A small 3D character that lives in the particle sea,
  * follows the visitor with its eyes, reacts to scroll and clicks, and moves between
- * the sections in plain sight on its jetpack: it flies in and lands at the hero on its
- * rockets, then flies from section to section and sets down on its feet. Through the
+ * the sections in plain sight on the engines in its boots: it flies in and lands at the hero on
+ * them, then flies from section to section and sets down on its feet. Through the
  * timeline every card is a time tunnel: it flies in at one end, behind the card, and
  * out of the portal at the other.
  *
@@ -19,6 +19,7 @@ import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeom
 import { makeHolo, makeCinema } from './avatar-holo.js';
 import { makeRepulse } from './avatar-repulse.js';
 import { makeEvolution, castOf } from './avatar-evo.js';
+import { makeBoots } from './avatar-boots.js';
 
 const MODEL = {
   url: 'assets/avatar/placeholder-robot.glb',
@@ -46,11 +47,11 @@ const MODEL = {
   // Abissal palette: trench-blue shell, steel-blue joints, softly glowing teal eyes.
   palette: {
     // (what is left of the model's own shell, its hands, and what was built to match it,
-    // the jetpack, the sockets of its cores: the suit's metals, see below)
+    // the plate on its back, the sockets of its cores: the suit's metals, see below)
     Main: { color: 0x0e6f80, metal: 0.92, rough: 0.3, rim: 0.2 },
     Grey: { color: 0x8296ab, metal: 0.95, rough: 0.32, rim: 0.15 },
     Black: { color: 0x050810, emissive: 0x63e6d2, glow: 0.6 },
-    Jet: { color: 0x0a0f18, emissive: 0xffb35c, glow: 0 }, // the jetpack's nozzles (glow set by the thrust)
+    Jet: { color: 0x0a0f18, emissive: 0xffb35c, glow: 0 }, // the hot metal in its boots' engines (glow set by the thrust)
     Pad: { color: 0x0a0f18, metal: 0.15, rough: 0.75 }, // the headphones' cushions
     Beat: { color: 0x050810, emissive: 0x63e6d2, glow: 0 }, // the ring on each cup (glow set by the music)
     // The suit (see "The armor"): painted metal under a clear coat. Its shell is the
@@ -123,7 +124,7 @@ const CLIPS = {
 // its jets, out in space, this high over its spot in body heights: see stepHover)
 const SECTIONS = {
   inicio: { base: 'idle', greet: 'wave', float: false, hover: 0.08 }, // (it lands on the hero's floor, then the jets lift it just off it)
-  historia: { base: 'idle', greet: 'yes', float: true }, // (on desktop it flies through the cards instead)
+  historia: { base: 'idle', greet: 'yes', float: true, hover: 0 }, // (by each of its stations, on its jets; where there is no such space it flies through the cards)
   projetos: { base: 'idle', greet: null, float: true, hover: 0 }, // (flying from world to world: see stepPilot)
   'ai-governada': { base: 'idle', greet: 'wave', float: true, hover: 0 }, // (in orbit: see orbitSpot)
   contato: { base: 'idle', greet: 'wave', float: true, hover: 0 }, // (holding the contact card, on its jets)
@@ -319,6 +320,7 @@ export async function start({ reduced = false } = {}) {
     uRim: { value: TEAL.clone() },
     uEdge: { value: new THREE.Color(0x9ff3e6) }, // soft sea-glow on the dissolving edge
     uNeu: { value: new THREE.Vector4(0, 2, 0, 0) }, // the net of light in it (avatar-evo.js): how much; how far up it has got; how hard it is driven; and light from outside, all over its edges
+    uStrip: { value: new THREE.Vector2(0, 2) }, // the ring of light that takes off it what it has found (aboard the ship): how much, how far up
     uCardRect: { value: new THREE.Vector4() }, // the contact card (or a story card), in drawing-buffer pixels
     uCardOn: { value: 0 },
     uCardHook: { value: 0 }, // 1 = holding the contact card: the thumb of the hand behind it comes round onto its face (drawn over it)
@@ -421,7 +423,7 @@ export async function start({ reduced = false } = {}) {
   // pitch doesn't swing it round its feet.
   const BODY_C = 0.46;
   // (spin: about its own long axis, head to feet, applied first; bank: sideways. Both 0
-  // outside the case launch and the hero entrance.)
+  // outside the case launch.)
   const vTilt = new THREE.Vector3();
   function setTilt(a, spin = 0, bank = 0) {
     tilt.rotation.set(a, spin, bank);
@@ -464,12 +466,15 @@ export async function start({ reduced = false } = {}) {
     for (let i = 0; i < a.count; i += step) floorPts.push([o, new THREE.Vector3().fromBufferAttribute(a, i)]);
   }
 
-  // The jetpack: two tanks on a back plate, strapped to the torso so it follows every
-  // pose, with a nozzle under each tank. Built in model space from the torso's own size
-  // (back is -z), then handed to the torso bone. Its parts take the same Abissal look,
-  // dissolve and card masks as the body; the nozzles' amber glow follows the thrust.
-  const jet = { group: null, nozzles: [], flames: [], pips: [], dash: 0, glow: null, thrust: 0, boost: 0, idle: 0, lit: false, out: false, cough: 0, kick: 0, rocket: null, gone: 0 };
-  // (the core in its chest, built with the jetpack below: its ring, its middle, the
+  // Its jets. They are in its boots (avatar-boots.js: made with the legs, see "The armor"): what
+  // is here is how hard they burn, the fire itself, and its back: a plate with a spine down it,
+  // strapped to the torso so it follows every pose, that its wings come out of once it has them
+  // (group). Built in model space from the torso's own size (back is -z), then handed to the
+  // torso bone. Its parts take the same Abissal look, dissolve and card masks as the body.
+  //   nozzles  where the fire leaves each boot, down its own axis
+  //   open     it flies on them (the boots come apart: 1) or only stands on them (shut: 0)
+  const jet = { group: null, boots: null, burn: null, halo: null, nozzles: [], pips: [], dash: 0, thrust: 0, boost: 0, idle: 0, lit: false, out: false, cough: 0, kick: 0, open: 0, wait: 0, aim: new THREE.Vector3(0, -1, 0) };
+  // (the core in its chest, built with its back below: its ring, its middle, the
   // light it throws; flare: how hard it is driven just now, by what the palm fires)
   const chest = { group: null, ring: null, mid: null, halo: null, light: null, flare: 0 };
   // (soft light, for what glows past its own edge: white in the middle, thinning out to
@@ -485,8 +490,8 @@ export async function start({ reduced = false } = {}) {
     t.colorSpace = THREE.SRGBColorSpace;
     return t;
   })();
-  // (the suit's body is slimmer than the model's: what is built on the torso, the
-  // jetpack, the core and the suit's own plates, is built to this: the model's torso
+  // (the suit's body is slimmer than the model's: what is built on the torso, its
+  // back, the core and the suit's own plates, is built to this: the model's torso
   // box, made so wide and so deep about its own middle)
   const slim = (b) => {
     if (!b) return b;
@@ -511,7 +516,7 @@ export async function start({ reduced = false } = {}) {
       const tw = tb.max.x - tb.min.x, th = tb.max.y - tb.min.y;
       const look = (name) => abyssalize(new THREE.MeshStandardMaterial({ name }), shared);
       const coat = (name) => abyssalize(new THREE.MeshPhysicalMaterial({ name, clearcoat: 1, clearcoatRoughness: 0.07 }), shared);
-      const shell = coat('Suit'), metal = coat('Steel'), glow = look('Jet');
+      const shell = coat('Suit'), metal = coat('Steel'), trim = coat('Gold');
       const flame = (color, opacity) => {
         const m = abyssalize(new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }), shared);
         m.customProgramCacheKey = () => 'abyssal-flame';
@@ -543,72 +548,41 @@ export async function start({ reduced = false } = {}) {
         m.customProgramCacheKey = () => 'abyssal-burn-' + (hot ? 1 : 0);
         return m;
       };
-      const flameOut = burn(false), flameIn = burn(true);
+      jet.burn = [burn(false), burn(true)];
+      // (and the glare of it: soft light, no edge)
+      jet.halo = () => { const m = flame(0xffb060, 0); m.map = glowTex; return m; };
       const g = new THREE.Group();
       const r = tw * 0.19, len = th * 0.62;
       const mw = tw * 0.29, mh = len * 0.46, mr = r * 0.6, ms = new THREE.Shape();
       ms.moveTo(-mw + mr, -mh).lineTo(mw - mr, -mh).quadraticCurveTo(mw, -mh, mw, -mh + mr).lineTo(mw * 0.82, mh - mr).quadraticCurveTo(mw * 0.8, mh, mw * 0.8 - mr, mh).lineTo(-mw * 0.8 + mr, mh).quadraticCurveTo(-mw * 0.8, mh, -mw * 0.82, mh - mr).lineTo(-mw, -mh + mr).quadraticCurveTo(-mw, -mh, -mw + mr, -mh);
       const plate = new THREE.Mesh(new THREE.ExtrudeGeometry(ms, { depth: r * 0.4, bevelEnabled: true, bevelThickness: r * 0.12, bevelSize: r * 0.12, bevelSegments: 3, curveSegments: 8 }).translate(0, 0, -r * 0.2), shell);
       g.add(plate);
-      // (all of it that is rocket, apart: it goes, once the guide has wings. See stepEvo)
-      const rocket = jet.rocket = new THREE.Group();
-      g.add(rocket);
+      // (over it, on either side, a blade of the same metal with a line of gold let in beside it;
+      // and between them the spine, in steel, that carries a lamp for each thing it has found out
+      // there: none is seen till then. See flight-relics.js)
       for (const sx of [-1, 1]) {
-        const tank = new THREE.Mesh(new THREE.CapsuleGeometry(r, len - 2 * r, 14, 32), shell);
-        tank.position.set(sx * tw * 0.2, 0, -r * 0.95);
-        rocket.add(tank);
-        // a band round each tank, in the joints' steel
-        const band = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.05, r * 1.05, len * 0.08, 32), metal);
-        band.position.copy(tank.position).setY(len * 0.18);
-        rocket.add(band);
-        const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.62, r * 0.86, r * 0.75, 32, 1, true), metal);
-        nozzle.position.set(tank.position.x, -len / 2 - r * 0.25, tank.position.z);
-        nozzle.material.side = THREE.DoubleSide;
-        rocket.add(nozzle);
-        const core = new THREE.Mesh(new THREE.CircleGeometry(r * 0.6, 16), glow);
-        core.rotation.x = Math.PI / 2; // facing down, out of the nozzle
-        core.position.set(0, -r * 0.2, 0);
-        nozzle.add(core);
-        // where the exhaust leaves: the nozzle's mouth, pointing down its axis
-        const mouth = new THREE.Object3D();
-        mouth.position.set(0, -r * 0.45, 0);
-        nozzle.add(mouth);
-        jet.nozzles.push(mouth);
-        // the flame: a white-hot core in an amber plume, stretched by the thrust
-        // (turned: out of the mouth, a belly, and away to nothing)
-        for (const [rad, ln, mat] of [[r * 1.3, r * 8.6, flameOut], [r * 0.6, r * 4.6, flameIn]]) {
-          const out = new THREE.SplineCurve([[0.0001, -1], [0.26, -0.8], [0.62, -0.5], [0.95, -0.22], [1, -0.1], [0.62, 0]].map(([x, y]) => new THREE.Vector2(x * rad, y * ln))).getPoints(20);
-          const cone = new THREE.Mesh(new THREE.LatheGeometry(out.map((q) => new THREE.Vector2(Math.max(1e-6, q.x), q.y)), 24), mat);
-          cone.renderOrder = 1;
-          mouth.add(cone);
-          jet.flames.push(cone);
-        }
+        const s2 = new THREE.Shape(), w0 = mw * 0.30, w1 = mw * 0.88, c = r * 0.16;
+        s2.moveTo(sx * (w0 + c), -mh * 0.80).lineTo(sx * (w1 - c), -mh * 0.80).lineTo(sx * w1, -mh * 0.80 + c).lineTo(sx * w1 * 0.86, mh * 0.80 - c).lineTo(sx * (w1 * 0.86 - c), mh * 0.80).lineTo(sx * (w0 + c), mh * 0.80).lineTo(sx * w0, mh * 0.80 - c).lineTo(sx * w0, -mh * 0.80 + c);
+        g.add(new THREE.Mesh(new THREE.ExtrudeGeometry(s2, { depth: r * 0.16, bevelEnabled: true, bevelThickness: r * 0.09, bevelSize: r * 0.09, bevelSegments: 2, curveSegments: 4 }).translate(0, 0, -r * 0.58), shell));
+        g.add(new THREE.Mesh(new THREE.CapsuleGeometry(r * 0.05, mh * 1.16, 4, 10).translate(sx * mw * 0.60, 0, -r * 0.67).applyMatrix4(new THREE.Matrix4().makeShear(0, 0, -sx * 0.05, 0, 0, 0)), trim));
       }
-      // (and down the seam between them, a lamp for each thing it has found out there: none
-      // is seen till then. See flight-relics.js)
       const pip = new THREE.CapsuleGeometry(r * 0.17, r * 0.74, 6, 16).rotateZ(Math.PI / 2);
-      jet.spine = new THREE.Mesh(new THREE.CapsuleGeometry(r * 0.74, len * 0.62, 8, 24).scale(1, 1, 0.42), metal);
-      jet.spine.position.set(0, len * 0.06, -r * 1.62);
-      jet.spine.visible = false;
-      g.add(jet.spine);
+      g.add(new THREE.Mesh(new THREE.CapsuleGeometry(r * 0.62, len * 0.56, 8, 24).scale(1, 1, 0.46), metal).translateZ(-r * 0.40));
       for (let i = 0; i < 5; i++) {
         const m = new THREE.Mesh(pip, look('Black'));
-        m.position.set(0, len * (0.34 - 0.14 * i), -r * 1.9);
+        m.position.set(0, len * (0.28 - 0.14 * i), -r * 0.68);
         m.visible = false;
         g.add(m);
         jet.pips.push({ m, k: 0 });
       }
-      g.position.set((tb.min.x + tb.max.x) / 2, tb.min.y + th * 0.52, tb.min.z - r * 0.15);
-      g.rotation.x = -0.12; // its nozzles tipped a little back, away from the legs
+      g.position.set((tb.min.x + tb.max.x) / 2, tb.min.y + th * 0.52, tb.min.z + r * 0.30);
+      g.rotation.x = -0.05;
       model.add(g);
       torsoBone.attach(g);
       g.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
       jet.group = g;
-      jet.glow = glow;
-      // (and the light of it, on the backs of its legs and boots)
+      // (and the light of the fire, on its legs and boots: put between those every frame, stepJet)
       jet.light = new THREE.PointLight(0xffdcb8, 0, 1, 1.8); // (pale: amber on teal goes green)
-      jet.light.position.set(0, -len * 0.5 - r * 2.6, -r * 1.2);
-      jet.home = jet.light.position.clone();
       g.add(jet.light);
       // The core in its chest: what all of it runs on, and what the port in its palm
       // draws from. Not a drawing of one: a thing with depth, down in a well of the
@@ -620,8 +594,8 @@ export async function start({ reduced = false } = {}) {
       // a soft glow past the housing, and a light of its own, teal, that falls on the
       // chin over it and the plates round it. It breathes slowly, burns up with the
       // jets and flares when the palm fires (see stepChest). Built in model space from
-      // the body's own size (front is +z) and handed to the torso bone, like the
-      // jetpack; same looks, dissolve and card masks as the body.
+      // the body's own size (front is +z) and handed to the torso bone, like its
+      // back; same looks, dissolve and card masks as the body.
       const R = tw * MODEL.suit.core[1];
       const c = new THREE.Group();
       const ringM = look('Black'), midM = look('Black');
@@ -741,6 +715,7 @@ export async function start({ reduced = false } = {}) {
       g.computeVertexNormals();
       return knit(g, nu + 1, nv + 1, true);
     };
+    const frames = { dome: null, pads: [], fores: [], hips: null, boots: [] }; // (where its plates are, for what the weather adds to them: evolve)
     const suit = look('Suit'), gold = look('Gold'), steel = look('Steel'), under = look('Under'), line = look('Line'), dark = look('Under');
     dark.userData.uNeuK.value = 0; // (behind its eyes there is only the dark: no net of light over its face)
     const T = modelH, UP = new THREE.Vector3(0, 1, 0), O = new THREE.Vector3(); // (T: lengths below are in body heights)
@@ -1049,6 +1024,13 @@ export async function start({ reduced = false } = {}) {
         return fuse(c);
       };
       Object.assign(visor, { mat: eyeM, y0: h * FY, helm: g, stock: [stock(g)] });
+      // (for what grows on it, see evolve: whether a place is in it)
+      frames.dome = { g, h, has: (x, y, z) => {
+        const v = y / h;
+        if (v <= 0 || v >= 1) return false;
+        const r = R(v), A = r * (w / 2) * (0.88 + 0.12 * smooth(clamp01(v / 0.3))), B = r * (d / 2) * (z > 0 ? 0.94 : 1);
+        return Math.pow(Math.abs(x) / A, 2 / SQ) + Math.pow(Math.abs(z) / B, 2 / SQ) < 1;
+      } };
       hang(headBone, fuse(g));
     }
 
@@ -1056,7 +1038,7 @@ export async function start({ reduced = false } = {}) {
     // chest and drawn in to the waist. Under all of it the dark under-suit; on that, a
     // plate on each side of the chest and between them, over their edges, the sternum
     // plate, the thickest, and in the middle of that the core: in a well countersunk in
-    // the plate (so the core is in the armor, not on it); a back plate (the jetpack is
+    // the plate (so the core is in the armor, not on it); a back plate (its spine is
     // on that); under the chest two lames round the waist, the upper over the lower, a
     // gold plate on each flank; then the under-suit, bare, and a plate round the hips;
     // a collar under the helmet's chin.
@@ -1141,6 +1123,7 @@ export async function start({ reduced = false } = {}) {
       }
       if (visor.stock) visor.stock.push(stock(g));
       visor.trunk = hang(body, fuse(g));
+      frames.hips = { g, skin };
     }
 
     // The legs. A thigh: plates of the suit's teal over the under-suit, a strip of gold
@@ -1148,9 +1131,10 @@ export async function start({ reduced = false } = {}) {
     // which is the whole lower leg, from the knee to the ground, in tiers: a slim shin,
     // a guard down the front of it and a plate down the calf, a gold band round the
     // ankle, and under that the bell of the boot, standing well out from the shin on a
-    // flat shelf and wider still to the ground, on a flat steel sole. There is no foot
-    // on the end of it (the old foot is hidden with the rest: the boot stands where its
-    // sole stood).
+    // flat shelf and wider still to the ground, on a flat steel sole: that is what it flies
+    // on, and comes apart to do it (avatar-boots.js). There is no foot on the end of it
+    // (the old foot is hidden with the rest: the boot stands where its sole stood).
+    const bells = [];
     legs.forEach((leg) => {
       const F = stand(leg.lower, leg.upper), g = F.g;
       const TH = round(F.L, (y) => (S.thigh[0] + (S.thigh[1] - S.thigh[0]) * y) * T);
@@ -1180,18 +1164,21 @@ export async function start({ reduced = false } = {}) {
       // (the cop over the knee: a piece of a ball round it, in front)
       const kc = new THREE.Vector3(0, L, 0), rc = S.thigh[0] * 1.12 * T;
       b.add(plate(14, 10, (u, v, o) => { const e = -0.6 + 1.35 * v, a = (u * 2 - 1) * (1 - 0.3 * v); return o.set(rc * Math.cos(e) * Math.sin(a), L + rc * 1.15 * Math.sin(e), rc * Math.cos(e) * Math.cos(a)); }, 0.012 * T, EDGE, suit, { inside: kc }));
-      // (the bell: turned. Up its wall to a lip, the lip cut back, and a shelf in to the
-      // shin. It and the sole stand level, whichever way the shin leans over them, and
+      // (the bell and the sole stand level, whichever way the shin leans over them, and
       // it leans: they are turned back upright about where the shin meets the shelf, and
       // set down on the floor the old sole stood on)
       const up = UP.clone().applyQuaternion(b.quaternion.clone().invert()), hS = L * 0.375, ground = soles.length ? soleY() : V(leg.end).y, foot = new THREE.Group();
       foot.quaternion.copy(b.quaternion).invert();
       foot.position.set(0, (hS - (V(leg.end).y - ground)) / up.y, 0).addScaledVector(up, -hS);
-      foot.add(turned([[rs * 0.8, L * 0.02], [rf * 0.97, L * 0.02], [rf, L * 0.07], [rf * 0.93, L * 0.325], [rf * 0.93 - 0.007 * T, L * 0.325 + 0.007 * T], [rs - 0.002 * T, L * 0.375]], suit));
-      foot.add(turned([[0.001, 0], [rf * 0.9, 0], [rf * 0.95, L * 0.012], [rf * 0.95, L * 0.035], [0.001, L * 0.035]], steel));
       b.add(foot);
       hang(leg.lower, fuse(b));
+      frames.boots.push({ g: b, L, R: SH, bell: rf, side: leg.side, out: B.toward(leg.side, 0, 0), back: B.toward(0, 0, -1) });
+      bells.push({ foot, L, rs, rf, side: leg.side });
     });
+    if (jet.burn && bells.length) {
+      jet.boots = makeBoots({ T, plate, turned, look, root, low: mqDock.matches, burn: jet.burn, halo: jet.halo, legs: bells });
+      jet.nozzles = jet.boots.mouths;
+    }
     // The arms. A pauldron over each shoulder, in two layers: a cap, and under its edge
     // a second lame (they ride on the upper arm: its top is always capped). The upper
     // arm a sleeve of gold. A dark elbow. And a gauntlet, which is the forearm: heavy,
@@ -1216,6 +1203,7 @@ export async function start({ reduced = false } = {}) {
       pg.add(plate(36, 12, (u, v, o) => E1(1.4 * v, u * TAU, o), 0.012 * T, 0.01 * T, suit, { wrap: true, keep: 'b' }));
       g.add(pg);
       hang(arm[0], fuse(g));
+      frames.pads.push({ g: pg, arm: side, side, r: [S.pad * 0.92 * T, S.pad * 0.66 * T, S.pad * T], out: out.clone().applyQuaternion(pg.quaternion.clone().invert()) });
       // (the gauntlet is built at the model's forearm, which is then shortened, and it
       // with it: its sizes here are made up for that)
       const F = stand(arm[2], arm[1]), f = F.g, s = 1 / S.reach;
@@ -1228,6 +1216,7 @@ export async function start({ reduced = false } = {}) {
       f.add(shield(FA, F.toward(side, 0.35, -0.2), (v) => 1.0 - 0.4 * v, 0.46, 1.05, 0.011 * s, mSuit, { base: 0.009 * s * T, gap: 0.004 * s * T, dark: mUnder }));
       f.add(new THREE.Mesh(new THREE.CircleGeometry(FA(0, 0.15, new THREE.Vector3()).z, 28).rotateX(Math.PI / 2).translate(0, F.L * 0.15, 0), mUnder)); // (the dark in the cuff's mouth, round the wrist)
       hang(arm[1], fuse(f));
+      frames.fores.push({ g: f, i, arm: side, side, L: F.L, R: FA, s, out: F.toward(side, 0.35, -0.2) });
     });
     for (const o of meshes) if (!o.isSkinnedMesh) o.visible = false;
     // Its arms. The model's forearms are great faceted gauntlets as long as its legs:
@@ -1312,13 +1301,13 @@ export async function start({ reduced = false } = {}) {
     model.updateMatrixWorld(true);
     // Its two agents (flight-relics.js; how they are flown: stepMates). Not things of
     // another make: they are made of it. Its own helmet with its face, its breastplate and
-    // the core in it, its jetpack, all of them the very same pieces; a pauldron and a
+    // the core in it, its back, all of them the very same pieces; a pauldron and a
     // gauntlet at each side; and no legs, for they never land: under the hips they are drawn
-    // in to a tail, turned like its boots. One mesh a look, for both of them the same.
+    // in to a tail, turned like its boots, with the fire they fly on out of the end of it. One mesh a look, for both of them the same.
     // (mine: what those looks go by, but for a dissolve of their own)
     const parts = [visor.helm, visor.trunk, jet.group, chest.group].filter(Boolean).map((o) => [o, new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld)]);
     const shoulder = arms.length ? V(arms[0][0]) : null;
-    if (parts.length === 4 && shoulder && tb) visor.mates = (mine) => {
+    if (parts.length === 4 && shoulder && tb && jet.boots) visor.mates = (mine) => {
       const looks = new Map(), m0 = new THREE.Matrix4(), m1 = new THREE.Matrix4();
       const own = (name) => {
         if (!looks.has(name)) looks.set(name, Object.assign(abyssalize(new THREE.MeshPhysicalMaterial({ name, clearcoat: name === 'Under' ? 0 : 1, clearcoatRoughness: 0.07 }), mine), { side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }));
@@ -1339,7 +1328,7 @@ export async function start({ reduced = false } = {}) {
       parts.forEach(([o, M], i) => {
         if (i < 2) { for (const [geo, name, A] of visor.stock[i]) lay(geo, name, m1.multiplyMatrices(M, A)); return; }
         m0.copy(o.matrixWorld).invert();
-        o.traverse((q) => { if (q.isMesh && q !== jet.spine && !jet.pips.some((p) => p.m === q)) lay(q.geometry, q.material.name, m1.multiplyMatrices(m0, q.matrixWorld).premultiply(M)); });
+        o.traverse((q) => { if (q.isMesh && !jet.pips.some((p) => p.m === q)) lay(q.geometry, q.material.name, m1.multiplyMatrices(m0, q.matrixWorld).premultiply(M)); });
       });
       const cx = (tb.min.x + tb.max.x) / 2, cz = (tb.min.z + tb.max.z) / 2, tail = new THREE.Group();
       const lathe = (pts, name) => turned(pts.map(([r, y]) => [r * T, y * T]), own(name), 32);
@@ -1367,12 +1356,11 @@ export async function start({ reduced = false } = {}) {
       const glow = new THREE.Mesh(melt(visor.helm.children.filter((o) => o.material === visor.glow).map((o) => [o.geometry])), visor.glow);
       glow.renderOrder = 1;
       face.add(glow, eyes);
-      // the jets: two flames a tank, each kind of them one mesh, that grows from the mouths
-      const J = jet.group, back = new THREE.Matrix4().copy(J.matrixWorld).invert(), mouths = jet.nozzles.map((o) => new THREE.Matrix4().multiplyMatrices(back, o.matrixWorld));
-      const at0 = new THREE.Vector3().setFromMatrixPosition(mouths[0]).setX(0), fire = new THREE.Group();
-      fire.applyMatrix4(m1.makeTranslation(at0.x, at0.y, at0.z).premultiply(parts[2][1]));
+      // the jet: the guide's own fire, out of the end of its tail
+      const fire = new THREE.Group();
+      fire.position.set(cx, tb.min.y - 0.117 * T, cz);
       for (let k = 0; k < 2; k++) {
-        const f = new THREE.Mesh(melt(mouths.map((M, i) => [jet.flames[i * 2 + k].geometry, new THREE.Matrix4().makeTranslation(-at0.x, -at0.y, -at0.z).multiply(M)])), jet.flames[k].material);
+        const f = new THREE.Mesh(bare2(jet.boots.flames[0][k].geometry.clone().scale(0.72, 0.86, 0.72)), jet.burn[k]);
         f.renderOrder = 1;
         fire.add(f);
       }
@@ -1398,8 +1386,8 @@ export async function start({ reduced = false } = {}) {
     };
     // What the weather makes of it (avatar-evo.js), built of the same as all this.
     if (jet.group) visor.evolve = () => makeEvolution({
-      T, plate, ball, turned, fuse, back: jet.group, root, occ: shared.uOcc.value, low: view.dock,
-      look: (name, dis) => Object.assign(abyssalize(new THREE.MeshPhysicalMaterial({ name, clearcoat: name === 'Under' ? 0 : 1, clearcoatRoughness: 0.07 }), { ...shared, uDissolve: dis }), { side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }),
+      T, plate, ball, turned, fuse, frames, back: jet.group, root, occ: shared.uOcc.value, low: view.dock,
+      look: (name, dis, arm) => { const m = Object.assign(abyssalize(new THREE.MeshPhysicalMaterial({ name, clearcoat: name === 'Under' ? 0 : 1, clearcoatRoughness: 0.07 }), { ...shared, uDissolve: dis }), { side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }); if (arm) m.userData[arm > 0 ? 'uClip' : 'uArm'].value = 1; return m; },
     });
     // (QA: the old parts' boxes and the joints, in body heights)
     const nb = (b) => (b ? [b.min, b.max].map((v) => v.toArray().map((x) => +(x / modelH).toFixed(3))) : null);
@@ -1443,7 +1431,7 @@ export async function start({ reduced = false } = {}) {
   // The headphones: there while the sound is on, and only then. Switched on, they take
   // shape out of a swirl of motes, hovering open over its ears, and clamp down on to
   // them; switched off, they lift off and come apart into motes that the current takes
-  // away. Built in the helmet's own frame from its box, the way the jetpack is from the
+  // away. Built in the helmet's own frame from its box, the way its back is from the
   // torso's, so they follow every turn of the head; each cup made on the helmet's side
   // and of the suit's plates (see the helmet's cup), so they are of a piece with it. The
   // suit's looks and card masks, but a dissolve of their own, and a ring on each cup
@@ -1569,7 +1557,7 @@ export async function start({ reduced = false } = {}) {
   const pLat = new THREE.Vector3();
   function phonesFx(mode, across) {
     const P = phones;
-    if (!hPts || reduced) return;
+    if (!hPts || reduced || gameOn()) return; // (in the space the cups just close in on its head)
     const H = Math.max(at.h * view.wpp, 1e-3) * (view.dock ? 0.4 : 1); // (docked: a small cloud, inside its small frame)
     P.rig.updateWorldMatrix(true, false);
     pLat.setFromMatrixColumn(P.rig.matrixWorld, 0).normalize(); // (out to the head's side, the way it is turned)
@@ -1763,7 +1751,7 @@ export async function start({ reduced = false } = {}) {
     if (!oneShot) fadeTo(name, 0.8);
   }
   function react(name) {
-    if (reduced || !actions[name] || (trans && (trans.kind === 'enter' || trans.kind === 'case' || trans.kind === 'pop'))) return;
+    if (reduced || !actions[name] || (trans && (trans.kind === 'case' || trans.kind === 'pop'))) return;
     fadeTo(name, 0.45, true);
     sfx('chirp-' + name); // (its voice: a phrase for each)
   }
@@ -1839,6 +1827,7 @@ export async function start({ reduced = false } = {}) {
   const points = new THREE.Points(pGeo, pMat);
   points.frustumCulled = false;
   points.renderOrder = 2;
+  points.visible = false; // (none of them out in the space, where what it does is seen in its own lights: see frame)
   scene.add(points);
 
   // The headphones' own motes (see stepPhones): the same sea-light, drawn the same way.
@@ -2382,7 +2371,7 @@ export async function start({ reduced = false } = {}) {
     pMat.uniforms.uPx.value = view.dpr;
     goal = anchorFor(section);
     clearDust(); // (laid out for the old screen)
-    if (view.dock && trans && (trans.kind === 'hop' || trans.kind === 'enter')) trans = null;
+    if (view.dock && trans && trans.kind === 'hop') trans = null;
     if (view.dock) endCase();
     // (sat on an open case, or on its way there: the room over the card is another now)
     if (trans && trans.kind === 'case' && trans.perch.st !== 'wait') {
@@ -2512,7 +2501,7 @@ export async function start({ reduced = false } = {}) {
     return flowV;
   }
 
-  function travelTo(id, fromScatter) {
+  function travelTo(id) {
     endCase();
     const prev = section;
     section = id;
@@ -2520,7 +2509,7 @@ export async function start({ reduced = false } = {}) {
     const cfg = SECTIONS[id] || SECTIONS.inicio;
     if (reduced || view.dock) {
       // No journey: a puff in place (dock) or a plain cut (reduced motion).
-      if (trans && (trans.kind === 'hop' || trans.kind === 'enter')) trans = null;
+      if (trans && trans.kind === 'hop') trans = null;
       snapTo(goal);
       setBase(cfg.base);
       if (!reduced && prev !== id) { if (dockWarp.t < 0) puff(); greet(id, cfg.greet); }
@@ -2528,37 +2517,13 @@ export async function start({ reduced = false } = {}) {
       wake(); // (with reduced motion the loop sleeps between inputs: draw the new spot now)
       return;
     }
-    if (trans && trans.kind !== 'hop' && trans.kind !== 'enter' && trans.phase !== 'in' && !fromScatter) {
-      // the first appearance or a send, still in mist: bend it toward the new spot
+    if (trans && trans.kind !== 'hop' && trans.phase !== 'in') {
+      // a send, still in mist: bend it toward the new spot
       if (id !== 'contato') abandonSend();
       trans.toId = id;
       return;
     }
     placeRoot();
-    if (fromScatter && id === 'inicio' && rigOK) {
-      // First appearance at the hero: it comes flying in from the right.
-      enterFlying(id);
-      return;
-    }
-    if (fromScatter) {
-      // First appearance elsewhere: motes rise out of the sea around the destination.
-      snapTo(goal);
-      placeRoot();
-      sampleSurface(null, tRel);
-      const c = toWorld(goal.x, goal.y - goal.h / 2, 0, new THREE.Vector3());
-      const R = goal.h * view.wpp;
-      for (let i = 0; i < N_TRANSIT; i++) {
-        tStart[i * 3] = c.x + (Math.random() - 0.5) * R * 3;
-        tStart[i * 3 + 1] = c.y + (Math.random() - 0.7) * R * 2;
-        tStart[i * 3 + 2] = (Math.random() - 0.5) * R;
-      }
-      trans = { phase: 'travel', t: 0, toId: id, fromH: goal.h };
-      shared.uDissolve.value = 1;
-      for (let i = 0; i < N_TRANSIT; i++) tDelay[i] = Math.random() * SPREAD;
-      seedCtrl();
-      dirty = true;
-      return;
-    }
     hopTo(id, prev);
   }
 
@@ -2568,7 +2533,7 @@ export async function start({ reduced = false } = {}) {
     // (flying through a tunnel, or off its spot on a scrolled flight, it sets off from
     // there, still in the air)
     // (bringing the contact card in, it is on the jets wherever it is)
-    const airborne = delivBusy() || (trans && trans.kind === 'enter' ? trans.phase === 'fly' : trans && trans.kind === 'hop' ? jr.air > 0.5 : scrub.mid && (jr.air > 0.5 || jr.fly > 0 || (jr.on && jr.pin < 0.5)));
+    const airborne = delivBusy() || (trans && trans.kind === 'hop' ? jr.air > 0.5 : scrub.mid && (jr.air > 0.5 || jr.fly > 0 || (jr.on && jr.pin < 0.5)));
     if (trans && trans.kind === 'send') settleSend(null);
     const sk = skForce || (tun.active || (prev === 'projetos' && gameOn()) ? 'hover' : airborne ? 'fall' : 'stand');
     const ek = endKind(id);
@@ -2586,7 +2551,7 @@ export async function start({ reduced = false } = {}) {
     // only while low over that spot): the one it was leaving. In mid-air: none, so it
     // keeps the snapshot. Nearly or fully down: the one it was heading to.
     const pq = trans && trans.kind === 'hop' ? trans.t / trans.dur : -1;
-    const from = (trans && trans.kind === 'enter') || delivBusy() ? null
+    const from = delivBusy() ? null
       : pq < 0 ? prev
       : pq < trans.ph.T0 ? trans.from
       : sk === 'fall' ? null
@@ -2602,316 +2567,27 @@ export async function start({ reduced = false } = {}) {
     dirty = true;
   }
 
-  // The first appearance at the hero, flown for real. The guide is a rigid body on a
-  // jetpack: gravity pulls it down, the air drags on it, and the jets push along its own
-  // long axis (the only force it controls), building up and dying down in a few
-  // hundredths of a second; it turns that axis with inertia (a damped spring with a top
-  // rate), never in an instant. The flight plan is a smooth path, one quintic per axis
-  // from beyond the right edge (far off and high) to a gate over its spot, then one
-  // straight down onto it, timed so the push it asks for stays well within what the jets
-  // can give. The flight computer follows it the way a lander does: it points the thrust
-  // where the path's acceleration (a moment ahead), gravity and drag say, plus whatever
-  // the closed loop has to correct. So it leans into the dive, flares back to brake and
-  // rights itself over the spot because the physics needs it to; nothing else turns it.
-  // Over the spot it sinks on the jets at a walking pace, the blast hitting the ground and
-  // raising a ring of dust (see stepDust), and touches down on its feet, the knees taking
-  // the weight; then the jets ease back (out here it never cuts them), it turns to the
-  // visitor and waves, and the thrust takes its weight again and lifts it just off the
-  // floor, to hover there (see stepHover). Scrolling or a menu link meanwhile turns it
-  // into a journey from wherever it is.
-  // Units: body heights and seconds, from its spot (y up from the floor, z toward the
-  // camera), drawn through the camera's own perspective.
+  // What its jets have to work with here: how it hangs in the air is flown for real (see
+  // HOVER). Units: body heights and seconds.
   const FLIGHT = {
     G: 4.4, // gravity (a body this size, at the site's pace)
     drag: 0.08, // air drag, quadratic, per body height
     tMax: 2.4, tMin: 0.25, // the thrust's range, in g
     spool: 0.07, // how fast the thrust follows the throttle (s)
-    wn: 10, zeta: 0.85, wMax: 5, // turning its axis: natural frequency, damping, top rate (rad/s)
-    cone: 1.05, // the most it leans off upright (rad)
-    kp: 9, kd: 6.5, lead: 0.15, // following the path: stiffness, damping, and how far ahead it leans for a push (s)
     step: 1 / 240, // the physics step (s)
-    gate: 0.35, vGate: 0.75, touch: 0.28, // the descent: from this high over the spot, sinking at most this fast, down to this at the touchdown
-    from: { x: 1.07, y: 0.3, k: 0.46 }, // where it comes in: beyond the right edge, a third down, far off (under half its size)
-    pace: [1.7, 1.8, 1.2], // its speed coming in (across, down, toward us), as shares of the average to the gate
-    lean: 0.75, // leaning into the dive as it comes in (rad)
-    settle: 0.5, turn: 0.45, // down: the knees taking the weight, then the turn to the visitor (s)
   };
-  const fHelp = { P: [0, 0, 0], V: [0, 0, 0], A: [0, 0, 0], S: [0, 0, 0], c: [0, 0, 0], uc: [0, 1, 0] };
-  // the camera's distance from the spot's plane, in body heights
-  const flightDr = (h) => view.h / (2 * Math.tan(THREE.MathUtils.degToRad(FOV / 2))) / h;
-  function flightFrom(B, sx, sy, k) {
-    const h = B.h;
-    return [((sx - view.w / 2) / k + view.w / 2 - B.x) / h, (B.y - ((sy - view.h / 2) / k + view.h / 2)) / h, flightDr(h) * (1 - 1 / k)];
-  }
-  // where a point of the flight is drawn: screen x, y, and how big (its scale)
-  function flightTo(B, p, out) {
-    const Dr = flightDr(B.h), k = Dr / Math.max(0.05, Dr - p[2]);
-    out[0] = view.w / 2 + (B.x + p[0] * B.h - view.w / 2) * k;
-    out[1] = view.h / 2 + (B.y - p[1] * B.h - view.h / 2) * k;
-    out[2] = k;
-    return out;
-  }
-  // the plan at time t: position, velocity, acceleration (quintic Hermite between keys)
-  function planAt(keys, t, P, V, A) {
-    const last = keys[keys.length - 1];
-    if (t >= last.t) {
-      for (let j = 0; j < 3; j++) { P[j] = last.p[j] + last.v[j] * (t - last.t); V[j] = last.v[j]; A[j] = 0; }
-      return;
-    }
-    t = Math.max(t, keys[0].t);
-    let i = 0;
-    while (keys[i + 1].t < t) i++;
-    const a = keys[i], b = keys[i + 1], T = b.t - a.t, s = (t - a.t) / T;
-    const s2 = s * s, s3 = s2 * s, s4 = s3 * s, s5 = s4 * s;
-    const h0 = 1 - 10 * s3 + 15 * s4 - 6 * s5, h1 = s - 6 * s3 + 8 * s4 - 3 * s5, h2 = 0.5 * s2 - 1.5 * s3 + 1.5 * s4 - 0.5 * s5;
-    const h3 = 0.5 * s3 - s4 + 0.5 * s5, h4 = -4 * s3 + 7 * s4 - 3 * s5, h5 = 10 * s3 - 15 * s4 + 6 * s5;
-    const d0 = -30 * s2 + 60 * s3 - 30 * s4, d1 = 1 - 18 * s2 + 32 * s3 - 15 * s4, d2 = s - 4.5 * s2 + 6 * s3 - 2.5 * s4;
-    const d3 = 1.5 * s2 - 4 * s3 + 2.5 * s4, d4 = -12 * s2 + 28 * s3 - 15 * s4, d5 = 30 * s2 - 60 * s3 + 30 * s4;
-    const e0 = -60 * s + 180 * s2 - 120 * s3, e1 = -36 * s + 96 * s2 - 60 * s3, e2 = 1 - 9 * s + 18 * s2 - 10 * s3;
-    const e3 = 3 * s - 12 * s2 + 10 * s3, e4 = -24 * s + 84 * s2 - 60 * s3, e5 = 60 * s - 180 * s2 + 120 * s3;
-    for (let j = 0; j < 3; j++) {
-      const p0 = a.p[j], v0 = a.v[j] * T, a0 = a.a[j] * T * T, p1 = b.p[j], v1 = b.v[j] * T, a1 = b.a[j] * T * T;
-      P[j] = h0 * p0 + h1 * v0 + h2 * a0 + h3 * a1 + h4 * v1 + h5 * p1;
-      V[j] = (d0 * p0 + d1 * v0 + d2 * a0 + d3 * a1 + d4 * v1 + d5 * p1) / T;
-      A[j] = (e0 * p0 + e1 * v0 + e2 * a0 + e3 * a1 + e4 * v1 + e5 * p1) / (T * T);
-    }
-  }
-  // The plan: in at a share of the average pace toward the gate, leaning into the dive,
-  // losing height early, while it is still far off (coming nearer, the perspective lifts
-  // whatever is high up the screen, toward the top bar); at the gate upright (no push but
-  // the one against gravity), sinking at that average; on the spot sinking at the
-  // touchdown pace. The time to the gate is the shortest that keeps the thrust it asks for
-  // under 85% of the most and over 1.6x the least, and the lean under 80% of the most.
-  // Where the screen is short, the way in is lowered until the head stays under the top
-  // bar all the way (while the descent still keeps some height to lose).
-  const fPlan = [0, 0, 0];
-  function flightPlan(B) {
-    const F = FLIGHT, fr = F.from, { P, V, A } = fHelp, s = fPlan;
-    const gate = [0, BODY_C + F.gate, 0];
-    const make = (p0, T1) => {
-      const v0 = p0.map((x, j) => (F.pace[j] * (gate[j] - x)) / T1);
-      const vG = clamp((p0[1] - gate[1]) / T1, F.touch, F.vGate);
-      const T2 = (2 * F.gate) / (vG + F.touch);
-      const hz = Math.hypot(v0[0], v0[2]) || 1, push = Math.tan(F.lean) * F.G;
-      return [
-        { t: 0, p: p0, v: v0, a: [(push * v0[0]) / hz, 0, (push * v0[2]) / hz] },
-        { t: T1, p: gate, v: [0, -vG, 0], a: [0, 0, 0] },
-        { t: T1 + T2, p: [0, BODY_C, 0], v: [0, -F.touch, 0], a: [0, (0.5 * (vG - F.touch)) / T2, 0] },
-      ];
-    };
-    let keys = null;
-    for (let sy = fr.y * view.h, n = 0; n < 30; sy += view.h * 0.02, n++) {
-      const p0 = flightFrom(B, fr.x * view.w, sy, fr.k);
-      for (let T1 = 1.6; T1 < 4; T1 += 0.05) {
-        keys = make(p0, T1);
-        let worst = 0;
-        for (let t = 0; t <= T1; t += 0.02) {
-          planAt(keys, t, P, V, A);
-          const up = A[1] + F.G, thrust = Math.hypot(A[0], up, A[2]);
-          worst = Math.max(worst, up <= 0 ? 9 : 0, thrust / (F.tMax * 0.85 * F.G), (F.tMin * 1.6 * F.G) / thrust, Math.atan2(Math.hypot(A[0], A[2]), up) / (F.cone * 0.8));
-        }
-        if (worst <= 1) break;
-      }
-      // the head (about 0.53 of its height over its middle) while any of it is on screen
-      let high = false;
-      for (let t = 0; t <= keys[1].t && !high; t += 0.03) {
-        planAt(keys, t, P, V, A);
-        flightTo(B, P, s);
-        const size = B.h * s[2];
-        high = s[0] - size * 0.45 < view.w && s[1] - size * 0.53 < barBottom + 8;
-      }
-      if (!high || p0[1] < gate[1] + 0.45) break;
-    }
-    return keys;
-  }
-  // what the flight computer asks for now: the thrust's direction (fHelp.uc) and size
-  function flightCommand(E) {
-    const F = FLIGHT, { P, V, A, S, c, uc } = fHelp;
-    planAt(E.keys, E.ft + F.lead, S, S, A); // the push the path asks for, a moment ahead
-    planAt(E.keys, E.ft, P, V, S); // where it should be now, and how fast
-    const sp = Math.hypot(E.v[0], E.v[1], E.v[2]);
-    for (let j = 0; j < 3; j++) c[j] = A[j] + F.kp * (P[j] - E.p[j]) + F.kd * (V[j] - E.v[j]) + (j === 1 ? F.G : 0) + F.drag * sp * E.v[j];
-    let m = Math.hypot(c[0], c[1], c[2]);
-    if (m < 1e-6) { uc[0] = 0; uc[1] = 1; uc[2] = 0; m = 0; } else { uc[0] = c[0] / m; uc[1] = c[1] / m; uc[2] = c[2] / m; }
-    const cc = Math.cos(F.cone);
-    if (uc[1] < cc) {
-      // (beyond the most it leans: as far as it goes that way, with what that axis can give)
-      const hz = Math.hypot(uc[0], uc[2]) || 1, sn = Math.sin(F.cone);
-      uc[0] = (uc[0] / hz) * sn; uc[2] = (uc[2] / hz) * sn; uc[1] = cc;
-      m = Math.max(0, c[0] * uc[0] + c[1] * uc[1] + c[2] * uc[2]);
-    }
-    return clamp(m, F.tMin * F.G, F.tMax * F.G);
-  }
-  function flightStep(E, dt) {
-    const F = FLIGHT, uc = fHelp.uc, u = E.u, w = E.w;
-    const Tc = flightCommand(E);
-    // turning: a damped spring pulling its axis toward the command, with a top rate and
-    // no spin about the axis itself
-    const dot = clamp(u[0] * uc[0] + u[1] * uc[1] + u[2] * uc[2], -1, 1);
-    let ax = u[1] * uc[2] - u[2] * uc[1], ay = u[2] * uc[0] - u[0] * uc[2], az = u[0] * uc[1] - u[1] * uc[0];
-    const sn = Math.hypot(ax, ay, az), ang = Math.acos(dot);
-    if (sn > 1e-9) { ax /= sn; ay /= sn; az /= sn; } else ax = ay = az = 0;
-    const k2 = F.wn * F.wn, c2 = 2 * F.zeta * F.wn;
-    w[0] += (k2 * ang * ax - c2 * w[0]) * dt;
-    w[1] += (k2 * ang * ay - c2 * w[1]) * dt;
-    w[2] += (k2 * ang * az - c2 * w[2]) * dt;
-    const wu = w[0] * u[0] + w[1] * u[1] + w[2] * u[2];
-    w[0] -= wu * u[0]; w[1] -= wu * u[1]; w[2] -= wu * u[2];
-    const wm = Math.hypot(w[0], w[1], w[2]);
-    if (wm > F.wMax) { w[0] *= F.wMax / wm; w[1] *= F.wMax / wm; w[2] *= F.wMax / wm; }
-    const nx = u[0] + (w[1] * u[2] - w[2] * u[1]) * dt, ny = u[1] + (w[2] * u[0] - w[0] * u[2]) * dt, nz = u[2] + (w[0] * u[1] - w[1] * u[0]) * dt;
-    const nl = Math.hypot(nx, ny, nz);
-    u[0] = nx / nl; u[1] = ny / nl; u[2] = nz / nl;
-    // the thrust: throttled back while its axis is well off the command, lagging the throttle
-    const align = clamp01((u[0] * uc[0] + u[1] * uc[1] + u[2] * uc[2] - 0.3) / 0.65);
-    E.T += (Math.max(F.tMin * F.G, Tc * smooth(align)) - E.T) * (1 - Math.exp(-dt / F.spool));
-    // and Newton: thrust along its axis, gravity, drag
-    const sp = Math.hypot(E.v[0], E.v[1], E.v[2]);
-    for (let j = 0; j < 3; j++) {
-      E.v[j] += (E.T * u[j] - (j === 1 ? F.G : 0) - F.drag * sp * E.v[j]) * dt;
-      E.p[j] += E.v[j] * dt;
-    }
-    E.ft += dt;
-  }
-  function enterFlying(id) {
-    goal = anchorFor(id);
-    const B = goal;
-    const keys = flightPlan(B);
-    const E = {
-      kind: 'enter', phase: 'fly', t: 0, ft: 0, acc: 0, toId: id, keys,
-      p: keys[0].p.slice(), v: keys[0].v.slice(), u: [0, 1, 0], w: [0, 0, 0], T: FLIGHT.G,
-      yaw: 0, downT: 0, sp: 0, from: [0, 0], ready: 0,
-    };
-    // it comes in already steering: its axis on the first command
-    E.T = flightCommand(E);
-    E.u = fHelp.uc.slice();
-    E.yaw = Math.atan2(E.v[0], E.v[2]);
-    trans = E;
-    flightDraw(E, B);
-    vel.x = vel.y = 0;
-    shared.uDissolve.value = 0;
-    pAlpha.fill(0, 0, N_TRANSIT);
-    baseName = (SECTIONS[id] || SECTIONS.inicio).base;
-    floatW = 0;
-    dirty = true;
-  }
-  const fS = [0, 0, 0];
-  // the body where the physics has it: its middle on screen (the root is at its feet), its
-  // size, facing, and the lean and bank that point its axis where it is
-  function flightDraw(E, B) {
-    const s = flightTo(B, E.p, fS), size = B.h * s[2];
-    at.x = s[0];
-    at.y = s[1] + size * BODY_C;
-    at.h = size;
-    at.yaw = E.yaw;
-    const yaw = E.yaw + look.yaw * 0.35; // (the pivot's turn, as update() sets it)
-    const fx = Math.sin(yaw), fz = Math.cos(yaw);
-    const u = E.u;
-    jr.tilt = Math.atan2(u[0] * fx + u[2] * fz, u[1]);
-    jr.bank = -Math.asin(clamp(u[0] * fz - u[2] * fx, -1, 1));
-  }
-  // how far the legs are ready for the touchdown: from the gate to the planned touchdown
-  const flightReady = (E) => smooth(clamp01((E.ft - E.keys[1].t) / Math.max(0.1, E.keys[2].t - E.keys[1].t)));
-  function stepEnter(dt) {
-    const E = trans, F = FLIGHT;
-    const B = anchorFor(E.toId);
-    goal = B;
-    if (E.phase === 'fly') {
-      E.acc += dt;
-      while (E.acc >= F.step && E.phase === 'fly') {
-        E.acc -= F.step;
-        flightStep(E, F.step);
-        // touchdown: the feet (half a body below its middle, along its axis) on the floor
-        if (E.ft > E.keys[1].t && (E.p[1] - BODY_C * E.u[1] <= 0 || E.ft > E.keys[2].t + 1.5)) {
-          E.phase = 'down';
-          E.downT = 0;
-          E.vTouch = -E.v[1];
-          E.from = [E.p[0], E.p[2]];
-          E.ready = flightReady(E); // (how far the legs had got ready: the pose and the feet go on from there)
-          dustBurst(1);
-          sfx('land');
-        }
-      }
-    } else E.downT += dt;
-    const sp = Math.hypot(E.v[0], E.v[1], E.v[2]);
-    const hz = Math.hypot(E.v[0], E.v[2]);
-    const down = E.phase === 'down';
-    const g = down ? clamp01(E.downT / F.settle) : 0; // down: the knees taking the weight
-    const tn = down ? clamp01((E.downT - F.settle * 0.4) / F.turn) : 0; // and turning to the visitor
-    // Facing: the way it flies (with the turn's inertia), held while it hangs nearly still;
-    // over the spot, round to the visitor.
-    const desc = clamp01((E.ft - E.keys[1].t + 0.3) / 0.6);
-    let want = hz > 0.35 ? Math.atan2(E.v[0], E.v[2]) : E.yaw;
-    want = want + wrapPi(B.yaw - want) * Math.max(smooth(desc) * 0.6, smooth(tn));
-    E.yaw += clamp(wrapPi(want - E.yaw) * damp(down ? 6 : 4, dt), -3 * dt, 3 * dt);
-    if (down) {
-      // on its feet: the axis settles upright, the body on the spot (the last few pixels
-      // of the path's error taken up as it settles), the jets dying out
-      const k = smooth(g);
-      E.p[0] = E.from[0] * (1 - k);
-      E.p[2] = E.from[1] * (1 - k);
-      E.p[1] = BODY_C;
-      const r = damp(10, dt);
-      E.u[0] += (0 - E.u[0]) * r; E.u[2] += (0 - E.u[2]) * r; E.u[1] = Math.sqrt(Math.max(0, 1 - E.u[0] * E.u[0] - E.u[2] * E.u[2]));
-      E.T *= Math.exp(-dt / 0.12);
-      E.v[0] = E.v[1] = E.v[2] = 0;
-    }
-    flightDraw(E, B);
-    if (down) jr.tilt *= 1 - smooth(g);
-    vel.x = vel.y = 0;
-    jr.on = true;
-    jr.spin = 0;
-    jr.fly = 0;
-    jr.pitch = 0;
-    jr.hop = 0;
-    jr.air = 0;
-    // the pose: flying into the dive, arms swept back; braking or hanging on the jets,
-    // upright with the arms out to steer; legs bent ready for the touchdown, the soles
-    // brought down to where its feet will meet the floor; on its feet, straightening up
-    const P = jr.pose || (jr.pose = newPose());
-    const fwd = jr.tilt; // (leaning forward: pushing on; back: braking)
-    const dive = smooth(clamp01((sp - 1.6) / 1.8)) * smooth(clamp01(fwd / 0.35));
-    E.sp = dive;
-    const ready = down ? E.ready : flightReady(E);
-    if (!down) {
-      mixPose(P, POSE.hover, POSE.fly, dive * 0.85);
-      if (ready > 0) mixPose(P, P, POSE.crouch, ready * 0.75);
-    } else {
-      mixPose(P, POSE.hover, POSE.crouch, 0.75 * ready);
-      mixPose(P, P, POSE.stand, smooth(clamp01((g - 0.25) / 0.75)));
-    }
-    jr.w = down ? 1 - smooth(clamp01((E.downT - F.settle) / F.turn)) : 1;
-    jr.pin = down ? ready + (1 - ready) * smooth(clamp01(E.downT / 0.08)) : ready;
-    // the touchdown's give: the knees take up the speed it came down at (the head goes on
-    // down at that speed and stops, no faster), and spring back
-    jr.squash = down ? (E.vTouch / 0.95) * E.downT * Math.exp(-E.downT / 0.1) : 0;
-    // the jets: the flame follows the thrust (hovering on 1 g, a full flame), and on its
-    // feet it dies back with the thrust, down to the idle flame (see stepJet)
-    jr.jet = clamp((E.T / F.G) * 0.8 + 0.2 * (down ? 1 - smooth(g) : 1), 0, 1.5);
-    // it looks the way it is going, then at the visitor
-    if (!down || g < 0.3) {
-      const s = flightTo(B, [E.p[0] + E.v[0] * 0.5, E.p[1] + E.v[1] * 0.5 + 0.35, E.p[2] + E.v[2] * 0.5], fS);
-      [glance.x, glance.y] = [s[0], s[1]];
-    } else [glance.x, glance.y] = [view.w / 2, view.h / 2];
-    glance.until = performance.now() + 150;
-    if (down && E.downT >= F.settle + F.turn) {
-      trans = null;
-      greet(E.toId, (SECTIONS[E.toId] || SECTIONS.inicio).greet);
-    }
-  }
 
   // Hovering where it rests out in space (SECTIONS' hover): just off the hero's floor
-  // after the landing, and holding the contact card. The same rigid body as the
-  // entrance's flight (gravity, drag, a thrust along its own long axis that spools up
-  // and down, that axis turned with inertia), its flight computer now holding it over
-  // its spot. The thrust never burns quite even (it breathes, and kicks a little off its
+  // after the landing, and holding the contact card. It is a rigid body on its boots' jets
+  // (gravity, drag, a thrust along its own long axis that spools up and down, that axis
+  // turned with inertia), its flight computer holding it over its spot. The thrust never burns quite even (it breathes, and kicks a little off its
   // axis) and the computer can't know it ahead: it is always catching the body, so it
   // bobs, leans into a correction and rights itself, the flame flaring as it pushes. Its
   // hands on the card, the card's jolts pull it about too. Its legs hang easy, a little
   // straighter as the thrust pushes, swinging behind the body as it leans. On the hero it
   // sets off from its feet on the floor: the thrust takes its weight and it rises to its
   // height, the blast still raising the dust under it.
-  // Units as the flight's: body heights and seconds, from its spot (y up from where its
+  // Units: body heights and seconds, from its spot (y up from where its
   // feet rest, z toward the camera), p its middle. Drawn as an offset of the body from
   // its spot (the resting spring keeps the spot) and its axis as the tilt.
   const HOVER = {
@@ -2997,11 +2673,11 @@ export async function start({ reduced = false } = {}) {
     }
   }
   // At rest in a section it hovers in, the body is the physics' (a journey, the case
-  // launch or the entrance has it otherwise; a journey taking over or handing back
+  // launch has it otherwise; a journey taking over or handing back
   // blends the body from its last frame: see snapRig).
   function stepHover(dt) {
     const cfg = SECTIONS[section];
-    const want = !!cfg && cfg.hover != null && rigOK && !reduced && !view.dock && !jr.on && !(trans && (trans.kind === 'enter' || trans.kind === 'hop' || trans.kind === 'case'));
+    const want = !!cfg && cfg.hover != null && rigOK && !reduced && !view.dock && !jr.on && !(trans && (trans.kind === 'hop' || trans.kind === 'case'));
     // (out of it, or into a new one, with no journey taking the frame, as when a send's
     // mist is sent on elsewhere: the body eases over from its last frame, not in one)
     if (!want) {
@@ -3034,7 +2710,7 @@ export async function start({ reduced = false } = {}) {
       hov.acc -= FLIGHT.step;
       hoverStep(FLIGHT.step);
     }
-    // drawn: its axis as a lean and a bank against the way it faces (as flightDraw), and
+    // drawn: its axis as a lean and a bank against the way it faces, and
     // the legs swinging behind the lean
     const u = hov.u, yaw = at.yaw + look.yaw * 0.35;
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
@@ -3144,7 +2820,7 @@ export async function start({ reduced = false } = {}) {
     return { left: off.left + x - 1, top: off.top + y - 1, width: 2, height: 2 };
   }
   function beginSend() {
-    if (reduced || view.dock || trans || section !== 'contato' || !nodes.terminal || shared.uDissolve.value > 0.01) {
+    if (reduced || gameOn() || view.dock || trans || section !== 'contato' || !nodes.terminal || shared.uDissolve.value > 0.01) {
       return Promise.resolve(null);
     }
     settleSend(null);
@@ -3179,7 +2855,7 @@ export async function start({ reduced = false } = {}) {
     // (where it stands in that area, for whoever flies it there: px, its middle; none where it
     // has a way of its own to get there)
     seat(id) {
-      if (view.dock || reduced) return null;
+      if (reduced || (view.dock && !view.full)) return null;
       const A = anchorFor(id);
       return { x: A.x, y: A.y - A.h * BODY_C, h: A.h, yaw: A.yaw };
     },
@@ -3188,14 +2864,14 @@ export async function start({ reduced = false } = {}) {
     // (where the palm it fires from is while it is out: px, or none)
     palm: () => (aimed.k > 0.3 ? aimed.at : null),
     // (in the middle of something it cannot be flown out of: a message going out, a case)
-    tied: () => !!trans && trans.kind !== 'hop' && trans.kind !== 'enter',
+    tied: () => !!trans && trans.kind !== 'hop',
     away: () => gameOn() && !view.dock && section !== 'projetos' || !!trans || scrub.mid, // (not out there yet)
     perchPoke,
     // (the show goes on to the open case: its video is the guide's to start, see perchBlast)
     perching: () => !!(trans && trans.kind === 'case'),
     beginSend,
     // (so many places on its skin, in its own heights from its middle: flight-weather.js)
-    cast(n) { root.updateMatrixWorld(true); const list = []; model.traverseVisible((o) => { if (o.isMesh && !o.isSkinnedMesh && /^(Suit|Gold|Steel|Under|Eye|Line|Black)$/.test(o.material.name)) list.push(o); }); return list.length ? castOf(list, new THREE.Matrix4().copy(model.matrixWorld).invert(), modelH, n) : null; },
+    cast(n) { root.updateMatrixWorld(true); const list = []; model.traverseVisible((o) => { if (o.isMesh && !o.isSkinnedMesh && /^(Suit|Gold|Steel|Under|Eye|Line|Black)$/.test(o.material.name)) list.push(o); }); if (jet.boots) list.push(...jet.boots.solid().filter((q) => /^(Suit|Gold|Steel|Under|Line)$/.test(q.material.name))); return list.length ? castOf(list, new THREE.Matrix4().copy(model.matrixWorld).invert(), modelH, n) : null; },
     fire() {
       sfx('transmit');
       if (sending() && trans.phase !== 'in') {
@@ -3238,7 +2914,6 @@ export async function start({ reduced = false } = {}) {
   function stepTransit(dt) {
     if (!trans) return;
     trans.t += dt;
-    if (trans.kind === 'enter') { stepEnter(dt); return; }
     if (trans.kind === 'case') { stepPerch(trans, dt, sceneOpen()); return; }
     if (trans.kind === 'hop') {
       const p = clamp01(trans.t / trans.dur);
@@ -3412,7 +3087,7 @@ export async function start({ reduced = false } = {}) {
   // scroll down and the guide jumps (or falls) to the next spot and lands there;
   // scroll back and it all plays in reverse. u is a continuous section index:
   // whole numbers are plateaus (solid at that section), fractions are partway.
-  // Time-based journeys (first appearance, menu jumps, the send) take over while
+  // Time-based journeys (menu jumps, the send) take over while
   // they run and hand back here when they're done.
   const ORDER = $$('main > section').map((el) => el.id).filter((id) => SECTIONS[id]);
   const ZONE = 0.3; // half-length of a journey, in viewport heights
@@ -3429,7 +3104,7 @@ export async function start({ reduced = false } = {}) {
   // it is in its place there when it lands.
   const roaming = () => { const F = gameOn() && window.abissalFlight; return !!(F && F.abroad); };
   function stepRoam(now) {
-    if (trans && (trans.kind === 'hop' || trans.kind === 'enter')) { trans = null; snapRig(); }
+    if (trans && trans.kind === 'hop') { trans = null; snapRig(); }
     if (trans) return;
     jumping = scrub.leap = scrub.mid = scrub.on = false;
     const id = ORDER[Math.round(scrubTarget(now))];
@@ -3942,9 +3617,9 @@ export async function start({ reduced = false } = {}) {
   //             of a portal it keeps flying on a moment first)
   //   landing   at a portal it stays in the air, leaning in; anywhere else the jets
   //             brake it and it sets down on its feet (the backside landing below is
-  //             kept for a body without the jetpack)
+  //             kept for a body without the jets)
   // sk (start): 'stand' | 'fall' | 'hover' | 'fly'      ek (end): 'hover' | 'feet' | 'butt'
-  // (with the jetpack it never drops onto its backside any more: it flies down and lands on
+  // (with its jets it never drops onto its backside any more: it flies down and lands on
   // its feet, the jets braking it)
   const endKind = (id) => (id === 'ai-governada' || (id === 'projetos' && gameOn()) || (id === 'historia' && (tunnelMode() || roadMode())) ? 'hover' : 'feet');
   function scrubPhases(sk, ek) {
@@ -4342,6 +4017,7 @@ export async function start({ reduced = false } = {}) {
   // with it is what is heard)
   function puff() {
     if (reduced) return;
+    if (gameOn()) { chest.flare = Math.max(chest.flare, 1.5); jet.kick = 1; return; } // (out in the space: its core flares, and its jets kick)
     root.updateMatrixWorld(true);
     const c = new THREE.Vector3(0, modelH * 0.62, modelH * 0.1).applyMatrix4(root.matrixWorld);
     const H = at.h * view.wpp;
@@ -4354,14 +4030,18 @@ export async function start({ reduced = false } = {}) {
     }
   }
 
-  // The jetpack fires through the time tunnels: a low flame hovering at a portal, full
+  // The jets in its boots fire through the time tunnels: a low flame hovering at a portal, full
   // flight level through the cards, and a hard burn across the screen to the next portal.
   // And out in space it never cuts them where it rests on its own (on the hero after the
   // landing, holding the contact card: SECTIONS' hover): there the flame follows the
   // thrust that holds it up (see stepHover), never below an idle flame that eases in as
   // it gets there and out as it leaves, so a landing settles onto it instead of going
   // out and lighting again.
-  const jv = new THREE.Vector3(), jd = new THREE.Vector3();
+  // Held up by them it stands on shut boots, on a small light; to fly, they come apart (open:
+  // avatar-boots.js), and with the engines out it is a fire. Which of the two it is does not
+  // follow every breath of the throttle: it is flying, or it is not, and for a while.
+  const JET = { fly: [0.34, 0.12], push: [0.72, 0.60], hold: 0.35 }; // (opens over, shuts under: how level it flies, how hard it pushes; and only after so long, s)
+  const jv = new THREE.Vector3(), jd = new THREE.Vector3(), je = new THREE.Quaternion();
   function stepJet(dt) {
     if (!jet.group) return;
     const vis = clamp01(1 - shared.uDissolve.value * 2.5);
@@ -4372,7 +4052,8 @@ export async function start({ reduced = false } = {}) {
     const fly = jr.on ? (jr.tun ? Math.max(0.35 + 0.65 * jr.fly, jet.boost) : jr.jet) : 0;
     // (hovering: about as much flame as the idle on 1 g, flaring as it pushes harder)
     const hover = hov.on ? clamp(0.42 * hov.Tn + 0.5 * (hov.Tn - 1) + 0.38 * cruise.k + cruise.up, 0.2, 1) : 0;
-    let want = reduced || parked ? 0 : Math.max(fly, jet.idle, hover) * vis;
+    const lands = pilot.on ? pilot.stand || 0 : 0; // (down on the ship's deck)
+    let want = reduced || parked ? 0 : Math.max(fly, jet.idle * (1 - lands), hover) * vis;
     // (its hands stopping it, these go out, at once and with a last cough; and catch again
     // with a kick as they are given back the flying: see brakeArms)
     const B = pilot.on && window.abissalFlight ? window.abissalFlight.guide.brake : null, out = !!(B && B.on && B.k > 0.02);
@@ -4382,9 +4063,6 @@ export async function start({ reduced = false } = {}) {
     }
     jet.cough *= Math.exp(-9 * dt);
     jet.kick *= Math.exp(-5 * dt);
-    // (on wings there is no rocket to burn: it folds away into its plate as they come out of it)
-    if (jet.gone > 0) want *= 1 - jet.gone;
-    if (jet.rocket) { const k = Math.max(1e-3, 1 - smooth(clamp01(jet.gone / 0.9))); jet.rocket.visible = jet.gone < 0.98; jet.rocket.scale.set(0.5 + 0.5 * k, k, k); }
     if (out) want = 0;
     if (dbg.jet != null) want = dbg.jet; // (QA: pin the thrust)
     jet.thrust += (want - jet.thrust) * damp(want > jet.thrust ? 8 : out ? 20 : 4, dt);
@@ -4392,15 +4070,22 @@ export async function start({ reduced = false } = {}) {
     const F2 = pilot.on && window.abissalFlight ? window.abissalFlight.guide : null, own = window.abissalFlight ? window.abissalFlight.guide.gifts || 0 : 0;
     jet.dash += ((F2 && !out ? F2.dash || 0 : 0) - jet.dash) * damp(F2 && F2.dash > jet.dash ? 30 : 6, dt);
     if (F2 && F2.gift) chest.flare = Math.max(chest.flare, 1.5 * F2.gift);
-    const k0 = jet.pips.length ? jet.pips[0].k : 0; // (they sit on a spine of their own, there with the first of them)
-    if (jet.spine) { jet.spine.visible = k0 > 0.01; jet.spine.scale.setScalar(Math.max(0.01, k0)); }
     jet.pips.forEach((P, i) => {
       P.k += ((i < own ? 1 : 0) - P.k) * damp(5, dt);
       P.m.visible = P.k > 0.01;
       P.m.scale.setScalar(P.k);
       P.m.material.emissiveIntensity = 0.62 + 0.14 * Math.sin(time * 2.6 - i * 0.7) + 2 * (F2 ? F2.gift || 0 : 0);
     });
-    const T = (jet.thrust + 0.5 * jet.dash + 0.5 * jet.kick * jet.thrust) * (1 - jet.gone);
+    // (its boots: apart to fly, shut to stand)
+    const level1 = jr.on ? jr.fly || 0 : cruise.k, push1 = Math.max(want, jet.dash), n1 = jet.open ? 1 : 0;
+    const flies = !out && !parked && !reduced && lands < 0.5 && (dbg.boots != null ? dbg.boots : level1 > JET.fly[n1] || push1 > JET.push[n1]);
+    jet.wait = flies === !!jet.open ? 0 : jet.wait + dt;
+    if (jet.wait > (jet.open ? JET.hold : 0) || (out && jet.open)) {
+      jet.open = flies ? 1 : 0;
+      jet.wait = 0;
+      if (vis > 0.99) sfx('boots', { rate: jet.open ? 1 : 0.8, gain: jet.open ? 1 : 0.7 });
+    }
+    const T = jet.thrust + 0.5 * jet.dash + 0.5 * jet.kick * jet.thrust;
     // heard: a loop as loud as the thrust, a cough as the jets light and a sigh as they die
     const snd = window.abissalAudio;
     if (snd && snd.on && snd.jet) {
@@ -4411,15 +4096,24 @@ export async function start({ reduced = false } = {}) {
       else if (jet.lit && T < 0.05) { jet.lit = false; if (vis > 0.99) sfx('jet-off'); }
     } else jet.lit = T > 0.12; // (switched on in mid-flight, the jets are simply lit already)
     const flick = (1 + 0.18 * Math.sin(time * 41) * Math.sin(time * 27 + 1)) * (out && Math.sin(time * 97) > 0.1 ? 0.35 : 1);
-    jet.glow.emissiveIntensity = T * 3.2 * flick;
-    const js = root.scale.x;
-    jet.light.distance = 1.5 * modelH * js;
-    jet.light.intensity = 1.5 * T * flick * js * js;
-    jet.flames.forEach((f, n) => {
-      const on = T > 0.03;
-      f.visible = on;
-      if (on) f.scale.set(0.72 + 0.28 * T + 0.25 * jet.dash, (0.24 + 0.76 * T + 0.9 * jet.dash) * flick * (n & 1 ? 1.08 : 0.94), 0.72 + 0.28 * T + 0.25 * jet.dash);
-    });
+    const js = root.scale.x, boots = jet.boots;
+    if (boots) {
+      // (the fire goes down its own length: that is the way it pushes itself; turning, the
+      // boots lean out of the turn)
+      const lit1 = boots.st.burn, G1 = pilot.on && window.abissalFlight ? window.abissalFlight.guide : null;
+      jet.aim.set(G1 ? 0.30 * (G1.turn || 0) * lit1 : 0, -1, 0).normalize().transformDirection(model.matrixWorld);
+      boots.step(dt, { on: jet.open, heat: T, flick, dash: jet.dash, aim: T > 0.02 ? jet.aim : null, hard: boots.st.open, time, eye: camera.getWorldQuaternion(je) });
+      if (boots.st.burn > 0.6 && !jet.full) { jet.full = true; if (!out) jet.kick = 1; } else if (boots.st.burn < 0.3) jet.full = false; // (there: it catches, all at once)
+      // (the light of it, between the two of them and a little under)
+      if (!repel.lent) {
+        jv.set(0, 0, 0);
+        for (const m of jet.nozzles) jv.add(m.getWorldPosition(jd));
+        jv.divideScalar(jet.nozzles.length).addScaledVector(jet.aim, 0.05 * modelH * js);
+        jet.light.position.copy(jet.group.worldToLocal(jv));
+        jet.light.distance = 1.5 * modelH * js;
+        jet.light.intensity = (0.7 + 0.9 * lit1) * T * flick * js * js;
+      }
+    }
     // (where a puff born behind a card is hidden: that card, wherever it has moved to)
     const masked = shared.uClipAll.value > 0.5;
     if (masked) jMat.uniforms.uRect.value.copy(shared.uAllRect.value);
@@ -4431,7 +4125,7 @@ export async function start({ reduced = false } = {}) {
     }
     const H = Math.max(at.h * view.wpp, 1e-3);
     // (what was still in them, let go of: slow, and no longer burning)
-    if (out && jet.cough > 0.06) {
+    if (out && jet.cough > 0.06 && jet.nozzles.length) {
       jp.puff += jet.cough * 150 * dt;
       for (; jp.puff >= 1; jp.puff -= 1) {
         const m = jet.nozzles[(Math.random() * jet.nozzles.length) | 0];
@@ -4441,7 +4135,8 @@ export async function start({ reduced = false } = {}) {
       }
     }
     if (T > 0.04) {
-      jp.carry += T * 140 * dt * jet.nozzles.length;
+      const wide1 = boots ? 0.3 + 0.7 * boots.st.burn : 1; // (standing, it is only a light: a spark now and then)
+      jp.carry += T * 140 * wide1 * wide1 * dt * jet.nozzles.length;
       while (jp.carry >= 1) {
         jp.carry -= 1;
         const m = jet.nozzles[(Math.random() * jet.nozzles.length) | 0];
@@ -4449,12 +4144,12 @@ export async function start({ reduced = false } = {}) {
         jd.setFromMatrixColumn(m.matrixWorld, 1).normalize().negate(); // out of the mouth
         const i = jp.next;
         jp.next = (jp.next + 1) % N_JET;
-        const sp = H * (1.3 + Math.random() * 1.0) * (0.45 + 0.55 * T);
+        const sp = H * (1.3 + Math.random() * 1.0) * (0.45 + 0.55 * T) * (0.45 + 0.55 * wide1);
         const sx = (Math.random() - 0.5) * H * 0.22, sy = (Math.random() - 0.5) * H * 0.22, sz = (Math.random() - 0.5) * H * 0.22;
         const back = Math.random() * dt; // (spread along the frame, not in clumps)
         jPos[i * 3] = jv.x + jd.x * sp * back; jPos[i * 3 + 1] = jv.y + jd.y * sp * back; jPos[i * 3 + 2] = jv.z + jd.z * sp * back;
         jp.vel[i * 3] = jd.x * sp + sx; jp.vel[i * 3 + 1] = jd.y * sp + sy; jp.vel[i * 3 + 2] = jd.z * sp + sz;
-        jp.life[i] = (0.35 + Math.random() * 0.4) * (0.6 + 0.4 * T);
+        jp.life[i] = (0.35 + Math.random() * 0.4) * (0.6 + 0.4 * T) * (0.6 + 0.4 * wide1);
         jp.age[i] = 0;
         jp.a0[i] = (0.7 + Math.random() * 0.3) * Math.min(1, T * 1.6);
         jp.h0[i] = 1;
@@ -4465,13 +4160,15 @@ export async function start({ reduced = false } = {}) {
     }
     if (!jp.live) return;
     const slow = Math.exp(-3.2 * dt), F1 = pilot.on && window.abissalFlight ? window.abissalFlight.guide : null, wx = F1 ? F1.wx * view.wpp * dt : 0, wy = F1 ? F1.wy * view.wpp * dt : 0;
+    // (out in the space nothing rises, and what it burns goes out as an ember)
+    const out1 = gameOn(), up1 = out1 ? 0 : H * 0.5 * dt, cools = out1 ? 0.5 : 1;
     let alive = 0;
     for (let i = 0; i < N_JET; i++) {
       jp.age[i] += dt;
       const k = jp.age[i] / jp.life[i];
       if (k >= 1) { jAlpha[i] = 0; continue; }
       alive++;
-      jp.vel[i * 3] *= slow; jp.vel[i * 3 + 1] = jp.vel[i * 3 + 1] * slow + H * 0.5 * dt; // spent exhaust drifts up, like bubbles
+      jp.vel[i * 3] *= slow; jp.vel[i * 3 + 1] = jp.vel[i * 3 + 1] * slow + up1;
       jp.vel[i * 3 + 2] *= slow;
       const y0 = jPos[i * 3 + 1];
       jPos[i * 3] += jp.vel[i * 3] * dt + wx * k; jPos[i * 3 + 1] += jp.vel[i * 3 + 1] * dt + wy * k; jPos[i * 3 + 2] += jp.vel[i * 3 + 2] * dt;
@@ -4484,7 +4181,7 @@ export async function start({ reduced = false } = {}) {
         jp.vel[i * 3 + 2] = hz * 0.5 + Math.sin(a) * vy * 0.8;
         jp.vel[i * 3 + 1] = vy * 0.08;
       }
-      jHeat[i] = jp.h0[i] * (1 - k);
+      jHeat[i] = jp.h0[i] * (1 - cools * k);
       jSize[i] = jp.s0[i] * (0.55 + 1.3 * k);
       jAlpha[i] = jp.a0[i] * Math.min(1, jp.age[i] / 0.04) * Math.pow(1 - k, 1.3);
     }
@@ -4496,7 +4193,7 @@ export async function start({ reduced = false } = {}) {
     jGeo.attributes.aClip.needsUpdate = true;
   }
 
-  // Where the blast meets the hero's floor: along each nozzle's axis from its mouth. Within
+  // Where the blast meets the hero's floor: along each boot's axis from its mouth. Within
   // reach it raises dust, more the nearer and the harder the jets push, and lights the
   // floor there (and, a little, the body from below).
   const dV = new THREE.Vector3(), dD = new THREE.Vector3(), dHit = new THREE.Vector3();
@@ -4514,7 +4211,7 @@ export async function start({ reduced = false } = {}) {
   }
   // the touchdown: a ring blown out from under its feet all at once
   function dustBurst(k) {
-    if (!dust.on || reduced) return;
+    if (!dust.on || reduced || gameOn()) return; // (a pad out in the space: there is no dust on it)
     root.updateMatrixWorld(true);
     const c = dV.set(0, 0, 0).applyMatrix4(root.matrixWorld);
     if (0.9 * k > dust.glow) { dust.glow = 0.9 * k; dust.gs.copy(c); } // (the flash, under its feet)
@@ -4540,7 +4237,8 @@ export async function start({ reduced = false } = {}) {
     // full once the hero's lower edge is under its line, gone with that edge halfway up
     // the screen.
     const hop = trans && trans.kind === 'hop';
-    const B = !reduced && !view.dock && rigOK && (hop ? !!nodes.storySec : section === 'inicio') ? anchorFor('inicio') : null;
+    const F = window.abissalFlight, far = gameOn() && !pilot.on && ((F && F.arriving) || document.documentElement.classList.contains('is-coming')); // (not here yet)
+    const B = !far && !reduced && !view.dock && rigOK && (hop ? !!nodes.storySec : section === 'inicio') ? anchorFor('inicio') : null;
     let there = B ? 1 : 0;
     if (B && hop) {
       const mid = view.h * 0.5;
@@ -4611,7 +4309,9 @@ export async function start({ reduced = false } = {}) {
         // flat out along the floor every way, more of it the way the jets lean
         const vx = Math.cos(a) * sp + dust.push.x * sp * 0.9, vz = Math.sin(a) * sp + dust.push.z * sp * 0.9;
         const r = H * 0.06 * Math.random();
-        if (Math.random() < 0.14) {
+        const spark = Math.random() < 0.14;
+        if (gameOn() && !(spark && Math.random() < 0.4)) continue; // (out in the space there is only metal under it: sparks, a few, and the light)
+        if (spark) {
           // grit: a hot spark skipping out fast and low
           dustSpawn(dust.hit.x, dust.floor + H * 0.01, dust.hit.z, vx * 1.9, H * (0.05 + 0.25 * Math.random()), vz * 1.9,
             0.35 + Math.random() * 0.35, 0.7, 4 + Math.random() * 3, 0.95);
@@ -4651,7 +4351,7 @@ export async function start({ reduced = false } = {}) {
   // Moving within a section: the body sheds a faint wake that the current takes away
   let shedCarry = 0;
   function shed(dt) {
-    if (reduced || trans || shared.uDissolve.value > 0.4) return;
+    if (reduced || !points.visible || trans || shared.uDissolve.value > 0.4) return;
     const speed = Math.hypot(vel.x, vel.y);
     shedCarry += Math.max(0, speed - 25) * dt * 0.09;
     const H = at.h * view.wpp;
@@ -4667,7 +4367,7 @@ export async function start({ reduced = false } = {}) {
   }
 
   function stepPool(dt) {
-    if (!pool.live) return;
+    if (!pool.live || !points.visible) return;
     const H = Math.max(at.h * view.wpp, 1e-3);
     const drag = Math.exp(-1.6 * dt);
     let alive = 0;
@@ -4695,6 +4395,7 @@ export async function start({ reduced = false } = {}) {
   // through the tunnels, the wind comes from ahead and streams back along it.
   let windW = 0, windT = 0, windA = Math.PI / 2;
   function stepMotes(dt, air, level) {
+    if (!points.visible) return;
     const vis = 1 - shared.uDissolve.value;
     const s = root.scale.x;
     windW += (air - windW) * damp(4, dt);
@@ -4769,13 +4470,20 @@ export async function start({ reduced = false } = {}) {
       pitch = clamp(-Math.atan2(tgtW.y, Math.hypot(tgtW.x, tgtW.z)), -0.5, 0.6);
     }
     // running in or flying, it watches where it goes
-    const runW = Math.max(trans && trans.kind === 'enter' ? trans.sp : 0, level);
+    const runW = level;
     yaw *= 1 - runW * 0.85;
     pitch *= 1 - runW * 0.6;
     // laid out level, chin up: it looks ahead, the way it flies
     if (jr.on) pitch -= 0.8 * clamp01((tilt.rotation.x - TILT.hover) / (TILT.fly - TILT.hover));
     else pitch -= 0.75 * cruise.tilt; // (its eyes on where it goes, whatever its body leans)
-    const k = reduced ? 1 : damp(3.2, dt);
+    // (stopped out there, it looks round after the mouse: flight.js, stepGaze. Its shoulders come
+    // with it, a third as far: see update; and its head is held level, whatever its body leans)
+    const Z = pilot.on ? pilot.gaze : null, zk = Z ? smooth(Z.k) : 0;
+    if (zk > 0) {
+      yaw += (-Z.yaw / 1.35 - yaw) * zk;
+      pitch += (-Z.pitch - 0.85 * tilt.rotation.x - pitch) * zk;
+    }
+    const k = reduced ? 1 : damp(3.2 + 13 * zk, dt);
     drag.look += ((drag.k ? -0.5 * drag.turn : 0) - drag.look) * damp(7, dt);
     look.yaw += (yaw - look.yaw) * k;
     look.pitch += (pitch - look.pitch) * k;
@@ -4860,7 +4568,7 @@ export async function start({ reduced = false } = {}) {
     // caught in mid-air: arms up, the legs just dangling
     hang: { pitch: -0.1, thigh: [0.4, -0.62, 0.62], shin: [0.2, -0.6, -0.75], kick: 0.2, flat: 0, up: 1, back: 0, scull: 0, seat: 0, push: 0 },
     hover: { pitch: 0.06, thigh: [0.16, -0.86, 0.42], shin: [0.08, -0.92, -0.3], kick: 0.45, flat: 0, up: 0, back: 0, scull: 1, seat: 0, push: 0 },
-    fly: { pitch: -0.12, thigh: [0.1, -1, -0.12], shin: [0.07, -1, -0.22], kick: 0.3, flat: 0, up: 0, back: 1, lead: 1, scull: 0, seat: 0, push: 0 },
+    fly: { pitch: -0.12, thigh: [0.055, -1, -0.05], shin: [0.025, -1, -0.10], kick: 0.12, flat: 0, up: 0, back: 1, lead: 1, scull: 0, seat: 0, push: 0 },
     seat: { pitch: -0.14, thigh: [0.17, -0.06, 1], shin: [0.13, -0.16, 1], kick: 0, flat: 0, up: 0, back: 0, scull: 0, seat: 1, push: 0 },
     crouch: { pitch: 0.32, thigh: [0.2, -0.5, 0.85], shin: [0.06, -0.92, -0.38], kick: 0, flat: 1, up: 0, back: 0, scull: 0, seat: 0.5, push: 0 },
     push: { pitch: 0.45, thigh: [0.22, -0.32, 0.92], shin: [0.06, -0.96, -0.28], kick: 0, flat: 1, up: 0, back: 0, scull: 0, seat: 0, push: 1 },
@@ -5140,7 +4848,7 @@ export async function start({ reduced = false } = {}) {
       for (; jp.palm >= 1; jp.palm -= 1) jetSpark(h.at, h.dir, H * (1.2 + 2.2 * Math.random()) * (0.4 + 0.6 * h.p), H * 0.7, 0.22 + 0.3 * Math.random(), 0.85, 4 + 6 * Math.random(), 0.06, false);
     });
     R.fx.step(dt, time, H, R.hands, B ? B.load : 0, lit);
-    // (the light of the jets on its back is theirs meanwhile: on its arms and its chest)
+    // (the light of the jets in its boots is theirs meanwhile: on its arms and its chest)
     if (jet.light && R.jet > jet.thrust) {
       jet.light.position.copy(jet.group.worldToLocal(vT.addVectors(R.hands[0].at, R.hands[1].at).multiplyScalar(0.5).addScaledVector(R.hands[0].dir, H * 0.04)));
       jet.light.color.set(0x9ff3e6);
@@ -5149,7 +4857,6 @@ export async function start({ reduced = false } = {}) {
       R.lent = true;
     } else if (R.lent) {
       R.lent = false;
-      jet.light.position.copy(jet.home);
       jet.light.color.set(0xffdcb8);
     }
   }
@@ -5535,14 +5242,18 @@ export async function start({ reduced = false } = {}) {
       pilot.rim.set(L.x * 7, L.y * 5 + 1.5, -5);
     }
     pilot.busy = !!G && (free || G.rest < 0.9);
-    const was = pilot.on;
+    const was = pilot.on, first = !!(F && F.arriving);
+    // (come in out of the deep, and there: it says hello)
+    // (and where the card is to be brought in, it is there already)
+    if (first) { pilot.first = true; if (section === 'contato') { deliv.st = 'home'; deliv.x = 0; } }
+    else if (pilot.first && (!was || (G && G.rest > 0.9))) { pilot.first = false; if (!was) greet(section, (SECTIONS[section] || SECTIONS.inicio).greet); }
     if (view.dock) {
       if (cine.want || cine.k > 0) { setFull(true); pilot.on = false; pilot.k = 0; return; } // (its light goes all over the screen)
       const want = G ? 1 : 0;
       if (want && !view.full) setFull(true);
       if (!view.full) { pilot.on = false; pilot.k = 0; return; }
-      pilot.k = clamp01(pilot.k + (want ? dt / 1.1 : -dt / 0.95));
-      if (pilot.k <= 0) { setFull(false); pilot.on = false; pilot.left = true; return; }
+      pilot.k = want && first ? 1 : clamp01(pilot.k + (want ? dt / 1.1 : -dt / 0.95));
+      if (pilot.k <= 0) { pilot.on = false; setFull(false); pilot.left = true; return; } // (its canvas is the corner's again, and it stands in that)
       pilot.on = true;
     } else {
       pilot.k = 0;
@@ -5557,14 +5268,14 @@ export async function start({ reduced = false } = {}) {
       }
     } else pilot.look = 0;
     if (!pilot.on) return;
-    if (!was) { snapRig(); pilot.dk = 1; }
+    if (!was) { snapRig(); pilot.dk = first ? 0 : 1; }
     const S = G || pilot.last || F.guide;
     if (G) pilot.last = Object.assign(pilot.last || {}, { x: G.x, y: G.y, h: G.h, yaw: G.yaw, tilt: G.tilt, roll: G.roll, fly: G.fly, thrust: G.thrust, rest: G.rest });
     const P = jr.pose || (jr.pose = newPose());
     let x = S.x, y = S.y + S.h * BODY_C, h = S.h, yaw = S.yaw, tiltA = S.tilt, roll = S.roll, fly = S.fly, thrust = S.thrust, rest = S.rest;
     if (view.dock && pilot.k < 1) {
       // out of its corner and up to where it flies, or back down there
-      const D = anchorFor(section === 'projetos' || held ? 'inicio' : section), k = smooth(pilot.k), go = Math.sin(Math.PI * k);
+      const D = anchorFor(section === 'projetos' || held ? 'inicio' : section), k = smooth(pilot.k), go = Math.sin(Math.PI * k) * clamp01(Math.hypot(x - D.x, y - D.y) / (view.w * 0.3)); // (set down there already, there is no way to go)
       x = D.x + (x - D.x) * k - view.w * 0.1 * go;
       y = D.y + (y - D.y) * k;
       h = D.h + (h - D.h) * k;
@@ -5598,6 +5309,14 @@ export async function start({ reduced = false } = {}) {
     jr.tilt = tiltA + (view.dock ? 0.03 * Math.sin(time * 0.9) * rest : 0);
     jr.spin = roll * Math.sin(tiltA) + (G ? G.spin : 0);
     jr.bank = roll * Math.cos(tiltA) + (view.dock ? 0.05 * Math.sin(time * 0.7) * rest : 0);
+    // (aboard the ship: on its feet, as it is anywhere there is a floor; its boots shut)
+    const stand = G ? smooth(clamp01(G.stand || 0)) : 0, up1 = 1 - stand;
+    pilot.stand = stand;
+    jr.w *= up1;
+    jr.air *= up1;
+    jr.tilt *= up1;
+    jr.bank *= up1;
+    at.y += 0.022 * h * stand; // (looked down on a little: its soles, not its ankles, on the floor)
     jr.squash = S.give || 0;
     if (G && G.sway) {
       const W = G.sway;
@@ -5608,9 +5327,10 @@ export async function start({ reduced = false } = {}) {
       drag.shinZ = W.shinZ;
       drag.turn += (G.turn - drag.turn) * damp(9, dt);
     }
-    jr.jet = thrust;
+    jr.jet = thrust * up1;
     head.face = 0; // (its facing is the pilot's)
     if (S.bump > 0.9) setFace('surprised', 1);
+    pilot.gaze = G && G.gaze && G.gaze.k > 1e-3 ? G.gaze : null;
     // it looks where it goes: into the depth, and to the side it turns to
     if (rest < 0.5) {
       [glance.x, glance.y] = [at.x + roll * -view.w * 0.25, at.y - at.h * 1.1];
@@ -7461,20 +7181,17 @@ export async function start({ reduced = false } = {}) {
       m.fire.scale.set(1, J * flick * smooth(clamp01(S.k)), 1);
     });
     const K = mates.list[0].looks;
-    K.get('Jet').emissiveIntensity = jet.glow.emissiveIntensity;
+    if (K.has('Jet')) K.get('Jet').emissiveIntensity = jet.boots.hot.emissiveIntensity;
     K.get('Eye').emissiveIntensity = visor.mat.emissiveIntensity;
     K.get('Line').emissiveIntensity = 1.6 + 0.5 * Math.sin(time * 2.4) + 2 * Math.max(L[0].kick, L[1].kick);
   }
 
-  // What the weather has made of it: the net of light in its armour, its wings, its ring. All of
-  // it is out while it flies; on the page there is only the light in its seams, faint.
+  // What the weather has made of it: the net of light in its armour, its wings, the armour it has
+  // grown. Open while it flies; on the page it is all shut, and the light in its seams faint.
   const evo = { parts: null, wait: 0, age: [99, 99, 99], had: [false, false, false], net: 0, up: 2, zap: 0, flash: 0, scan: 0 };
   function stepEvo(dt) {
     const F = gameOn() && window.abissalFlight ? window.abissalFlight : null, G = F && F.guide.evo ? F.guide : null, E = G && G.evo;
-    if (!E) { jet.gone = 0; return; }
-    // (what flies it from then on is the wings, wherever it is: had from before, there never is a rocket)
-    if (E.has[1] && !evo.had[1] && E.i !== 1) jet.gone = 1;
-    jet.gone = E.has[1] ? Math.min(1, jet.gone + dt / 0.55) : 0;
+    if (!E) return;
     const out = pilot.on && E.out && !tun.hidden && shared.uDissolve.value < 0.5, any = E.has[0] || E.has[1] || E.has[2];
     if (!evo.parts) {
       // (made while nothing happens, and shown to the renderer: no hitch when it is wanted)
@@ -7482,7 +7199,7 @@ export async function start({ reduced = false } = {}) {
       if (E.i < 0 && !(any && out) && (evo.wait += dt) < 1.6) return;
       const t0 = Date.now();
       evo.parts = visor.evolve();
-      const X = evo.parts, all = [X.wings.g, X.ring.g, X.arcs.m];
+      const X = evo.parts, all = [X.wings.g, ...X.suit.meshes, X.arcs.m];
       for (const g of all) g.visible = true;
       renderer.compile(scene, camera);
       for (const g of all) g.visible = false;
@@ -7508,17 +7225,59 @@ export async function start({ reduced = false } = {}) {
     N.w = 0.55 * evo.flash;
     rimLight.intensity += 7 * evo.flash;
     if (evo.flash > 0.02) rimLight.color.lerp(evo.pale, Math.min(0.8, evo.flash));
+    // (and from each ring of the way through the gate, as it goes by: flight-gate.js)
+    const glow = pilot.on ? G.glow || 0 : 0;
+    if (glow > 0.02) { rimLight.intensity += 6 * glow; rimLight.color.lerp(evo.warm, Math.min(0.85, glow)); }
+    stepStrip(dt, out ? G.strip : -1);
     const X = evo.parts, kick = G.aim ? G.aim.kick * (G.aim.k > 0.5 ? 1 : 0) : 0;
     const S = { G, time, dash: jet.dash, kick, fast: clamp01((G.thrust - 1.05) / 0.3) * clamp01(G.fly), H: modelH, zap: evo.zap, net: out ? Math.max(E.has[0] ? 1 : 0, now1 > 0.4 && now1 < E.HIT + 0.3 ? 0.8 : 0) : 0, on: 0, born: 0 };
     X.stepWings(dt, Object.assign(S, { on: E.has[1] && !tun.hidden && shared.uDissolve.value < 0.5 ? 1 : 0, born: evo.age[1], rest: out ? 0 : 1 }));
-    X.stepRing(dt, Object.assign(S, { on: out && E.has[2] ? 1 : 0, born: evo.age[2] }));
+    X.stepSuit(dt, Object.assign(S, { on: E.has[2] && !tun.hidden && shared.uDissolve.value < 0.98 ? 1 : 0, born: evo.age[2], melt: shared.uDissolve.value, boots: jet.boots ? jet.boots.st.open : 0, lead: aimed.lead, thrust: aimed.thrust }));
     X.stepArcs(dt, S);
   }
   const ramp1 = (x, a, b) => smooth(clamp01((x - a) / (b - a)));
+  // The ring that goes up it aboard the ship (flight.js, stepBay): in front of it and behind it,
+  // and the sheet of light inside it, that shows where it is cut.
+  const strip = { m: null, k: 0, at: 0 };
+  function stepStrip(dt, go) {
+    const on = go != null && go >= 0;
+    strip.k += ((on ? 1 : 0) - strip.k) * damp(on ? 9 : 6, dt);
+    if (on) strip.at = go;
+    shared.uStrip.value.set(strip.k > 0.004 ? strip.k : 0, -0.03 + 1.10 * strip.at);
+    if (strip.k < 0.004 && !strip.m) return;
+    if (!strip.m) {
+      const m = strip.m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+        vertexShader: 'varying vec2 vP; void main() { vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: `precision highp float;
+          varying vec2 vP;
+          uniform float uK, uT;
+          void main() {
+            float r = length(vP) * 1.12, a = atan(vP.y, vP.x), px = fwidth(r);
+            if (r > 1.12) discard;
+            float w = 0.010 + px, rim = exp(-pow((r - 0.92) / w, 2.0)), in1 = exp(-pow((r - 0.80) / (0.006 + px), 2.0)) * step(0.35, fract(a * 3.8197 + uT * 0.55));
+            float glow = exp(-abs(r - 0.92) * 15.0), sheet = smoothstep(0.92, 0.30, r) * 0.10 + 0.10 * pow(0.5 + 0.5 * sin(r * 46.0 + uT * 11.0), 6.0) * smoothstep(0.9, 0.6, r);
+            float run = 0.75 + 0.25 * sin(a * 2.0 - uT * 7.0);
+            vec3 c = vec3(1.0, 0.84, 0.58) * rim * 1.9 * run + vec3(1.0, 0.50, 0.14) * (in1 * 0.8 + glow * 0.42 + sheet);
+            gl_FragColor = vec4(c * uK, 0.0);
+          }`,
+        uniforms: { uK: { value: 0 }, uT: shared.uTime }, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, premultipliedAlpha: true,
+      }));
+      m.frustumCulled = false;
+      m.renderOrder = 4;
+      tilt.add(m);
+    }
+    const o = strip.m, k = strip.k;
+    o.visible = k > 0.004;
+    // (opened as it lights, shut over its head)
+    o.scale.setScalar(modelH * 0.56 * (0.55 + 0.45 * smooth(k)));
+    o.position.set(0, shared.uStrip.value.y * modelH, 0);
+    o.material.uniforms.uK.value = k;
+  }
   evo.pale = new THREE.Color(0xbcd4ff);
+  evo.warm = new THREE.Color(0xffa24a);
 
   let raf = 0, running = false, last = 0, tick = 0;
-  let begun = false; // (nothing is drawn before the guide's entrance: see Go)
+  let begun = false; // (nothing is drawn before the guide comes in: see Go)
   function wake() {
     if (!begun || running || document.hidden) return;
     running = true;
@@ -7663,7 +7422,7 @@ export async function start({ reduced = false } = {}) {
     const floating = !reduced && (cfg.float || (section === 'inicio' && (view.dock || !rigOK))); // (the hero's stand is for the landing)
     // (the float eases out for a journey and back in after it; at a portal it bobs,
     // flying level it doesn't; hovering on its jets, the physics moves it instead)
-    const floatT = floating && !hov.on && (!jr.on || jr.tun) && !(trans && (trans.kind === 'hop' || trans.kind === 'enter')) ? (jr.tun ? 1 - jr.fly : 1) : 0;
+    const floatT = floating && !hov.on && (!jr.on || jr.tun) && !(trans && trans.kind === 'hop') ? (jr.tun ? 1 - jr.fly : 1) : 0;
     floatW += (floatT - floatW) * (reduced ? 1 : damp(2.2, dt));
     // the scroll drives a journey, so no lean or drift into it
     // (nor out in orbit: there it leans to fly, see stepCruise, and is not dragged along)
@@ -7760,8 +7519,8 @@ export async function start({ reduced = false } = {}) {
     stepEvo(dt);
     stepDust(dt);
     stepMotes(dt, Math.max(air, level), level);
-    pGeo.attributes.position.needsUpdate = true;
-    pGeo.attributes.aAlpha.needsUpdate = true;
+    points.visible = !gameOn();
+    if (points.visible) pGeo.attributes.position.needsUpdate = pGeo.attributes.aAlpha.needsUpdate = true;
 
     // the clickable area follows the body (lying along it, flying level; none while it
     // is behind a card)
@@ -7791,15 +7550,13 @@ export async function start({ reduced = false } = {}) {
   setBase((SECTIONS[section] || SECTIONS.inicio).base);
   soundState(soundNow(), true);
   doc.classList.add('has-avatar');
-  if (reduced || view.dock) {
-    shared.uDissolve.value = 0;
-    snapTo(goal);
-    if (!reduced) react((SECTIONS[section] || SECTIONS.inicio).greet);
-  } else {
-    const id = section;
-    section = '';
-    travelTo(id, true);
-  }
+  shared.uDissolve.value = 0;
+  goal = anchorFor(section);
+  snapTo(goal);
+  // Where the page flies, it comes in out of the deep, flown there like anywhere else
+  // (flight.js: come), once it has been drawn: no first frame of it is waited for on the way.
+  if (gameOn() && doc.classList.contains('is-coming')) requestAnimationFrame(() => requestAnimationFrame(() => { guide.ready = true; }));
+  else if (!reduced) react((SECTIONS[section] || SECTIONS.inicio).greet);
   wake();
 
   // Debug/QA handle (harmless in production)
@@ -7863,7 +7620,7 @@ function abyssalize(source, shared) {
         varying float vWear;
         varying vec3 vObj;
         uniform float uEnvK; uniform float uEnvTop; uniform vec3 uWear; uniform float uWearK;
-        uniform vec4 uNeu; uniform float uNeuK;
+        uniform vec4 uNeu; uniform float uNeuK; uniform vec2 uStrip;
         uniform vec4 uOcc[${N_OCC}];
         uniform float uDissolve; uniform float uTime; uniform float uNoiseScale; uniform float uHeight;
         uniform vec3 uRim; uniform vec3 uEdge; uniform float uRimK;
@@ -7966,6 +7723,12 @@ function abyssalize(source, shared) {
         float aRim = pow(1.0 - saturate(dot(normalize(normal), normalize(vViewPosition))), 2.6);
         totalEmissiveRadiance += uRim * aRim * RIM_STRENGTH * uRimK + uEdge * aEdge * 1.6;
         #ifdef STANDARD
+        if (uStrip.x > 0.003) {
+          // (lit by it all round as it goes by; under it, the seams cool down again)
+          float gone = uStrip.y - vDPos.y / uHeight;
+          float line = exp(-gone * gone * 5200.0), wash = exp(-gone * gone * 130.0), cool = step(0.0, gone) * exp(-gone * 6.5);
+          totalEmissiveRadiance += (vec3(1.0, 0.80, 0.50) * 3.4 * line + vec3(1.0, 0.46, 0.12) * (0.34 * wash + cool * (0.03 + 0.9 * vWear))) * uStrip.x;
+        }
         if (uNeuK > 0.0 && uNeu.x + uNeu.w > 0.003) {
           // The net of light in it: along the edges of its plates, and all through the dark
           // between them as the threads of a nerve; on both, thoughts on their way up it.

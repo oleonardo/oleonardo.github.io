@@ -16,9 +16,9 @@
  * an amber star for each stage, and a dial of the years lived in it. The CPU only sends a handful of uniforms per frame: time, eased scene
  * weights, the camera and the pointer. Nothing is uploaded per particle.
  *
- * Where the page flies through its own 3D space (flight.js), that is the sky, and the
- * planets in it are real ones: this draws only its figures of light (particles, the Way,
- * the constellation, the jump's streaks), over that picture and in its context (opts.gl).
+ * Where the page flies through its own 3D space (flight.js) none of that is made: there is
+ * that sky, with real planets in it, and this only writes the word in it, star by star, over
+ * that picture and in its context (opts.gl).
  *
  * Colour language: teal light = agents, amber = human decisions.
  */
@@ -1492,8 +1492,8 @@ void main() {
     const pointer = { x: 0, y: 0, sx: 0, sy: 0 };
     let lookX = 0;
     let time = reduced ? 7.0 : 0;
-    let loader = reduced ? 0 : 1;
-    let load = reduced ? 1 : 0;
+    let loader = reduced || over ? 0 : 1;
+    let load = reduced || over ? 1 : 0;
     let introClock = 0;
     let pulse = 0;
     let shake = 0;
@@ -1515,20 +1515,6 @@ void main() {
     const eye = [0, 0, 13];
     const look = [0, 0, 0];
 
-    if (opts.from) {
-      // (it takes over from another, in mid-scene)
-      const o = opts.from.state;
-      Object.assign(value, o.value);
-      Object.assign(target, o.target);
-      Object.assign(way, o.way);
-      Object.assign(chart, o.chart);
-      Object.assign(stage, o.stage);
-      Object.assign(pointer, o.pointer);
-      time = o.time;
-      loader = 0;
-      load = 1;
-    }
-
     let ready = false, lost = false;
     let P, S, K, D, W, B, Y, T, C, V, X, pBuf, sBuf, kBuf, dBuf, wBuf, figures, helix, nebula, atlas, atlasReady = false, count = 0;
     let uP, uS, uK, uD, uW, uY, uT, uC, uV, uX, aP, aS, aK, aD, aW, aB, aY, aT, aC, aV, aX;
@@ -1536,10 +1522,12 @@ void main() {
 
     function init() {
       const rnd = mulberry32(20131015);
-      P = program(gl, PARTICLE_VS, PARTICLE_FS);
-      K = program(gl, SPARK_VS, SPARK_FS);
-      W = program(gl, WARP_VS, WARP_FS);
       if (!over) {
+        W = program(gl, WARP_VS, WARP_FS);
+        P = program(gl, PARTICLE_VS, PARTICLE_FS);
+        K = program(gl, SPARK_VS, SPARK_FS);
+        V = program(gl, WAY_VS, WAY_FS);
+        X = program(gl, WAYSTAR_VS, BEACON_FS);
         S = program(gl, STAR_VS, STAR_FS);
         D = program(gl, DAWN_VS, DAWN_FS);
         B = program(gl, DAWN_VS, BAKE_FS);
@@ -1547,8 +1535,22 @@ void main() {
       }
       T = program(gl, THREAD_VS, THREAD_FS);
       C = program(gl, BEACON_VS, BEACON_FS);
-      V = program(gl, WAY_VS, WAY_FS);
-      X = program(gl, WAYSTAR_VS, BEACON_FS);
+
+      const put = (data) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); return b; };
+      const stock = (f) => ({ seg: put(f.seg), pts: put(f.pts), nSeg: f.nSeg, nPts: f.nPts });
+      figures = {};
+      for (const name of Object.keys(FIGURES)) figures[name] = stock(buildFigure(FIGURES[name], mulberry32(77)));
+
+      ready = false;
+      if (over) return;
+
+      const warp = new Float32Array(N_WARP * 6 * 6);
+      const corners = [-1, 0, 1, 0, -1, 1, -1, 1, 1, 0, 1, 1];
+      for (let i = 0; i < N_WARP; i++) {
+        const seed = [rnd(), rnd(), rnd(), rnd()];
+        for (let c = 0; c < 6; c++) warp.set([...seed, corners[c * 2], corners[c * 2 + 1]], (i * 6 + c) * 6);
+      }
+      wBuf = put(warp);
 
       const built = buildParticles(maxCount, rnd);
       count = built.count;
@@ -1561,10 +1563,6 @@ void main() {
       gl.bindBuffer(gl.ARRAY_BUFFER, sBuf);
       gl.bufferData(gl.ARRAY_BUFFER, buildStars(mulberry32(2027)), gl.STATIC_DRAW);
 
-      const put = (data) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); return b; };
-      const stock = (f) => ({ seg: put(f.seg), pts: put(f.pts), nSeg: f.nSeg, nPts: f.nPts });
-      figures = {};
-      for (const name of Object.keys(FIGURES)) figures[name] = stock(buildFigure(FIGURES[name], mulberry32(77)));
       helix = stock(buildWay(stages, years));
 
       const sparks = new Float32Array(320 * 4);
@@ -1577,16 +1575,6 @@ void main() {
       gl.bindBuffer(gl.ARRAY_BUFFER, dBuf);
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); // (one big triangle)
 
-      const warp = new Float32Array(N_WARP * 6 * 6);
-      const corners = [-1, 0, 1, 0, -1, 1, -1, 1, 1, 0, 1, 1];
-      for (let i = 0; i < N_WARP; i++) {
-        const seed = [rnd(), rnd(), rnd(), rnd()];
-        for (let c = 0; c < 6; c++) warp.set([...seed, corners[c * 2], corners[c * 2 + 1]], (i * 6 + c) * 6);
-      }
-      wBuf = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, wBuf);
-      gl.bufferData(gl.ARRAY_BUFFER, warp, gl.STATIC_DRAW);
-
       // 1x1 placeholder until the word atlas is drawn (only needed by the projects rain).
       atlas = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, atlas);
@@ -1597,38 +1585,35 @@ void main() {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       atlasReady = false;
 
-      if (!over) {
-        gl.disable(gl.DEPTH_TEST);
-        gl.enable(gl.BLEND);
-        gl.blendFunc(gl.ONE, gl.ONE);
-        gl.clearColor(5 / 255, 8 / 255, 16 / 255, 1);
-      }
-      ready = false;
+      gl.disable(gl.DEPTH_TEST);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE);
+      gl.clearColor(5 / 255, 8 / 255, 16 / 255, 1);
     }
 
     // Programs link in the background when the browser supports it, so the first
     // frames never stall the main thread; until then the canvas simply stays dark.
     function finishInit() {
-      if (parallel && !gl.getProgramParameter(P.p, parallel.COMPLETION_STATUS_KHR)) return false;
-      if (![P, K, W, T, C, V, X].concat(over ? [] : [S, D, B, Y]).every((prog) => checkProgram(gl, prog))) {
+      if (parallel && !gl.getProgramParameter((over ? T : P).p, parallel.COMPLETION_STATUS_KHR)) return false;
+      if (![T, C].concat(over ? [] : [W, P, K, V, X, S, D, B, Y]).every((prog) => checkProgram(gl, prog))) {
         lost = true;
         return false;
       }
-      uP = uniforms(gl, P.p, ['uProj', 'uView', 'uTime', 'uMorph', 'uMatrix', 'uNeural', 'uGrid', 'uWelcome', 'uLoader', 'uLoad', 'uPulse', 'uPulseOrigin', 'uStory', 'uYears', 'uSee', 'uLook', 'uCursor', 'uPx', 'uTide', 'uHalo', 'uHaloZ', 'uHaloCursor', 'uAtlas', 'uOrbit', 'uBeat', 'uPhase', 'uLayer', 'uRoad', 'uDust', 'uStage']);
-      uK = uniforms(gl, K.p, ['uProj', 'uView', 'uT', 'uOrigin', 'uScale', 'uPx']);
-      aP = ['aField', 'aNode', 'aNodeEnd', 'aData'].map((n) => gl.getAttribLocation(P.p, n));
+      if (!over) uP = uniforms(gl, P.p, ['uProj', 'uView', 'uTime', 'uMorph', 'uMatrix', 'uNeural', 'uGrid', 'uWelcome', 'uLoader', 'uLoad', 'uPulse', 'uPulseOrigin', 'uStory', 'uYears', 'uSee', 'uLook', 'uCursor', 'uPx', 'uTide', 'uHalo', 'uHaloZ', 'uHaloCursor', 'uAtlas', 'uOrbit', 'uBeat', 'uPhase', 'uLayer', 'uRoad', 'uDust', 'uStage']);
       uT = uniforms(gl, T.p, ['uAspect', 'uH', 'uPx', 'uDraw', 'uPar', 'uAt', 'uTime', 'uK', 'uCursor']);
       aT = ['aSeg', 'aEnd', 'aCorner'].map((n) => gl.getAttribLocation(T.p, n));
       uC = uniforms(gl, C.p, ['uAspect', 'uH', 'uDraw', 'uPar', 'uAt', 'uTime', 'uK', 'uCursor']);
       aC = ['aStar', 'aInfo'].map((n) => gl.getAttribLocation(C.p, n));
-      uV = uniforms(gl, V.p, ['uStory', 'uYears', 'uSee', 'uLook', 'uTime']);
-      aV = ['aSeg', 'aCorner'].map((n) => gl.getAttribLocation(V.p, n));
-      uX = uniforms(gl, X.p, ['uStory', 'uYears', 'uSee', 'uLook', 'uTime', 'uPx']);
-      aX = [gl.getAttribLocation(X.p, 'aStar')];
-      aK = gl.getAttribLocation(K.p, 'aSeed');
-      uW = uniforms(gl, W.p, ['uProj', 'uTime', 'uK', 'uAspect', 'uThin']);
-      aW = ['aSeed', 'aCorner'].map((n) => gl.getAttribLocation(W.p, n));
       if (!over) {
+        uW = uniforms(gl, W.p, ['uProj', 'uTime', 'uK', 'uAspect', 'uThin']);
+        aW = ['aSeed', 'aCorner'].map((n) => gl.getAttribLocation(W.p, n));
+        aP = ['aField', 'aNode', 'aNodeEnd', 'aData'].map((n) => gl.getAttribLocation(P.p, n));
+        uK = uniforms(gl, K.p, ['uProj', 'uView', 'uT', 'uOrigin', 'uScale', 'uPx']);
+        aK = gl.getAttribLocation(K.p, 'aSeed');
+        uV = uniforms(gl, V.p, ['uStory', 'uYears', 'uSee', 'uLook', 'uTime']);
+        aV = ['aSeg', 'aCorner'].map((n) => gl.getAttribLocation(V.p, n));
+        uX = uniforms(gl, X.p, ['uStory', 'uYears', 'uSee', 'uLook', 'uTime', 'uPx']);
+        aX = [gl.getAttribLocation(X.p, 'aStar')];
         uS = uniforms(gl, S.p, ['uAspect', 'uTime', 'uClimb', 'uPx', 'uK', 'uPar']);
         aS = ['aPos', 'aTint'].map((n) => gl.getAttribLocation(S.p, n));
         uY = uniforms(gl, Y.p, ['uNeb', 'uAspect', 'uTime', 'uK', 'uClimb', 'uChart', 'uH', 'uPar', 'uAt']);
@@ -1831,7 +1816,7 @@ void main() {
         value[k] += (target[k] - value[k]) * a;
         if (Math.abs(target[k] - value[k]) < 1e-4) value[k] = target[k];
       }
-      if (value.matrix > 0.001) ensureAtlas();
+      if (value.matrix > 0.001 && !over) ensureAtlas();
 
       const follow = reduced ? 1 : 1 - Math.exp(-8 * dt);
       pointer.sx += (pointer.x - pointer.sx) * follow;
@@ -1862,7 +1847,7 @@ void main() {
       par[1] = cam.y * 0.075;
       const climb = value.climb, H = cssH * dpr;
       const seen = value.home * (1 - clamp01(value.leave * 1.5)) * chart.k; // (the word: there with the hero)
-      if (loader === 0 && value.home > 0.4 && chart.draw < 2) chart.draw += dt / 2.8;
+      if (loader === 0 && value.home > 0.4 && k > 0.5 && chart.draw < 2) chart.draw += dt / 2.8;
       if (!over) drawSky(climb, H, seen);
 
       // the constellations
@@ -1871,12 +1856,11 @@ void main() {
           at[0] = chart.x; at[1] = chart.y - climb * 0.5; at[2] = chart.s;
           drawFigure(figures.word, chart.draw, seen);
         }
-        const drawn = clamp01(value.morph * 2 - 1) * (1 - value.matrix) * (1 - value.grid) * way.k;
+        const drawn = over ? 0 : clamp01(value.morph * 2 - 1) * (1 - value.matrix) * (1 - value.grid) * way.k;
         if (drawn > 0.004) drawWay(drawn);
       }
-      if (!over) drawPlanet();
-      if (k > 0.004) drawSea();
-      drawJump();
+      if (!over) { drawPlanet(); drawSea(); }
+      if (!over) drawJump(); // (there, a jump is flown: the space itself goes by)
     }
 
     function drawSky(climb, H, seen) {
@@ -1979,7 +1963,6 @@ void main() {
     function drawJump() {
       // the jump's streaks
       if (value.warp > 0.004) {
-        if (over) gl.blendFunc(gl.ONE, gl.ONE);
         gl.useProgram(W.p);
         gl.uniformMatrix4fv(uW.uProj, false, proj);
         gl.uniform1f(uW.uTime, time);
@@ -2042,7 +2025,6 @@ void main() {
         return Math.abs(cam.x - rig.x) > 1e-3 || Math.abs(cam.z - rig.z) > 1e-3 || Math.abs(lookX - rig.x * 0.5) > 1e-3;
       },
       get quality() { return quality; },
-      get state() { return { value, target, way, chart, stage, pointer, time }; },
       most: maxCount,
       setQuality(q) {
         quality = { dpr: q.dpr, count: Math.min(q.count, count || q.count) };
@@ -2061,7 +2043,7 @@ void main() {
         if (el) updateHalo();
       },
       transmit(rect) {
-        if (!ready) return;
+        if (!ready || over) return;
         const o = rect
           ? unproject(rect.left + rect.width / 2, rect.top + rect.height / 2, 0, [0, 0, 0])
           : [6, -1, 0];

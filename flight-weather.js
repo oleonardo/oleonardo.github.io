@@ -10,7 +10,6 @@
 // The clouds are looked through a step at a time (a volume, not a picture of one), smaller than
 // the screen, and laid back into the scene at the depth they are at (see draw, and lay).
 import * as THREE from 'three';
-import { out as far1 } from './flight-map.js';
 
 const V3 = THREE.Vector3;
 const TAU = Math.PI * 2;
@@ -23,10 +22,12 @@ const mix = (a, b, k) => a + (b - a) * k;
 // key: what it gives; where: what the place is called; say: what it does, in the card's words.
 // c, r: where, how far out; up: the way it stands (the storm's axle; the wind's is where it
 // blows to); eye: the still of its middle, of r
+// (none of them is on the way from one place to the next: each is a turn off it, seen from there
+// and flown to on purpose, twice as far from the road as it is wide)
 export const SKIES = [
-  { key: 'neural', where: 'Tempestade de íons', name: 'Rede neural', say: 'Os raios viram sinapses: ele sente as rochas por perto e reage sozinho.', c: far1(500, 130, -1190), r: 300, up: new V3(-0.10, 0.87, 0.48).normalize(), eye: 0.2 },
-  { key: 'wings', where: 'Vento solar', name: 'Aprendizado por reforço', say: 'Cada rajada ensinou algo: saem os foguetes, entram asas mais rápidas e firmes nas curvas.', c: far1(490, 160, -2760), r: 270, up: new V3(-0.62, 0.10, 0.78).normalize(), eye: 0.16 },
-  { key: 'gen', where: 'Névoa de ruído', name: 'IA generativa', say: 'Do ruído nasce a forma: cada disparo gera mais dois.', c: new V3(690, 240, 1960), r: 215, up: new V3(0, 1, 0), eye: 0.24 },
+  { key: 'neural', where: 'Tempestade de íons', name: 'Rede neural', say: 'Os raios viram sinapses: ele sente as rochas por perto e reage sozinho.', c: new V3(2300, 430, -2150), r: 760, up: new V3(-0.10, 0.87, 0.48).normalize(), eye: 0.2 },
+  { key: 'wings', where: 'Vento solar', name: 'Aprendizado por reforço', say: 'Cada rajada ensinou algo: nascem asas, mais rápidas e firmes nas curvas.', c: new V3(2250, 400, -5050), r: 720, up: new V3(-0.62, 0.10, 0.78).normalize(), eye: 0.16 },
+  { key: 'gen', where: 'Névoa de ruído', name: 'IA generativa', say: 'Do ruído nasce a forma: cada disparo gera mais dois.', c: new V3(1950, 400, 2000), r: 640, up: new V3(0, 1, 0), eye: 0.24 },
 ];
 export const ALL_THREE = { name: 'Inteligência integrada', say: 'Percebe, aprende e cria: três climas, um robô novo. Quem decide é você.' };
 
@@ -90,15 +91,19 @@ uniform sampler3D uN;
 uniform vec3 uC;
 uniform mat3 uM;      // the world, as the region stands
 uniform float uR, uK, uTime, uTurn, uGone;
+uniform float uFine;  // (the wind: how many of its curtains there are, to what there were of so much sky)
+uniform float uGlow;  // (the fog: how much light he gives, in there)
 uniform vec3 uSunL;   // the sun, there
 uniform vec4 uF[4];   // what flashes in it: where (there), how bright
 uniform vec3 uFC;     // of what colour
-float gFade;
+float gNear;          // how near what is looked at is: what is right by us has more to it
+// (the smallest of it, that only who flies through it sees)
+float close1(vec3 p) { vec4 h = texture(uN, p); return gNear * ((1.0 - h.g) * 0.7 + (1.0 - h.b) * 0.6 - 0.52); }
 #if KIND == 0
 // A wheel: high round the eye, low and torn at its rim, its arms wound round it. What it is
 // made of goes round with it.
 float body(vec3 q, bool fine) {
-  float r = length(q.xz), tall = mix(0.40, 0.085, smoothstep(0.18, 0.92, r));
+  float r = length(q.xz), tall = mix(0.42, 0.15, smoothstep(0.18, 0.92, r));
   float y = abs(q.y - 0.10 * smoothstep(0.55, 0.15, r)) / tall;
   if (r > 1.0 || y > 1.0) return 0.0;
   float a = uTurn + 2.7 * log(r + 0.10), c = cos(a), s = sin(a);
@@ -119,6 +124,7 @@ float body(vec3 q, bool fine) {
   if (fine) {
     vec4 m = texture(uN, p * vec3(3.3, 4.1, 3.3) - vec3(uTime * 0.012, 0.0, uTime * 0.009));
     float e = (1.0 - m.g) * 0.75 + (1.0 - m.b) * 0.35;
+    if (gNear > 0.0) e = clamp(e + 0.9 * close1(p * vec3(9.7, 11.0, 9.7) + 0.2), 0.0, 1.3);
     d = (d - e * 0.55) / (1.0 - e * 0.55);
   }
   return clamp(d * 1.7, 0.0, 1.0);
@@ -134,11 +140,11 @@ vec4 sheet(vec3 q) {
   if (env <= 0.0) return vec4(0.0);
   vec4 n = texture(uN, vec3(q.x * 0.34 + 0.3, q.y * 0.10, q.z * 0.50 - t));
   vec4 m = texture(uN, vec3(q.x * 0.9, q.y * 0.14 + 0.4, q.z * 1.55 - t * 2.4));
-  float s = q.x * 1.55 + (n.a - 0.5) * 2.3 + (m.a - 0.5) * 0.42, k = floor(s + 0.5), f = abs(s - k);
+  float s = q.x * 1.55 * uFine + (n.a - 0.5) * 2.3 + (m.a - 0.5) * 0.42, k = floor(s + 0.5), f = abs(s - k);
   float thin = exp(-f * f * 210.0) + 0.13 * exp(-f * f * 18.0);
   float foot = -0.34 + 0.22 * sin(k * 2.7 + q.z * 1.7) + (m.a - 0.5) * 0.36, y = q.y - foot;
   // (rays up it, and a bright hem)
-  float ray = texture(uN, vec3(q.x * 2.2 + k * 0.37, 0.13, q.z * 3.4 - t * 3.0)).g;
+  float ray = texture(uN, vec3(q.x * 2.2 + k * 0.37, 0.13, q.z * 3.4 * uFine - t * 3.0)).g;
   float up = smoothstep(-0.03, 0.03, y) * exp(-max(0.0, y) * mix(5.2, 1.7, ray));
   float hem = exp(-pow(y * 24.0, 2.0)) * 0.55 * (0.4 + ray);
   float still = smoothstep(EYE * 0.55, EYE * 1.5, length(q));
@@ -153,11 +159,14 @@ vec4 sheet(vec3 q) {
 float body(vec3 q, bool fine) {
   float r = length(q);
   if (r > 1.0) return 0.0;
-  vec4 n = texture(uN, q * 0.9 + vec3(uTime * 0.008, 0.0, uTime * 0.005));
-  float env = (1.0 - smoothstep(0.34, 1.0, r + 0.4 * (n.a - 0.5))) * smoothstep(EYE * 0.7, EYE * 2.0, r);
+  // (drawn out into tongues, thin in places: a bank of it, and no ball)
+  vec4 n = texture(uN, q * vec3(0.9, 1.25, 0.9) + vec3(uTime * 0.008, 0.0, uTime * 0.005));
+  float lies = length(q * vec3(1.0, 1.35, 1.0)) + 1.25 * (texture(uN, q * 0.36 + 0.21).a - 0.5) + 0.4 * (n.a - 0.5);
+  float env = (1.0 - smoothstep(0.20, 0.95, lies)) * (1.0 - smoothstep(0.80, 1.0, r)) * smoothstep(EYE * 0.7, EYE * 2.0, r);
+  if (env < 0.01) return 0.0;
   float d = (smoothstep(0.30, 0.70, n.r) - 1.0 + env) / max(env, 0.1);
   if (d <= 0.0) return 0.0;
-  if (fine) { vec4 m = texture(uN, q * 2.9 - vec3(0.0, uTime * 0.016, 0.0)); float e = (1.0 - m.g) * 0.5 + (1.0 - m.b) * 0.5; d = (d - e * 0.5) / (1.0 - e * 0.5); }
+  if (fine) { vec4 m = texture(uN, q * 2.9 - vec3(0.0, uTime * 0.016, 0.0)); float e = (1.0 - m.g) * 0.5 + (1.0 - m.b) * 0.5; if (gNear > 0.0) e = clamp(e + close1(q * 8.3), 0.0, 1.3); d = (d - e * 0.5) / (1.0 - e * 0.5); }
   return clamp(d * 1.4, 0.0, 1.0);
 }
 #endif
@@ -188,8 +197,14 @@ void main() {
     float u0 = (float(i) + j) / float(STEPS), u = mix(u0, u0 * u0, in1 * 0.85);
     float dt = L * mix(1.0, 2.0 * u0, in1 * 0.85) / float(STEPS), t = t0 + L * u;
     vec3 q = o + d * t;
+    gNear = 1.0 - smoothstep(120.0, 460.0, t * uR);
     // (none of it right before our eyes: that is where he flies)
-    float near = smoothstep(0.02, 0.16, t);
+#if KIND == 0
+    // (and in the storm there is a hollow of it round him, the walls of it as torn as the rest)
+    float near = smoothstep(26.0, 250.0, t * uR + 190.0 * (texture(uN, q * 1.7 + 0.13).a - 0.5));
+#else
+    float near = smoothstep(6.0, 58.0, t * uR);
+#endif
 #if KIND == 1
     vec4 s = sheet(q) * near;
     acc += tr * s.rgb * dt * 7.5;
@@ -205,13 +220,21 @@ void main() {
       float lit = exp(-sh * 4.6) * (1.0 - 0.7 * exp(-den * 4.0));
       // (warm where the sun gets to it, ink where it does not; a little sky from above)
       vec3 col = sunC * lit + mix(vec3(0.004, 0.007, 0.016), vec3(0.018, 0.032, 0.058), clamp(q.y * 2.6 + 0.45, 0.0, 1.0)) * (1.15 - 0.75 * den);
-      float al = 1.0 - exp(-den * dt * 30.0);
+      // (charged, it glows by itself, here and there: from inside there is no sun to see it by)
+      vec4 w0 = texture(uN, q * vec3(1.3, 2.0, 1.3) + vec3(uTime * 0.010, 0.4, -uTime * 0.007));
+      col += mix(vec3(0.020, 0.050, 0.130), vec3(0.075, 0.050, 0.150), w0.g) * smoothstep(0.50, 0.78, w0.a) * (1.2 - den) * 0.85;
+      // (its edges, all round him, by the light there is in it: cold from over them, a last of the sun)
+      col += in1 * exp(-den * 3.2) * (mix(vec3(0.030, 0.048, 0.092), vec3(0.090, 0.125, 0.205), clamp(d.y * 0.9 + 0.5, 0.0, 1.0)) + vec3(0.34, 0.15, 0.055) * smoothstep(-0.1, 0.9, mu));
+      col *= mix(1.0, 0.55 + 0.75 * exp(-den * 2.0), in1);
+      float al = 1.0 - exp(-den * dt * mix(25.0, 17.0, in1));
 #else
       float lit = exp(-(body(q + uSunL * 0.07, false) * 0.6 + body(q + uSunL * 0.2, false)) * 2.6);
-      vec3 col = mix(vec3(0.010, 0.013, 0.018), vec3(0.036, 0.040, 0.046), clamp(q.y * 0.7 + 0.5, 0.0, 1.0)) + mix(vec3(0.090, 0.095, 0.105), vec3(0.50, 0.31, 0.18), smoothstep(-0.1, 1.0, mu)) * lit;
-      float al = 1.0 - exp(-den * dt * 11.0);
+      vec3 col = mix(vec3(0.008, 0.012, 0.018), vec3(0.026, 0.033, 0.042), clamp(q.y * 0.7 + 0.5, 0.0, 1.0)) + mix(vec3(0.058, 0.068, 0.082), vec3(0.27, 0.19, 0.14), smoothstep(-0.1, 1.0, mu)) * lit;
+      // (he is the light in it)
+      col += vec3(0.012, 0.135, 0.118) * uGlow * exp(-dot(q, q) * 6.5) * (0.35 + 0.65 * lit);
+      float al = 1.0 - exp(-den * dt * 15.0);
 #endif
-      for (int k = 0; k < 4; k++) { vec3 w = q - uF[k].xyz; float r2 = dot(w, w); col += uFC * uF[k].w * (0.030 / (0.012 + r2 * 3.4)) * exp(-r2 * 7.0) * (0.25 + 0.75 * den) * 0.8; }
+      for (int k = 0; k < 4; k++) { vec3 w = q - uF[k].xyz; float r2 = dot(w, w) * uFine * uFine * 2.0; col += uFC * uF[k].w * (0.030 / (0.012 + r2 * 3.4)) * exp(-r2 * 7.0) * (0.25 + 0.75 * den) * 0.8; }
       acc += tr * al * col;
       far += tr * al * t;
       sum += tr * al;
@@ -301,14 +324,15 @@ void main() {
   if (a.z > -1.0) a = mix(b, a, (-1.0 - b.z) / (a.z - b.z));
   if (b.z > -1.0) b = mix(a, b, (-1.0 - a.z) / (b.z - a.z));
   vec3 m = position.y < 0.0 ? a : b;
-  float w = clamp(aA.w, -m.z * uLeast * 1.1, -m.z * uLeast * 6.0), W = w * 7.0;
+  // (H: half its length by its width, one for both ends of it, however much nearer one is)
+  float w = clamp(aA.w, -m.z * uLeast * 1.1, -m.z * uLeast * 4.2), W = w * 7.0, zm = -0.5 * (a.z + b.z);
   vec2 dir = b.xy / -b.z - a.xy / -a.z;
   float l = length(dir);
   dir = l > 1e-6 ? dir / l : vec2(1.0, 0.0);
   vec3 p = m;
   p.xy += vec2(-dir.y, dir.x) * position.x * W + dir * position.y * W;
-  float L = length(b - a) * 0.5;
-  vB = vec4(position.x * 7.0, position.y * (L / w + 7.0), L / w, 0.0);
+  float H = length(b - a) * 0.5 / clamp(aA.w, zm * uLeast * 1.1, zm * uLeast * 4.2);
+  vB = vec4(position.x * 7.0, position.y * (H + 7.0), H, 0.0);
   vK = vec3(k * min(1.0, aA.w / w * 1.6), S.z, aE);
   vZ = -p.z;
   gl_Position = projectionMatrix * vec4(p, 1.0);
@@ -385,7 +409,7 @@ const FORM_VS = `
 attribute vec4 aD; // dice
 attribute float aL; // whether it is of its light
 uniform vec3 uC;
-uniform float uTall, uSpread, uForm, uTime, uPx, uK, uYaw, uFall;
+uniform float uTall, uSize, uSpread, uForm, uTime, uPx, uK, uYaw, uFall;
 uniform vec3 uTo; // (what he falls into)
 varying vec3 vC;
 vec3 h3(float n) { return fract(sin(vec3(n, n + 1.7, n + 5.3)) * 43758.5453) * 2.0 - 1.0; }
@@ -410,10 +434,10 @@ void main() {
   vec4 v = viewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * v;
   float d = max(1.0, -v.z);
-  gl_PointSize = clamp(uPx * (0.34 + 0.30 * aD.y) * (1.0 + 0.8 * my) / d, 1.3, 7.0) * (d < 1.5 ? 0.0 : 1.0);
+  gl_PointSize = clamp(uPx * (0.34 + 0.30 * aD.y) * (1.0 + 0.8 * my) * uSize / d, 1.3, 7.0) * (d < 1.5 ? 0.0 : 1.0);
   vec3 cold = vec3(0.52, 0.60, 0.68) * (0.35 + 0.65 * aD.y), his = mix(vec3(0.10, 0.70, 0.60), vec3(0.62, 1.0, 0.94), aD.x * aD.x);
   his = mix(his, vec3(1.5, 2.2, 2.1), aL);
-  vC = mix(cold * 0.75, his * 1.55, my) * uK * smoothstep(3.0, 22.0, d) * (1.0 - 0.7 * g) * mix(1.0, exp(-d / 420.0), 0.8);
+  vC = mix(cold * 0.75, his * 1.55, my) * uK * smoothstep(3.0, 22.0, d) * (1.0 - 0.7 * g);
 }
 `;
 const FORM_FS = `
@@ -439,7 +463,7 @@ export function createWeather({ scene, time, sun, low, kit, relics, noise, tri, 
     const flashes = Array.from({ length: 4 }, () => new THREE.Vector4());
     const mat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3, vertexShader: VOL_VS, fragmentShader: VOL_FS, defines: { KIND: i, STEPS: STEPS[i], EYE: K.eye.toFixed(3) },
-      uniforms: { uN: { value: noise }, uC: { value: K.c }, uM: { value: M }, uR: { value: K.r }, uK: { value: 0 }, uTime: time, uTurn: { value: 0 }, uGone: { value: 0 }, uSunL: { value: sun.value.clone().applyMatrix3(M) }, uF: { value: flashes }, uFC: { value: new V3(0.50, 0.66, 1.0) } },
+      uniforms: { uN: { value: noise }, uC: { value: K.c }, uM: { value: M }, uR: { value: K.r }, uFine: { value: Math.pow(K.r / [300, 270, 215][i], 0.62) }, uGlow: { value: 0 }, uK: { value: 0 }, uTime: time, uTurn: { value: 0 }, uGone: { value: 0 }, uSunL: { value: sun.value.clone().applyMatrix3(M) }, uF: { value: flashes }, uFC: { value: new V3(0.50, 0.66, 1.0) } },
       transparent: true, premultipliedAlpha: true, depthTest: false, depthWrite: false, side: THREE.BackSide,
     });
     const m = new THREE.Mesh(sphere, mat);
@@ -595,7 +619,7 @@ export function createWeather({ scene, time, sun, low, kit, relics, noise, tri, 
   }
 
   // ---------- in the air ----------
-  const NG = low ? 260 : 820;
+  const NG = low ? 380 : 1200;
   const GU = { uEye: { value: new V3() }, uGo: { value: new V3() }, uBlown: { value: new V3() }, uBox: { value: 120 }, uThin: { value: 0.001 }, uAspect: { value: 1 }, uTick: { value: 0 }, uK: { value: 0 }, uT0: { value: new V3() }, uT1: { value: new V3() } };
   const grit = (() => {
     const g = new THREE.InstancedBufferGeometry(), p = new Float32Array(NG * 4);
@@ -612,8 +636,9 @@ export function createWeather({ scene, time, sun, low, kit, relics, noise, tri, 
   const GRIT = [[[0.44, 0.60, 1.0], [0.95, 0.97, 1.0], 1.3], [[1.0, 0.55, 0.18], [1.0, 0.86, 0.60], 1.25], [[0.52, 0.56, 0.60], [0.80, 0.84, 0.88], 0.75]];
 
   // ---------- him, out of the noise ----------
-  const NF = low ? 7000 : 26000, FZ = zones[2];
-  const FU = { uC: { value: FZ.c }, uTall: { value: 118 }, uSpread: { value: FZ.r * 0.62 }, uForm: { value: 0 }, uTime: time, uPx: { value: 800 }, uK: { value: 0 }, uYaw: { value: 0 }, uFall: { value: 0 }, uTo: { value: new V3() } };
+  // (as tall as a mountain: he is what one steers by, from the far end of the road)
+  const NF = low ? 7000 : 26000, FZ = zones[2], TALL = 400, SIZE = 2.6;
+  const FU = { uC: { value: FZ.c }, uTall: { value: TALL }, uSize: { value: SIZE }, uSpread: { value: FZ.r * 0.42 }, uForm: { value: 0 }, uTime: time, uPx: { value: 800 }, uK: { value: 0 }, uYaw: { value: 0 }, uFall: { value: 0 }, uTo: { value: new V3() } };
   const form = (() => {
     const g = new THREE.BufferGeometry(), d = new Float32Array(NF * 4), p = new Float32Array(NF * 3);
     for (let i = 0; i < d.length; i++) d[i] = rnd();
@@ -642,7 +667,7 @@ export function createWeather({ scene, time, sun, low, kit, relics, noise, tri, 
   // ---------- the cores ----------
   // The case is the others' own (flight-relics.js), larger; what is in it is drawn in light: a
   // net, a pair of wings, a figure that never quite settles.
-  const BIG = 4.6, HEART = 96;
+  const BIG = 5.6, HEART = 96;
   const HU = { uW: { value: new THREE.Matrix4() }, uJig: { value: 0 }, uTime: time, uLeast: BU.uLeast };
   const heart = lines(HEART, HU, { LOCAL: 1, SLOTS: 1 }, 15);
   const hearts = (() => {
@@ -704,6 +729,7 @@ export function createWeather({ scene, time, sun, low, kit, relics, noise, tri, 
   }
 
   // ---------- a moment of it ----------
+  const AIR = [[0.007, 0.011, 0.021], [0.052, 0.020, 0.013], [0.022, 0.025, 0.028]], air = new THREE.Vector4();
   const blown = new V3(), feel = { i: -1, k: 0, eye: 0, rough: 0, wind: new V3(), flash: 0, zone: null };
   const flash = (Z, p, k) => { let n = 0; for (let i = 1; i < 4; i++) if (Z.flick[i].k * Math.exp(-Z.flick[i].t * 9) < Z.flick[n].k * Math.exp(-Z.flick[n].t * 9)) n = i; Z.flick[n].t = 0; Z.flick[n].k = k; const u = Z.U.uF.value[n]; a.subVectors(p, Z.c).applyMatrix3(Z.M).divideScalar(Z.r); u.set(a.x, a.y, a.z, 0); };
   const inWheel = (Z, r, y, q, o) => o.copy(Z.c).addScaledVector(Z.x, Z.r * r * Math.cos(q)).addScaledVector(Z.z, Z.r * r * Math.sin(q)).addScaledVector(Z.y, Z.r * y);
@@ -729,9 +755,9 @@ export function createWeather({ scene, time, sun, low, kit, relics, noise, tri, 
       Z.U.uK.value = Z.k * (1 - 0.72 * Z.calm);
       // where he is in it
       a.subVectors(ship.p, Z.c).applyMatrix3(Z.M).divideScalar(Z.r);
-      const r = Z.i === 0 ? Math.hypot(a.x, a.z) : a.length(), high = Z.i === 0 ? 1 - ramp(Math.abs(a.y), 0.16, 0.42) : 1;
+      const r = Z.i === 0 ? Math.hypot(a.x, a.z) : a.length(), high = Z.i === 0 ? 1 - ramp(Math.abs(a.y), 0.28, 0.62) : 1;
       Z.eyeK = 1 - ramp(Z.i === 0 ? Math.max(r, Math.abs(a.y) * 0.7) : r, Z.eye * 0.9, Z.eye * 1.7);
-      Z.in = Z.k * (1 - ramp(r, 0.62, 1.0)) * high;
+      Z.in = Z.k * (1 - ramp(r, 0.74, 1.02)) * high;
       if (Z.in > feel.k) Object.assign(feel, { k: Z.in, i: Z.i, eye: Z.eyeK, zone: Z });
       if (!Z.got && (!near || Z.c.distanceTo(S.eye) < near.c.distanceTo(S.eye))) near = Z;
       Z.on += ((S.by && !Z.got && T.i !== Z.i ? 1 : 0) - Z.on) * damp(2.4, dt);
@@ -744,7 +770,7 @@ export function createWeather({ scene, time, sun, low, kit, relics, noise, tri, 
     N.U.uTurn.value = -t * 0.055;
     if (N.k > 0.05 && (N.next -= dt) < 0) {
       const about = N.in > 0.12, him = S.own.has('neural');
-      N.next = about ? mix(0.35, 1.5, Math.random()) : mix(0.25, 1.3, Math.random() * Math.random());
+      N.next = about ? mix(0.3, 1.2, Math.random()) : mix(0.25, 1.3, Math.random() * Math.random());
       const q = Math.random() * TAU, r = mix(0.24, 0.72, Math.random());
       if (about && T.i < 0) {
         // (by him, never through him: ahead for the most part, out where it is seen)
@@ -762,7 +788,7 @@ export function createWeather({ scene, time, sun, low, kit, relics, noise, tri, 
       } else {
         const from = inWheel(N, r, 0.10 * Math.random(), q, new V3());
         flash(N, from, 1.2 + 1.6 * Math.random());
-        if (Math.random() < 0.6) { const up = Math.random() < 0.5 ? 1 : -1; from.addScaledVector(N.y, N.r * 0.10 * up); const to = inWheel(N, clamp01(r + 0.7 * (Math.random() - 0.45)), up * (0.06 + 0.2 * Math.random()), q + (Math.random() < 0.5 ? -1 : 1) * (0.6 + 0.9 * Math.random()), new V3()); bolt(from, to, { wide: 0.55, rough: 0.13, k: 0.9, forks: 5, life: 0.42 }); flash(N, to, 1.2); }
+        if (Math.random() < 0.6) { const up = Math.random() < 0.5 ? 1 : -1; from.addScaledVector(N.y, N.r * 0.10 * up); const to = inWheel(N, clamp01(r + 0.7 * (Math.random() - 0.45)), up * (0.06 + 0.2 * Math.random()), q + (Math.random() < 0.5 ? -1 : 1) * (0.6 + 0.9 * Math.random()), new V3()); bolt(from, to, { wide: 1.3, rough: 0.13, k: 0.9, forks: 5, life: 0.46 }); flash(N, to, 1.2); }
       }
     }
 
@@ -771,13 +797,18 @@ export function createWeather({ scene, time, sun, low, kit, relics, noise, tri, 
       if (W.i === 0) {
         a.subVectors(ship.p, W.c);
         b.crossVectors(W.y, a).normalize();
-        feel.wind.copy(b).multiplyScalar(40 * W.in * still);
+        feel.wind.copy(b).multiplyScalar(46 * W.in * still);
         feel.rough = W.in * still;
       } else if (W.i === 1) {
-        feel.wind.copy(W.z).multiplyScalar(52 * W.in * (0.75 + 0.25 * Math.sin(t * 1.3)) * (0.25 + 0.75 * still));
+        feel.wind.copy(W.z).multiplyScalar(60 * W.in * (0.75 + 0.25 * Math.sin(t * 1.3)) * (0.25 + 0.75 * still));
         feel.rough = 0.4 * W.in * still;
       }
     }
+
+    // the air of it: over everything, and lit up with each flash
+    const k1 = W ? W.in * mix(0.30, 1, still) * (1 - 0.7 * W.calm) : 0, A1 = W ? AIR[W.i] : null, h1 = damp(2.2, dt), lit = 1 + 1.4 * feel.flash * (W && W.i === 0 ? 1 : 0);
+    air.w += (k1 - air.w) * h1;
+    if (A1) { const q = air.w < 0.02 ? 1 : damp(6, dt); air.x += (A1[0] * lit - air.x) * q; air.y += (A1[1] * lit - air.y) * q; air.z += (A1[2] * lit - air.z) * q; }
 
     // what is driven by it
     const g = W && W.k > 0 ? W.in * mix(0.25, 1, still) * (1 - 0.8 * W.calm) : 0;
@@ -797,19 +828,25 @@ export function createWeather({ scene, time, sun, low, kit, relics, noise, tri, 
 
     // him, out of the noise, the nearer he himself is to him; and turned to him
     const F = zones[2], came = T.i === 2 ? 1 : 0;
-    FU.uK.value = F.k * (F.got && !came ? 0 : 1) * (came ? 1 - ramp(T.t, HIT + 0.1, HIT + 0.5) : 1) * (1 - ramp(F.d, F.r * 1.6, F.r * 3.2));
+    FU.uK.value = F.k * (F.got && !came ? 0 : 1) * (came ? 1 - ramp(T.t, HIT + 0.1, HIT + 0.5) : 1) * ramp(S.on, 0.55, 0.95) * (1 - ramp(F.d, 4200, 5600));
     form.visible = FU.uK.value > 0.01;
+    F.U.uGlow.value = FU.uK.value * FU.uForm.value;
     if (form.visible) {
       if (!known) shape();
-      // (seen whole from the edge of it, where there is room to see him: he is as tall as half of it)
-      const want = came ? 1 : 1 - ramp(F.d, F.r * 1.02, F.r * 2.1);
+      // (from afar he keeps coming out of the noise and going back into it; from the edge of the
+      // fog on he is there)
+      const want = came ? 1 : 1 - 0.42 * Math.exp(-(((t % 6.5) - 1) ** 2) * 5) * ramp(F.d, F.r * 0.8, F.r * 1.3);
       FU.uForm.value += (want - FU.uForm.value) * damp(came ? 6 : 3.2, dt);
       const yaw = Math.atan2(S.eye.x - F.c.x, S.eye.z - F.c.z), dy = Math.atan2(Math.sin(yaw - yawK), Math.cos(yaw - yawK));
       yawK += dy * damp(1.6, dt);
       FU.uYaw.value = yawK;
       FU.uFall.value = came ? ramp(T.t, 0.35, HIT + 0.1) : 0;
       FU.uTo.value.copy(ship.p);
-      FU.uPx.value = S.h / (2 * Math.tan((S.fov * Math.PI) / 360));
+      const f = (FU.uPx.value = S.h / (2 * Math.tan((S.fov * Math.PI) / 360))), d = Math.max(60, F.c.distanceTo(S.eye) - TALL * 0.2);
+      // (so many points on so little of the screen: each the dimmer, for him to be as bright from
+      // anywhere)
+      const wide = (TALL * f) / d, dot1 = Math.min(7, Math.max(1.3, (f * 0.9 * SIZE) / d));
+      FU.uK.value *= Math.min(1, (0.95 * wide * wide) / (NF * dot1 * dot1 * 0.5));
     }
 
     // the core that hangs in it
@@ -827,7 +864,7 @@ export function createWeather({ scene, time, sun, low, kit, relics, noise, tri, 
   let yawH = 0;
   // hanging there, half open, in the still of its middle
   function hang(Z, S, t) {
-    const vis = !!Z && Z.on > 0.01 && Z.c.distanceTo(S.eye) < 1400, n = rig.nodes;
+    const vis = !!Z && Z.on > 0.01 && Z.c.distanceTo(S.eye) < 2200, n = rig.nodes;
     rig.group.visible = vis;
     if (!vis) { heart.m.visible = false; return; }
     if (heartOf !== Z.i) wear(Z.i);
@@ -893,7 +930,7 @@ export function createWeather({ scene, time, sun, low, kit, relics, noise, tri, 
   }
 
   return {
-    zones, feel, take, step, draw, resize, bolt, on, HIT, END,
+    zones, feel, air, take, step, draw, resize, bolt, on, HIT, END,
     get taking() { return T.i >= 0; }, get t() { return T.i >= 0 ? T.t : 0; }, get which() { return T.i; },
     dbg: { T, FU, GU, BU, slots, sheet, form, bolts, heart, sky, evenScene, get rig() { return rig; }, get rt() { return rt; } },
   };

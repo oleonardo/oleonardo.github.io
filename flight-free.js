@@ -204,7 +204,7 @@ export function createTilt() {
 // one; on a phone, the key that makes a stick of the phone itself; and the way into the place
 // it has got to. They are over the page, out of the way of what is on it, the same wherever
 // that is.
-export function createControls({ hear, onKey, onNear, onTilt }) {
+export function createControls({ hear, onKey, onNear, onTilt, onReset, onOff }) {
   const make = (tag, cls, html = '', attrs = {}) => {
     const n = document.createElement(tag);
     n.className = cls;
@@ -222,18 +222,26 @@ export function createControls({ hear, onKey, onNear, onTilt }) {
   const dash = make('button', 'fire-btn dash-btn', '', { type: 'button', 'aria-label': 'Impulso' });
   // what it has just been given, on a card of its own for a moment
   const gift = make('div', 'gift', '<p class="gift-count mono"></p><p class="gift-name"></p><p class="gift-say"></p>', { 'aria-hidden': 'true' });
+  // aboard the ship: the one place where it can be without any of it again (flight.js, stepBay),
+  // and off again
+  const dock = make('section', 'dock', '<p class="dock-count mono">Nave</p><p class="dock-name"></p><p class="dock-say"></p><div class="dock-ways"></div>', { 'aria-label': 'A bordo da nave' });
+  const reset = make('button', 'btn btn-amber dock-btn', '<span>Zerar melhorias</span>', { type: 'button', tabindex: '-1' });
+  const off = make('button', 'btn btn-ghost dock-btn', '<span>Decolar</span>', { type: 'button', tabindex: '-1' });
+  dock.lastElementChild.append(reset, off);
   const near = make('button', 'btn btn-amber land-btn', '<span></span>', { type: 'button', tabindex: '-1' });
   const live = make('p', 'sr-only', '', { role: 'status' });
   bar.append(help, key, tilt);
-  root.append(bar, fire, dash, gift, near, live);
+  root.append(bar, fire, dash, gift, dock, near, live);
   document.body.append(root);
   hear(key, 'click', onKey);
   hear(near, 'click', onNear);
   hear(tilt, 'click', onTilt);
+  hear(reset, 'click', onReset);
+  hear(off, 'click', onOff);
   const [icon, word] = tilt.children;
   let was = '', at = null, backs = false, said = '';
   return {
-    root, bar, help, key, near, live, tilt, fire, dash, gift,
+    root, bar, help, key, near, live, tilt, fire, dash, gift, dock, reset, off,
     flying(on) {
       root.classList.toggle('is-out', on);
       key.setAttribute('aria-pressed', String(on));
@@ -251,6 +259,19 @@ export function createControls({ hear, onKey, onNear, onTilt }) {
     give(o) { [gift.children[0].textContent, gift.children[1].textContent, gift.children[2].textContent] = [o.count, o.name, o.say]; },
     given: false,
     showGift(on) { if (on === this.given) return; this.given = on; gift.classList.toggle('is-on', on); },
+    // the ship's card: what it says, and its two keys (key: the first one's words; has: whether
+    // there is anything to give back; busy: at it)
+    docked: '',
+    berth(o) {
+      dock.children[1].textContent = o.name;
+      dock.children[2].textContent = o.say;
+      reset.firstElementChild.textContent = o.key;
+      dock.classList.toggle('is-bare', !o.has);
+      dock.classList.toggle('is-busy', o.busy);
+      reset.disabled = off.disabled = o.busy;
+      this.docked = `${o.name}. ${o.say}`;
+    },
+    aboard(on) { dock.classList.toggle('is-on', on); reset.tabIndex = off.tabIndex = on ? 0 : -1; },
     // the place it is at: { name } or none (back: the one it set off from)
     offer(o, back = false) {
       if (o === at && (!o || back === backs)) return;
