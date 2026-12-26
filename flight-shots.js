@@ -195,7 +195,7 @@ void main() {
 // T: { scene, time, sun, low, field: the rocks (flight-rocks.js), bodies: what is round and
 //      whole (the worlds, the planets), hoops(): the road's (layHoops) }
 export function createShots({ scene, time, sun, low, field, bodies, hoops }) {
-  const N = low ? { bolts: 18, sparks: 160, puffs: 44, rings: 5 } : { bolts: 30, sparks: 460, puffs: 110, rings: 8 };
+  const N = low ? { bolts: 34, sparks: 160, puffs: 44, rings: 5 } : { bolts: 60, sparks: 460, puffs: 110, rings: 8 };
   const U = { uTime: time, uSun: sun, uAspect: { value: 1 }, uPxH: { value: 0.002 } };
   const quad = new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], 3);
   const ADD = { blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide };

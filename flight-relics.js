@@ -296,7 +296,7 @@ export function createRelics({ scene, time, low, kit, shots }) {
       const q = round.a + (D.side > 0 ? 0 : Math.PI), x = Math.cos(q), z = Math.sin(q), wide = mix(S.wide, 1.12, Math.max(Math.min(1, 2.4 * S.guard), 0.75 * S.dash)), out = 0.15 + 0.85 * smooth(D.on);
       a.set(0, 0, 0)
         .addScaledVector(S.R, wide * x * (1 + 0.05 * Math.sin(t * 0.9 + D.side)))
-        .addScaledVector(S.U, 0.34 - 0.74 * z * (1 - round.k) + 0.26 * round.k + 0.13 * Math.sin(t * 1.7 + 2 * D.side) - 0.5 * S.dash)
+        .addScaledVector(S.U, 0.34 - (S.high || 0.74) * z * (1 - round.k) + 0.26 * round.k + 0.13 * Math.sin(t * 1.7 + 2 * D.side) - 0.5 * S.dash)
         .addScaledVector(c, wide * 0.62 * z - 0.5 * round.k + 0.9 * S.dash).multiplyScalar(out);
       const n = Math.max(1, Math.ceil(dt * 120)), h = dt / n;
       for (let i = 0; i < n; i++) {

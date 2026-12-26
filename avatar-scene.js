@@ -18,6 +18,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeHolo, makeCinema } from './avatar-holo.js';
 import { makeRepulse } from './avatar-repulse.js';
+import { makeEvolution, castOf } from './avatar-evo.js';
 
 const MODEL = {
   url: 'assets/avatar/placeholder-robot.glb',
@@ -56,10 +57,12 @@ const MODEL = {
     // site's teal, deep; its faceplate and trim the site's amber, as a pale gold.
     // (rim: how much of the body's teal edge-glow a look takes: metal shows its own light)
     // (wear: the bare metal its edges show where the paint has gone, and how much of it)
-    Suit: { color: 0x0e7486, metal: 0.92, rough: 0.3, rim: 0.16, wear: [0xc4d6e2, 0.62] },
-    Gold: { color: 0xdca75a, metal: 0.97, rough: 0.24, rim: 0.08, wear: [0xffe9c2, 0.5] },
-    Steel: { color: 0x8296ab, metal: 0.95, rough: 0.32, rim: 0.12, wear: [0xdfe8f0, 0.4] }, // soles
-    Under: { color: 0x070b12, metal: 0.1, rough: 0.78, rim: 0, env: 0.35 }, // the under-suit: the dark between the plates, the joints
+    // (neu: how much of the light it is given by the storm runs along its edges, or in it: see
+    // avatar-evo.js)
+    Suit: { color: 0x0e7486, metal: 0.92, rough: 0.3, rim: 0.16, wear: [0xc4d6e2, 0.62], neu: 0.7 },
+    Gold: { color: 0xdca75a, metal: 0.97, rough: 0.24, rim: 0.08, wear: [0xffe9c2, 0.5], neu: 0.35 },
+    Steel: { color: 0x8296ab, metal: 0.95, rough: 0.32, rim: 0.12, wear: [0xdfe8f0, 0.4], neu: 0.4 }, // soles
+    Under: { color: 0x070b12, metal: 0.1, rough: 0.78, rim: 0, env: 0.35, neu: 2 }, // the under-suit: the dark between the plates, the joints
     Eye: { color: 0x050810, emissive: 0x63e6d2, glow: 1.15 }, // the eyes in it (brightness set by the face)
     Line: { color: 0x050810, emissive: 0x63e6d2, glow: 1.5, rim: 0 }, // the hairlines of light let into it: ankles, cuffs, temples
   },
@@ -315,6 +318,7 @@ export async function start({ reduced = false } = {}) {
     uInvRoot: { value: new THREE.Matrix4() },
     uRim: { value: TEAL.clone() },
     uEdge: { value: new THREE.Color(0x9ff3e6) }, // soft sea-glow on the dissolving edge
+    uNeu: { value: new THREE.Vector4(0, 2, 0, 0) }, // the net of light in it (avatar-evo.js): how much; how far up it has got; how hard it is driven; and light from outside, all over its edges
     uCardRect: { value: new THREE.Vector4() }, // the contact card (or a story card), in drawing-buffer pixels
     uCardOn: { value: 0 },
     uCardHook: { value: 0 }, // 1 = holding the contact card: the thumb of the hand behind it comes round onto its face (drawn over it)
@@ -734,7 +738,8 @@ export async function start({ reduced = false } = {}) {
       g.computeVertexNormals();
       return knit(g, nu + 1, nv + 1, true);
     };
-    const suit = look('Suit'), gold = look('Gold'), steel = look('Steel'), under = look('Under'), line = look('Line');
+    const suit = look('Suit'), gold = look('Gold'), steel = look('Steel'), under = look('Under'), line = look('Line'), dark = look('Under');
+    dark.userData.uNeuK.value = 0; // (behind its eyes there is only the dark: no net of light over its face)
     const T = modelH, UP = new THREE.Vector3(0, 1, 0), O = new THREE.Vector3(); // (T: lengths below are in body heights)
     // (what is turned, or built corner by corner, keeps its edges: two faces that meet
     // at more than this are an edge, not a curve. Done at a thousand times the size, as
@@ -941,7 +946,7 @@ export async function start({ reduced = false } = {}) {
       const VIS = [0.88, 0.19, 4], RIM = [1.06, 0.262, 4];
       // (the frame: a band of gold from the visor's outline out to its own, a rim inside and out)
       g.add(P(96, 5, (u, v, o) => { const a = u * TAU, r = ring(...VIS, a) + (ring(...RIM, a) - ring(...VIS, a)) * v; return skin(r * Math.cos(a), FY + r * Math.sin(a), o); }, 0.015, gold, { wrap: true }));
-      g.add(new THREE.Mesh(off(64, 6, disc(VIS[0] * 1.05, VIS[1] * 1.08, 4), 0.002), under)); // (the dark behind the glass)
+      g.add(new THREE.Mesh(off(64, 6, disc(VIS[0] * 1.05, VIS[1] * 1.08, 4), 0.002), dark)); // (the dark behind the glass)
       const glass = abyssalize(new THREE.MeshPhysicalMaterial({ name: 'Lens', color: 0x000000, roughness: 0.05, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 0.7, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }), shared);
       glass.userData.uRimK.value = 0.25;
       glass.userData.uEnvK.value = 0.34; // (seen through, not looked at: the eyes come first)
@@ -1388,6 +1393,11 @@ export async function start({ reduced = false } = {}) {
         return { g, body: body1, glow: face1.children[0], eyes: face1.children[1], fire: fire1, arms: [armL, armR], spark, looks, turn: 0, turnV: 0, up: 0, next: 0, till: 0, T };
       });
     };
+    // What the weather makes of it (avatar-evo.js), built of the same as all this.
+    if (jet.group) visor.evolve = () => makeEvolution({
+      T, plate, ball, turned, fuse, back: jet.group, root, occ: shared.uOcc.value, low: view.dock,
+      look: (name, dis) => Object.assign(abyssalize(new THREE.MeshPhysicalMaterial({ name, clearcoat: name === 'Under' ? 0 : 1, clearcoatRoughness: 0.07 }), { ...shared, uDissolve: dis }), { side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }),
+    });
     // (QA: the old parts' boxes and the joints, in body heights)
     const nb = (b) => (b ? [b.min, b.max].map((v) => v.toArray().map((x) => +(x / modelH).toFixed(3))) : null);
     visor.dbg = { T: modelH, skins: meshes.filter((o) => o.isSkinnedMesh).map((o) => [o.name, o.material.name, '#' + o.material.color.getHexString()]), head: nb(hb), torso: nb(tb), foot: nb(boxOf('Foot.L')), hand: nb(boxOf('Hand.L')), joints: Object.fromEntries([['hip', legs[0]?.upper], ['knee', legs[0]?.lower], ['ankle', legs[0]?.end], ['shoulder', arms[0]?.[0]], ['elbow', arms[0]?.[1]], ['wrist', arms[0]?.[2]]].filter(([, o]) => o).map(([k, o]) => [k, V(o).toArray().map((x) => +(x / modelH).toFixed(3))])) };
@@ -3177,6 +3187,8 @@ export async function start({ reduced = false } = {}) {
     // (the show goes on to the open case: its video is the guide's to start, see perchBlast)
     perching: () => !!(trans && trans.kind === 'case'),
     beginSend,
+    // (so many places on its skin, in its own heights from its middle: flight-weather.js)
+    cast(n) { root.updateMatrixWorld(true); const list = []; model.traverseVisible((o) => { if (o.isMesh && !o.isSkinnedMesh && /^(Suit|Gold|Steel|Under|Eye|Line|Black)$/.test(o.material.name)) list.push(o); }); return list.length ? castOf(list, new THREE.Matrix4().copy(model.matrixWorld).invert(), modelH, n) : null; },
     fire() {
       sfx('transmit');
       if (sending() && trans.phase !== 'in') {
@@ -4863,6 +4875,9 @@ export async function start({ reduced = false } = {}) {
     // Stopping itself with its hands (see brakeArms): sat back into it, the legs thrown out
     // ahead, one knee higher than the other; and held still on them, hanging easy.
     brace: { pitch: 0.16, thigh: [0.24, -0.60, 0.80], shin: [0.15, -0.92, 0.10], kick: 0, flat: 0, up: 0, back: 0, scull: 0, seat: 0, push: 0 },
+    // Taking in what it has flown into the middle of the weather for: hung there, its chest up
+    // to it and its arms wide (openArms).
+    awe: { pitch: -0.20, thigh: [0.13, -0.97, 0.10], shin: [0.08, -0.93, -0.26], kick: 0.05, flat: 0, up: 0, back: 0, scull: 0, seat: 0, push: 0 },
     aloft: { pitch: 0.02, thigh: [0.17, -0.93, 0.26], shin: [0.10, -0.94, -0.30], kick: 0.10, flat: 0, up: 0, back: 0, scull: 0, seat: 0, push: 0 },
   };
   const POSE_KEYS = ['pitch', 'kick', 'flat', 'up', 'back', 'lead', 'scull', 'seat', 'push', 'dangle'];
@@ -5066,6 +5081,25 @@ export async function start({ reduced = false } = {}) {
     chest.flare = Math.max(chest.flare, 0.85 * repel.jet);
     repel.port = true;
   }
+  // Its arms wide, palms up and out, for what comes to it (flight-weather.js).
+  function openArms() {
+    const E = pilot.on && window.abissalFlight ? window.abissalFlight.guide.evo : null, k = E ? clamp01(E.k) * jr.w : 0;
+    if (k < 1e-3) return;
+    const taut = smooth(clamp01((E.t - E.HIT + 0.12) / 0.2)) * (1 - smooth(clamp01((E.t - E.HIT - 0.3) / 1.1)));
+    arms.forEach((arm, i) => {
+      modelDir(armSide[i], 0, 0, rS);
+      modelDir(0, 0, 1, rD);
+      arm[0].getWorldPosition(vT);
+      const len = vT.distanceTo(arm[1].getWorldPosition(vS)) + vS.distanceTo(arm[2].getWorldPosition(vD));
+      vT.addScaledVector(rS, (0.78 + 0.16 * taut) * len).addScaledVector(rD, (0.30 - 0.42 * taut) * len);
+      vT.y += (-0.34 + 0.22 * taut + 0.03 * Math.sin(time * 2.1 + i) + 0.02 * taut * Math.sin(time * 61 + i * 2)) * len;
+      vPo.copy(rS).multiplyScalar(0.5).addScaledVector(rD, -0.7);
+      vPo.y -= 0.6;
+      reach(arm, vT, k, vPo);
+      openHand(i, k);
+    });
+    chest.flare = Math.max(chest.flare, k * smooth(clamp01(E.t / E.HIT)) * 0.9 + 1.4 * taut);
+  }
   // (what the palms throw, once the body is where it is to be this frame)
   function stepRepel(dt) {
     const R = repel, B = window.abissalFlight ? window.abissalFlight.guide.brake : null, snd = window.abissalAudio;
@@ -5138,6 +5172,7 @@ export async function start({ reduced = false } = {}) {
       pinSeat(perch.seat);
       if (jr.hop) { pivot.position.y += jr.hop; pivot.updateMatrixWorld(true); }
       brakeArms();
+      openArms();
       aimArms();
     } else if (hov.on) { // (hovering at rest: its legs hang)
       applyPose(hoverPose(), 1);
@@ -5542,6 +5577,7 @@ export async function start({ reduced = false } = {}) {
     mixPose(P, POSE.hover, POSE.fly, fly);
     if (rest > 0) mixPose(P, P, POSE.drift, rest);
     const stop = G && G.brake.k > 1e-3 ? G.brake : null;
+    if (G && G.evo && G.evo.k > 1e-3) mixPose(P, P, POSE.awe, clamp01(G.evo.k));
     if (stop) mixPose(P, P, mixPose(braced, POSE.aloft, POSE.brace, stop.load), Math.min(1, stop.k));
     jr.on = true;
     jr.w = view.dock ? smooth(clamp01(pilot.k * 4)) : 1;
@@ -7420,6 +7456,54 @@ export async function start({ reduced = false } = {}) {
     K.get('Line').emissiveIntensity = 1.6 + 0.5 * Math.sin(time * 2.4) + 2 * Math.max(L[0].kick, L[1].kick);
   }
 
+  // What the weather has made of it: the net of light in its armour, its wings, its ring. All of
+  // it is out while it flies; on the page there is only the light in its seams, faint.
+  const evo = { parts: null, wait: 0, age: [99, 99, 99], had: [false, false, false], net: 0, up: 2, zap: 0, flash: 0, scan: 0 };
+  function stepEvo(dt) {
+    const F = gameOn() && window.abissalFlight ? window.abissalFlight : null, G = F && F.guide.evo ? F.guide : null, E = G && G.evo;
+    if (!E) return;
+    const out = pilot.on && E.out && !tun.hidden && shared.uDissolve.value < 0.5, any = E.has[0] || E.has[1] || E.has[2];
+    if (!evo.parts) {
+      // (made while nothing happens, and shown to the renderer: no hitch when it is wanted)
+      if (reduced || !rigOK || !visor.evolve || !(any || roaming())) return;
+      if (E.i < 0 && !(any && out) && (evo.wait += dt) < 1.6) return;
+      const t0 = Date.now();
+      evo.parts = visor.evolve();
+      const X = evo.parts, all = [X.wings.g, X.ring.g, X.arcs.m];
+      for (const g of all) g.visible = true;
+      renderer.compile(scene, camera);
+      for (const g of all) g.visible = false;
+      evo.cost = Date.now() - t0;
+    }
+    const now1 = E.i >= 0 ? E.t : -1;
+    for (let i = 0; i < 3; i++) {
+      // (how long it has had it: from the moment it was given; had from an earlier page, long since)
+      if (E.has[i] && !evo.had[i]) evo.age[i] = E.i === i ? 0 : 99;
+      evo.had[i] = E.has[i];
+      if (E.has[i]) evo.age[i] += dt;
+    }
+    // the light going up it: with whatever it is given; of the storm, it stays
+    const scan = now1 > E.HIT ? clamp01((now1 - E.HIT) / 1.5) : -1;
+    evo.scan += ((scan >= 0 && scan < 1 ? 1 : 0) - evo.scan) * damp(scan >= 0 && scan < 1 ? 16 : 2.4, dt);
+    evo.net += ((E.has[0] ? (pilot.on ? 1 : 0.34) : 0) - evo.net) * damp(E.i === 0 ? 14 : 3, dt);
+    evo.zap = Math.max(evo.zap * (1 - damp(4.5, dt)), G.zap || 0, E.i === 0 && now1 > E.HIT ? 1 - ramp1(now1 - E.HIT, 0.6, 2.2) : 0, now1 > 0.4 && now1 < E.HIT ? 0.55 * E.k : 0);
+    evo.flash = Math.max(evo.flash * (1 - damp(10, dt)), pilot.on ? Math.min(1.2, G.sky || 0) : 0);
+    const N = shared.uNeu.value;
+    N.x = Math.max(evo.net, evo.scan);
+    N.y = scan >= 0 && scan < 1 ? -0.08 + 1.4 * scan : 2;
+    N.z = Math.max(evo.zap * 0.7, evo.scan * 0.4) + 0.25 * jet.dash;
+    N.w = 0.55 * evo.flash;
+    rimLight.intensity += 7 * evo.flash;
+    if (evo.flash > 0.02) rimLight.color.lerp(evo.pale, Math.min(0.8, evo.flash));
+    const X = evo.parts, kick = G.aim ? G.aim.kick * (G.aim.k > 0.5 ? 1 : 0) : 0;
+    const S = { G, time, dash: jet.dash, kick, fast: clamp01((G.thrust - 1.05) / 0.3) * clamp01(G.fly), H: modelH, zap: evo.zap, net: out ? Math.max(E.has[0] ? 1 : 0, now1 > 0.4 && now1 < E.HIT + 0.3 ? 0.8 : 0) : 0, on: 0, born: 0 };
+    X.stepWings(dt, Object.assign(S, { on: out && E.has[1] ? 1 : 0, born: evo.age[1] }));
+    X.stepRing(dt, Object.assign(S, { on: out && E.has[2] ? 1 : 0, born: evo.age[2] }));
+    X.stepArcs(dt, S);
+  }
+  const ramp1 = (x, a, b) => smooth(clamp01((x - a) / (b - a)));
+  evo.pale = new THREE.Color(0xbcd4ff);
+
   let raf = 0, running = false, last = 0, tick = 0;
   let begun = false; // (nothing is drawn before the guide's entrance: see Go)
   function wake() {
@@ -7659,6 +7743,7 @@ export async function start({ reduced = false } = {}) {
     stepPool(dt);
     stepJet(dt);
     stepMates(dt);
+    stepEvo(dt);
     stepDust(dt);
     stepMotes(dt, Math.max(air, level), level);
     pGeo.attributes.position.needsUpdate = true;
@@ -7728,6 +7813,7 @@ function abyssalize(source, shared) {
   m.userData.uRimK = { value: look && look.rim != null ? look.rim : 1 }; // how much of the teal edge-glow this look takes
   m.userData.uEnvK = { value: (look && look.env) || 1 }; // how much of the place round it this look mirrors
   m.userData.uEnvTop = { value: 1e3 }; // ...and the most of it that ever shows
+  m.userData.uNeuK = { value: (look && look.neu) || 0 }; // how much of the net of light is in this look (2: all through it, not only along its edges)
   m.userData.uAsF = { value: 0 }; // 1 = all of this part is a finger (see uFing)
   const wear = (look && look.wear) || [0xffffff, 0];
   m.userData.uWear = { value: new THREE.Color(wear[0]) }; // the bare metal under its paint...
@@ -7740,7 +7826,7 @@ function abyssalize(source, shared) {
     sh.uniforms.uFing = m.userData.uFing;
     sh.uniforms.uRimK = m.userData.uRimK;
     sh.uniforms.uSkip = m.userData.uSkip;
-    for (const k of ['uEnvK', 'uEnvTop', 'uAsF', 'uWear', 'uWearK']) sh.uniforms[k] = m.userData[k];
+    for (const k of ['uEnvK', 'uEnvTop', 'uAsF', 'uWear', 'uWearK', 'uNeuK']) sh.uniforms[k] = m.userData[k];
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float aWear;\nvarying float vWear;\nvarying vec3 vObj;\nvarying vec3 vDPos;\nvarying float vFing;\nvarying float vSkip;\nuniform mat4 uInvRoot;\nuniform float uFing[6];\nuniform vec2 uSkip;\nuniform float uAsF;')
       .replace('#include <skinning_vertex>', `#include <skinning_vertex>
@@ -7763,6 +7849,7 @@ function abyssalize(source, shared) {
         varying float vWear;
         varying vec3 vObj;
         uniform float uEnvK; uniform float uEnvTop; uniform vec3 uWear; uniform float uWearK;
+        uniform vec4 uNeu; uniform float uNeuK;
         uniform vec4 uOcc[${N_OCC}];
         uniform float uDissolve; uniform float uTime; uniform float uNoiseScale; uniform float uHeight;
         uniform vec3 uRim; uniform vec3 uEdge; uniform float uRimK;
@@ -7863,7 +7950,27 @@ function abyssalize(source, shared) {
         `#include <emissivemap_fragment>
         #define RIM_STRENGTH ${RIM_STRENGTH}
         float aRim = pow(1.0 - saturate(dot(normalize(normal), normalize(vViewPosition))), 2.6);
-        totalEmissiveRadiance += uRim * aRim * RIM_STRENGTH * uRimK + uEdge * aEdge * 1.6;`
+        totalEmissiveRadiance += uRim * aRim * RIM_STRENGTH * uRimK + uEdge * aEdge * 1.6;
+        #ifdef STANDARD
+        if (uNeuK > 0.0 && uNeu.x + uNeu.w > 0.003) {
+          // The net of light in it: along the edges of its plates, and all through the dark
+          // between them as the threads of a nerve; on both, thoughts on their way up it.
+          float ny = vDPos.y / uHeight;
+          vec3 nq = vDPos * uNoiseScale;
+          float up = 1.0 - smoothstep(uNeu.y - 0.05, uNeu.y, ny + 0.05 * (aNoise(nq * 1.4) - 0.5));
+          float front = exp(-pow((ny - uNeu.y) * 15.0, 2.0)) * step(uNeu.y, 1.2);
+          float path = 0.6 * aNoise(nq * 0.9 + 4.0);
+          float think = pow(0.5 + 0.5 * sin((ny + path) * 21.0 - uTime * 5.2), 9.0) + 0.7 * pow(0.5 + 0.5 * sin((ny - path) * 13.0 + uTime * 3.4), 12.0);
+          float a1 = abs(aNoise(vObj * uNoiseScale * 1.9 + 2.0) - 0.5), a2 = abs(aNoise(vObj * uNoiseScale * 2.6 + 9.0) - 0.5);
+          float thread = 1.0 - smoothstep(0.012, 0.075, min(a1, a2));
+          // (under the metal itself, only where a thought is passing: fine as a hair)
+          float hair = 1.0 - smoothstep(0.004, 0.020, min(a1, a2));
+          float where = uNeuK > 1.5 ? 0.05 + 0.80 * thread : vWear * uNeuK + hair * uNeuK * 0.75 * smoothstep(0.10, 0.75, think);
+          vec3 glow1 = mix(vec3(0.10, 0.80, 0.66), vec3(0.72, 1.0, 0.95), clamp(think, 0.0, 1.0));
+          totalEmissiveRadiance += glow1 * where * (up * (0.20 + 1.9 * think + 1.4 * uNeu.z) + 3.0 * front) * uNeu.x;
+          totalEmissiveRadiance += vec3(0.55, 0.72, 1.0) * uNeu.w * (0.06 + 0.8 * vWear + 0.9 * aRim) * min(uNeuK, 1.0);
+        }
+        #endif`
       );
   };
   m.customProgramCacheKey = () => 'abyssal-avatar';

@@ -71,6 +71,11 @@
       dash: { gain: 0.42, cool: 0.5, vary: 0.04 },
       chain: { gain: 0.34, cool: 0.4, vary: 0.04 },
       'jet-off': { gain: 0.4, cool: 0.6 },
+      // the weather, and what it makes of the guide (flight-weather.js)
+      thunder: { gain: 0.42, cool: 0.25, vary: 0.08 },
+      zap: { gain: 0.2, cool: 0.1, vary: 0.08 },
+      evolve: { gain: 0.5, cool: 1 },
+      wings: { gain: 0.4, cool: 0.6 },
       // stopping itself with its hands (flight.js, stepBrake)
       'palm-brake': { gain: 0.5, cool: 0.3, vary: 0.04 },
       'phones-gather': { gain: 0.3, cool: 0.5, edge: true },
@@ -91,6 +96,13 @@
     // And the jets in its palms, when it is them that hold it: brighter, and under those.
     jet: { id: 'jet-loop', gain: 0.34, xfade: 0.6, lo: 420, hi: 5200 },
     palms: { id: 'palm-loop', gain: 0.34, xfade: 0.6, lo: 1100, hi: 8000 },
+    // What each of the three skies sounds like from inside it, by how far in it is
+    // (flight-weather.js: the storm, the solar wind, the fog).
+    skies: [
+      { id: 'sky-storm', gain: 0.34, xfade: 1.5, lo: 220, hi: 7000 },
+      { id: 'sky-wind', gain: 0.38, xfade: 1.5, lo: 500, hi: 9000 },
+      { id: 'sky-fog', gain: 0.36, xfade: 1.5, lo: 400, hi: 6000 },
+    ],
   };
   const KEY = 'abissal_sound';
   const RATE = 44100; // the sample rate the audio files are made at
@@ -144,6 +156,7 @@
     play() { return false; }, // an effect by its id (see SOUND.fx)
     jet() {}, // the jetpack's thrust, 0 to 1 and a little over: told every frame
     palms() {}, // and that of the jets in its palms
+    sky() {}, // and how far into which of the skies it is
     place() {}, // where the guide is across the page (-1 to 1), and whether behind a card
   };
   window.abissalAudio = api;
@@ -217,6 +230,7 @@
     fxIn = fxPan || fxTone;
     jets.make();
     palms.make();
+    for (const J of skies) J.make();
     edge = ctx.createGain(); // (round the master fade: see SOUND.fx)
     edge.connect(limiter);
     ctx.addEventListener('statechange', onCtxState);
@@ -384,7 +398,7 @@
   }
   function loadEffects(edgeOnly) {
     for (const id of Object.keys(SOUND.fx)) if (!edgeOnly || SOUND.fx[id].edge) loadFx(id);
-    if (!edgeOnly) for (const J of [SOUND.jet, SOUND.palms]) loadFx(J.id);
+    if (!edgeOnly) for (const J of [SOUND.jet, SOUND.palms, ...SOUND.skies]) loadFx(J.id);
   }
 
   const live = []; // the one-shots sounding now
@@ -483,7 +497,7 @@
       get now() { return { v: last, voices: loop.n }; },
     };
   }
-  const jets = burner(SOUND.jet), palms = burner(SOUND.palms);
+  const jets = burner(SOUND.jet), palms = burner(SOUND.palms), skies = SOUND.skies.map(burner);
 
   // Where the guide is across the page (-1 left, 1 right) and whether it is behind a
   // card: its effects come from there, never hard to one side.
@@ -504,6 +518,7 @@
   function stopEffects() {
     jets.hush();
     palms.hush();
+    for (const J of skies) J.hush();
     for (const one of live.splice(0)) {
       one.src.onended = null;
       try { one.src.stop(); } catch (e) { /* already stopped */ }
@@ -706,6 +721,7 @@
   api.play = play;
   api.jet = jets.set;
   api.palms = palms.set;
+  api.sky = (i, v) => { if (skies[i]) skies[i].set(v); };
   api.place = place;
 
   btn.hidden = false;

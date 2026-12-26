@@ -22,6 +22,7 @@ import { createRocks } from './flight-rocks.js';
 import { createShots } from './flight-shots.js';
 import { createFar } from './flight-far.js';
 import { createRelics } from './flight-relics.js';
+import { createWeather, BLOCK_FS } from './flight-weather.js';
 
 const TAU = Math.PI * 2;
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
@@ -952,6 +953,7 @@ uniform vec4 uFlash;
 uniform vec4 uCloud;   // the clouds of a world, gone through: their light side, how thick about us
 uniform vec4 uShade;   // their other side; how far they have parted ahead
 uniform float uRun;    // how far of them has gone by
+uniform float uGrain;  // in the fog: how much of the picture is noise
 uniform float uDim;
 float h31(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 float puff(vec3 p) {
@@ -1029,6 +1031,14 @@ void main() {
   c = aces(c * 1.06);
   c = pow(c, vec3(1.0 / 2.2));
   c += (hash(gl_FragCoord.xy + fract(uTime) * 61.0) - 0.5) * 0.014;
+  if (uGrain > 0.004) {
+    float beat = mod(floor(uTime * 24.0), 61.0);
+    vec3 g = fract(vec3(floor(gl_FragCoord.xy * 0.5) + beat * vec2(37.0, 17.0), beat).xyx * 0.1031);
+    g += dot(g, g.yzx + 33.33);
+    float n = fract((g.x + g.y) * g.z);
+    c = mix(c, vec3(dot(c, vec3(0.3, 0.6, 0.1))), 0.35 * uGrain);
+    c += (n - 0.5) * 0.11 * uGrain;
+  }
   gl_FragColor = vec4(c, 1.0);
 }
 `;
@@ -1081,6 +1091,27 @@ export function createSpace(canvas, { low = false } = {}) {
       });
     }
     return rt.texture;
+  }
+
+  // ...and a block of noise, a few slices at a time: what the clouds of the weather are made of
+  function block(fs, n) {
+    const rt = new THREE.WebGL3DRenderTarget(n, n, n, { depthBuffer: false }), T = rt.texture;
+    T.minFilter = T.magFilter = THREE.LinearFilter;
+    T.wrapS = T.wrapT = T.wrapR = THREE.RepeatWrapping;
+    const mat = new THREE.ShaderMaterial({ vertexShader: FULL_VS, fragmentShader: `precision highp float;\n${fs}`, uniforms: { uZ: { value: 0 } }, depthTest: false, depthWrite: false });
+    for (let z = 0; z < n; z += 8) {
+      jobs.push(() => {
+        flat.material = mat;
+        for (let k = z; k < Math.min(n, z + 8); k++) {
+          mat.uniforms.uZ.value = (k + 0.5) / n;
+          renderer.setRenderTarget(rt, k);
+          renderer.render(flatScene, flatCam);
+        }
+        renderer.setRenderTarget(null);
+        if (z + 8 >= n) mat.dispose();
+      });
+    }
+    return T;
   }
 
   // ---------- the sky ----------
@@ -1402,6 +1433,7 @@ export function createSpace(canvas, { low = false } = {}) {
   const shots = createShots({ scene, time, sun, low, field, bodies, hoops: () => (hoops && hoops.m.visible ? hoops.list : null) });
   const far = createFar({ scene, time, sun, low, dice, weather: shared.cloud, worlds, shots });
   const relics = createRelics({ scene, time, low, kit, shots });
+  const weather = createWeather({ scene, time, sun, low, kit, relics, noise: block(BLOCK_FS, low ? 48 : 64), tri, dice });
 
   // ---------- dust ----------
   const dustU = { uEye: { value: new V3() }, uVel: { value: new V3() }, uBox: { value: 150 }, uThin: { value: 0.001 }, uAspect: { value: 1 }, uGain: { value: 0.6 } };
@@ -1428,7 +1460,7 @@ export function createSpace(canvas, { low = false } = {}) {
   const last = pass(`#define TAPS ${low ? 9 : 14}\n${FINAL_FS}`, {
     uT: { value: null }, uBloom: { value: null }, uAspect: { value: 1 }, uTime: time, uRush: { value: 0 }, uHead: { value: new THREE.Vector2() },
     uFlare: { value: new THREE.Vector4() }, uHeat: { value: 0 }, uFlash: { value: new THREE.Vector4(0.95, 0.56, 0.25, 0) }, uDim: { value: 1 },
-    uCloud: { value: new THREE.Vector4() }, uShade: { value: new THREE.Vector4() }, uRun: { value: 0 },
+    uCloud: { value: new THREE.Vector4() }, uShade: { value: new THREE.Vector4() }, uRun: { value: 0 }, uGrain: { value: 0 },
   });
   // what each world's are like: in the light, and in the shade
   const CLOUDS = [[[0.50, 0.44, 0.38], [0.010, 0.040, 0.062]], [[0.95, 0.44, 0.12], [0.075, 0.022, 0.008]], [[0.66, 0.43, 0.24], [0.045, 0.024, 0.018]], [[0.62, 0.55, 0.48], [0.018, 0.045, 0.085]]];
@@ -1536,6 +1568,7 @@ export function createSpace(canvas, { low = false } = {}) {
     if (W === size.w && H === size.h) return;
     size.w = W;
     size.h = H;
+    weather.resize(W, H);
     renderer.setPixelRatio(1);
     renderer.setSize(W, H, false);
     if (main) main.dispose();
@@ -1632,6 +1665,8 @@ export function createSpace(canvas, { low = false } = {}) {
     last.uniforms.uFlare.value.z = flareK * (1 - 0.6 * calm.value);
     last.uniforms.uFlare.value.w = S.low ? 0 : 1;
 
+    // (the weather's clouds, on a sheet of their own; and then all of it)
+    if (S.weather) { weather.step(dt, Object.assign(S.weather, { eye: camera.position, aspect: camera.aspect, fov: S.cam.fov, w: size.w, h: size.h, vel: S.vel })); weather.draw(renderer, camera); }
     renderer.setRenderTarget(main);
     renderer.clear();
     renderer.render(scene, camera);
@@ -1658,6 +1693,7 @@ export function createSpace(canvas, { low = false } = {}) {
     L.uRush.value = S.rush || 0;
     L.uHead.value.set(S.head ? S.head.x : 0, S.head ? S.head.y : 0);
     L.uHeat.value = S.heat || 0;
+    L.uGrain.value = S.grain || 0;
     L.uFlash.value.w = S.flash || 0;
     const K = S.cloud;
     if (K && K.k > 0) { const [light, dark] = CLOUDS[K.i]; L.uCloud.value.set(...light, K.k); L.uShade.value.set(...dark, K.part); L.uRun.value = K.run; } else L.uCloud.value.w = 0;
@@ -1681,12 +1717,13 @@ export function createSpace(canvas, { low = false } = {}) {
   const ready = (async () => {
     for (const m of [down, up, last]) { flat.material = m; await renderer.compileAsync(flatScene, flatCam).catch(() => {}); }
     await renderer.compileAsync(scene, camera).catch(() => {});
+    for (const S1 of [weather.dbg.sky, weather.dbg.evenScene]) await renderer.compileAsync(S1, camera).catch(() => {});
     await make(later);
   })();
   const whole = ready.then(() => make(0));
 
   return {
-    renderer, scene, deck, showDeck, strip, seal, camera, worlds, bodies, places, kit, rocks, field, shots, far, relics, ready, whole, resize, render, clearRoad, clearView, layHoops, lightHoop, showRoad,
+    renderer, scene, deck, showDeck, strip, seal, camera, worlds, bodies, places, kit, rocks, field, shots, far, relics, weather, ready, whole, resize, render, clearRoad, clearView, layHoops, lightHoop, showRoad,
     sun, clock: time,
     get time() { return time.value; },
     get left() { return left; },

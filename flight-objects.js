@@ -1006,10 +1006,18 @@ export function createObjects({ space, voyage, view, low }) {
   function stepGift(S, C) {
     if (!gifts) {
       if (S.on < 0.004) return;
-      gifts = { all: [], was: 0 };
+      gifts = { all: [], core: [], was: 0 };
       kit.load('relic').then((proto) => {
         gifts.all = [0, 1, 2, 3, 4].map((i) => {
           const m = new THREE.Mesh(proto.nodes.find((n) => n.name === `h${i}`).geo, kit.hull(proto.k, {}, { DECKED: 1 }));
+          m.frustumCulled = m.visible = false;
+          m.userData.k = proto.k;
+          space.deck.add(m);
+          return m;
+        });
+        // (and what the weather had in its middle: the case of it, in four pieces)
+        gifts.core = ['capa', 'capb', 'ringa', 'ringb'].map((n) => {
+          const m = new THREE.Mesh(proto.nodes.find((q) => q.name === n).geo, kit.hull(proto.k, {}, { DECKED: 1 }));
           m.frustumCulled = m.visible = false;
           m.userData.k = proto.k;
           space.deck.add(m);
@@ -1026,6 +1034,19 @@ export function createObjects({ space, voyage, view, low }) {
       m.position.set((-S.w / 2 + (view.tall ? 49 : 58)) * u, 0, 0.55 * size).applyQuaternion(S.q).add(S.p);
       m.quaternion.copy(S.q).multiply(qa.setFromEuler(eul.set(0.18, 0.5 * Math.sin(t * 1.1) + 1.1 * (1 - S.on), 0, 'XYZ')));
       m.scale.setScalar(size * 1.7 * m.userData.k * (0.6 + 0.4 * S.on));
+      U.uGhost.value = 1 - S.on;
+      U.uHot.value = 0.12 + 0.12 * Math.sin(t * 2.4);
+      va.set(-1.6, 2.2, 2.6).multiplyScalar(size).applyQuaternion(S.q).add(m.position);
+      lampOf(U, 1, va, vb.copy(WORK).multiplyScalar(2.0), 6 * size);
+    });
+    gifts.core.forEach((m, i) => {
+      m.visible = gifts.was >= 5 && S.group.visible;
+      if (!m.visible) return;
+      const u = S.px, t = clock.value, size = 21 * u, U = m.material.uniforms, s = i ? -1 : 1;
+      m.position.set((-S.w / 2 + (view.tall ? 49 : 58)) * u, 0, 0.55 * size).applyQuaternion(S.q).add(S.p);
+      m.quaternion.copy(S.q).multiply(qa.setFromEuler(i < 2 ? eul.set(0.35, t * 0.7, 0.22, 'XYZ') : i === 2 ? eul.set(t * 1.1, 0, 0.5, 'XYZ') : eul.set(0.6, 0, t * 0.8, 'XYZ')));
+      if (i < 2) m.position.add(va.set(0, s * size * 0.42, 0).applyQuaternion(m.quaternion));
+      m.scale.setScalar(size * m.userData.k * (i < 2 ? 0.72 : i === 2 ? 0.95 : 1.05) * (0.6 + 0.4 * S.on));
       U.uGhost.value = 1 - S.on;
       U.uHot.value = 0.12 + 0.12 * Math.sin(t * 2.4);
       va.set(-1.6, 2.2, 2.6).multiplyScalar(size).applyQuaternion(S.q).add(m.position);
