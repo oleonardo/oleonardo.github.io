@@ -175,6 +175,9 @@ void main() {
   float die = fract(aP.w * 7.31), d = length(p - uEye), t = uTime * (0.3 + 1.6 * die) + aP.w * 60.0;
   // (none in our eyes, none coming up out of nowhere)
   float s = (0.07 + 0.62 * pow(die, 5.0)) * smoothstep(uBox * 0.5, uBox * 0.34, d) * smoothstep(5.0, 13.0, d) * step(fract(aP.w * 3.7), uThick);
+  // (they are but grains: however near one goes by, it is never so large on the screen that it is
+  // seen to be a bare lump. What is looked at is the rocks, which have a ground of their own)
+  s = min(s, 0.0042 * d);
   if (s < 0.004) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   vec3 a = normalize(aP.xyz - 0.5), q = position * vec3(1.0, 0.7, 0.85);
   q = q * cos(t) + cross(a, q) * sin(t) + a * dot(a, q) * (1.0 - cos(t));
