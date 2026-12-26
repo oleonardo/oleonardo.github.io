@@ -22,19 +22,25 @@ const mix = (a, b, k) => a + (b - a) * k;
 // toward the sun, the same from everywhere
 export const SUN = new V3(0.88, 0.3, 0.13).normalize();
 
+// Where the flight over the projects begins, and which way it looks there.
+export const START = { p: new V3(-150, 92, 170), yaw: 0.05, pitch: -0.1 };
+
+// How far apart it all is: what is beyond the start is laid out by eye, and then drawn away from
+// there by this much, so that from there it is where it was, only farther. (Any closer and one
+// is by the next place before one is well away from the last.)
+const APART = 1.75;
+export const out = (x, y, z) => new V3(x, y, z).sub(START.p).multiplyScalar(APART).add(START.p);
+
 // The four worlds of the projects and how big (r), and how each is looked at once there:
 // az, el the way the camera looks (0: down the road, -z; + to the right / up), d how far
 // from it, in its radii, at where its middle comes on screen (-1..1; [wide, tall] screens).
 export const WORLDS = [
-  { key: 'ai-dlc', c: new V3(150, -14, -560), r: 60, air: 1.16, reach: 1.75, az: 0.3, el: -0.1, d: [3.5, 5.6], at: [[0.4, 0.02], [0, 0.3]] },
-  { key: 'banco-abc', c: new V3(-430, 96, -1180), r: 60, air: 1.2, reach: 1.6, az: -0.42, el: 0.1, d: [3.5, 5.4], at: [[0.4, 0.02], [0, 0.3]] },
-  { key: 'ciee', c: new V3(420, -96, -1900), r: 92, air: 1.07, reach: 2.6, az: 0.265, el: -0.2, d: [4.1, 6.9], at: [[0.42, 0.04], [0, 0.3]] },
-  { key: 'app-ouze', c: new V3(-330, 40, -2660), r: 64, air: 1.12, reach: 1.5, az: -0.3, el: -0.06, d: [3.3, 5.2], at: [[0.42, 0.02], [0, 0.3]] },
+  { key: 'ai-dlc', c: out(150, -14, -560), r: 60, air: 1.16, reach: 1.75, az: 0.3, el: -0.1, d: [3.5, 5.6], at: [[0.4, 0.02], [0, 0.3]] },
+  { key: 'banco-abc', c: out(-430, 96, -1180), r: 60, air: 1.2, reach: 1.6, az: -0.42, el: 0.1, d: [3.5, 5.4], at: [[0.4, 0.02], [0, 0.3]] },
+  { key: 'ciee', c: out(420, -96, -1900), r: 92, air: 1.07, reach: 2.6, az: 0.265, el: -0.2, d: [4.1, 6.9], at: [[0.42, 0.04], [0, 0.3]] },
+  { key: 'app-ouze', c: out(-330, 40, -2660), r: 64, air: 1.12, reach: 1.5, az: -0.3, el: -0.06, d: [3.3, 5.2], at: [[0.42, 0.02], [0, 0.3]] },
 ];
-export const GATE = { c: new V3(190, 74, -3420), r: 58, n: new V3(-0.36, -0.03, 0.93).normalize() };
-
-// Where the flight over the projects begins, and which way it looks there.
-export const START = { p: new V3(-150, 92, 170), yaw: 0.05, pitch: -0.1 };
+export const GATE = { c: out(190, 74, -3420), r: 58, n: new V3(-0.36, -0.03, 0.93).normalize() };
 
 // ---------------------------------------------------------------------------
 // Low over a planet
@@ -54,13 +60,13 @@ const N0 = upAt(NIGHT, 0, new V3());
 
 // A planet laid under the point a camera is to have over it.
 const under = (p, n, r) => p.clone().addScaledVector(n, -HIGH * r);
-export const HOME = { r: 420, eye: new V3(-420, 60, 3500) };
+export const HOME = { r: 420, eye: new V3(-420, 60, 4730) };
 HOME.c = under(HOME.eye, N0, HOME.r);
-export const GOV = { r: 460, eye: new V3(700, 200, -5000) };
+export const GOV = { r: 460, eye: GATE.c.clone().add(new V3(560, 126, -1720)) };
 GOV.c = under(GOV.eye, N0, GOV.r);
 // (by the first year, in the sky its card and its station leave free: gone by, up there, on the
 // way to the next. Where that is, is the screen's: see lay)
-export const MOON = { c: new V3(-268, 233, 2584), r: 21 };
+export const MOON = { c: new V3(-268, 233, 3814), r: 21 };
 
 // The five beats over GOV: the sun over its edge (degrees), where across the screen the
 // sun is and how high its edge (half heights), how far round it (phi). [wide, tall]: on a
@@ -77,9 +83,9 @@ const BEATS = [
 // The road of the years
 // ---------------------------------------------------------------------------
 // As far along as the years go: 2013, 2015, 2016 and 2025 (the page's own stages).
-const YEAR = 190;
+const YEAR = 285;
 export const YEARS = [0, 2, 3, 12, 13];
-const roadZ = (y) => 2900 - y * YEAR;
+const roadZ = (y) => 430 + (13 - y) * YEAR;
 const STOPS = [
   { p: new V3(-262, 152, roadZ(0)), yaw: 0.16, pitch: -0.05 },
   { p: new V3(-196, 132, roadZ(2)), yaw: -0.10, pitch: -0.07 },

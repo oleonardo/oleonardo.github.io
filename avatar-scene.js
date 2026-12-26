@@ -468,7 +468,7 @@ export async function start({ reduced = false } = {}) {
   // pose, with a nozzle under each tank. Built in model space from the torso's own size
   // (back is -z), then handed to the torso bone. Its parts take the same Abissal look,
   // dissolve and card masks as the body; the nozzles' amber glow follows the thrust.
-  const jet = { group: null, nozzles: [], flames: [], pips: [], dash: 0, glow: null, thrust: 0, boost: 0, idle: 0, lit: false, out: false, cough: 0, kick: 0 };
+  const jet = { group: null, nozzles: [], flames: [], pips: [], dash: 0, glow: null, thrust: 0, boost: 0, idle: 0, lit: false, out: false, cough: 0, kick: 0, rocket: null, gone: 0 };
   // (the core in its chest, built with the jetpack below: its ring, its middle, the
   // light it throws; flare: how hard it is driven just now, by what the palm fires)
   const chest = { group: null, ring: null, mid: null, halo: null, light: null, flare: 0 };
@@ -550,18 +550,21 @@ export async function start({ reduced = false } = {}) {
       ms.moveTo(-mw + mr, -mh).lineTo(mw - mr, -mh).quadraticCurveTo(mw, -mh, mw, -mh + mr).lineTo(mw * 0.82, mh - mr).quadraticCurveTo(mw * 0.8, mh, mw * 0.8 - mr, mh).lineTo(-mw * 0.8 + mr, mh).quadraticCurveTo(-mw * 0.8, mh, -mw * 0.82, mh - mr).lineTo(-mw, -mh + mr).quadraticCurveTo(-mw, -mh, -mw + mr, -mh);
       const plate = new THREE.Mesh(new THREE.ExtrudeGeometry(ms, { depth: r * 0.4, bevelEnabled: true, bevelThickness: r * 0.12, bevelSize: r * 0.12, bevelSegments: 3, curveSegments: 8 }).translate(0, 0, -r * 0.2), shell);
       g.add(plate);
+      // (all of it that is rocket, apart: it goes, once the guide has wings. See stepEvo)
+      const rocket = jet.rocket = new THREE.Group();
+      g.add(rocket);
       for (const sx of [-1, 1]) {
         const tank = new THREE.Mesh(new THREE.CapsuleGeometry(r, len - 2 * r, 14, 32), shell);
         tank.position.set(sx * tw * 0.2, 0, -r * 0.95);
-        g.add(tank);
+        rocket.add(tank);
         // a band round each tank, in the joints' steel
         const band = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.05, r * 1.05, len * 0.08, 32), metal);
         band.position.copy(tank.position).setY(len * 0.18);
-        g.add(band);
+        rocket.add(band);
         const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.62, r * 0.86, r * 0.75, 32, 1, true), metal);
         nozzle.position.set(tank.position.x, -len / 2 - r * 0.25, tank.position.z);
         nozzle.material.side = THREE.DoubleSide;
-        g.add(nozzle);
+        rocket.add(nozzle);
         const core = new THREE.Mesh(new THREE.CircleGeometry(r * 0.6, 16), glow);
         core.rotation.x = Math.PI / 2; // facing down, out of the nozzle
         core.position.set(0, -r * 0.2, 0);
@@ -2367,8 +2370,12 @@ export async function start({ reduced = false } = {}) {
       view.spot = { l: px('--dock-l', 0) + home.left - r.left, t: px('--dock-t', 0) + home.top - r.top, w: px('--dock-w', view.w), h: px('--dock-h', view.h) };
     }
     view.dpr = Math.min(window.devicePixelRatio || 1, view.dock ? 2 : quality.dpr);
-    renderer.setPixelRatio(view.dpr);
-    renderer.setSize(view.w, view.h, false);
+    // (a canvas given a size is emptied, be it the size it has: the bar of a phone's browser
+    // coming and going is no reason to)
+    if (canvas.width !== Math.floor(view.w * view.dpr) || canvas.height !== Math.floor(view.h * view.dpr) || renderer.getPixelRatio() !== view.dpr) {
+      renderer.setPixelRatio(view.dpr);
+      renderer.setSize(view.w, view.h, false);
+    }
     camera.aspect = view.w / view.h;
     camera.updateProjectionMatrix();
     view.wpp = (2 * CAM_Z * Math.tan(THREE.MathUtils.degToRad(FOV / 2))) / view.h;
@@ -4375,6 +4382,9 @@ export async function start({ reduced = false } = {}) {
     }
     jet.cough *= Math.exp(-9 * dt);
     jet.kick *= Math.exp(-5 * dt);
+    // (on wings there is no rocket to burn: it folds away into its plate as they come out of it)
+    if (jet.gone > 0) want *= 1 - jet.gone;
+    if (jet.rocket) { const k = Math.max(1e-3, 1 - smooth(clamp01(jet.gone / 0.9))); jet.rocket.visible = jet.gone < 0.98; jet.rocket.scale.set(0.5 + 0.5 * k, k, k); }
     if (out) want = 0;
     if (dbg.jet != null) want = dbg.jet; // (QA: pin the thrust)
     jet.thrust += (want - jet.thrust) * damp(want > jet.thrust ? 8 : out ? 20 : 4, dt);
@@ -4390,7 +4400,7 @@ export async function start({ reduced = false } = {}) {
       P.m.scale.setScalar(P.k);
       P.m.material.emissiveIntensity = 0.62 + 0.14 * Math.sin(time * 2.6 - i * 0.7) + 2 * (F2 ? F2.gift || 0 : 0);
     });
-    const T = jet.thrust + 0.5 * jet.dash + 0.5 * jet.kick * jet.thrust;
+    const T = (jet.thrust + 0.5 * jet.dash + 0.5 * jet.kick * jet.thrust) * (1 - jet.gone);
     // heard: a loop as loud as the thrust, a cough as the jets light and a sigh as they die
     const snd = window.abissalAudio;
     if (snd && snd.on && snd.jet) {
@@ -7461,7 +7471,10 @@ export async function start({ reduced = false } = {}) {
   const evo = { parts: null, wait: 0, age: [99, 99, 99], had: [false, false, false], net: 0, up: 2, zap: 0, flash: 0, scan: 0 };
   function stepEvo(dt) {
     const F = gameOn() && window.abissalFlight ? window.abissalFlight : null, G = F && F.guide.evo ? F.guide : null, E = G && G.evo;
-    if (!E) return;
+    if (!E) { jet.gone = 0; return; }
+    // (what flies it from then on is the wings, wherever it is: had from before, there never is a rocket)
+    if (E.has[1] && !evo.had[1] && E.i !== 1) jet.gone = 1;
+    jet.gone = E.has[1] ? Math.min(1, jet.gone + dt / 0.55) : 0;
     const out = pilot.on && E.out && !tun.hidden && shared.uDissolve.value < 0.5, any = E.has[0] || E.has[1] || E.has[2];
     if (!evo.parts) {
       // (made while nothing happens, and shown to the renderer: no hitch when it is wanted)
@@ -7497,7 +7510,7 @@ export async function start({ reduced = false } = {}) {
     if (evo.flash > 0.02) rimLight.color.lerp(evo.pale, Math.min(0.8, evo.flash));
     const X = evo.parts, kick = G.aim ? G.aim.kick * (G.aim.k > 0.5 ? 1 : 0) : 0;
     const S = { G, time, dash: jet.dash, kick, fast: clamp01((G.thrust - 1.05) / 0.3) * clamp01(G.fly), H: modelH, zap: evo.zap, net: out ? Math.max(E.has[0] ? 1 : 0, now1 > 0.4 && now1 < E.HIT + 0.3 ? 0.8 : 0) : 0, on: 0, born: 0 };
-    X.stepWings(dt, Object.assign(S, { on: out && E.has[1] ? 1 : 0, born: evo.age[1] }));
+    X.stepWings(dt, Object.assign(S, { on: E.has[1] && !tun.hidden && shared.uDissolve.value < 0.5 ? 1 : 0, born: evo.age[1], rest: out ? 0 : 1 }));
     X.stepRing(dt, Object.assign(S, { on: out && E.has[2] ? 1 : 0, born: evo.age[2] }));
     X.stepArcs(dt, S);
   }
@@ -7529,6 +7542,7 @@ export async function start({ reduced = false } = {}) {
     last = now;
     dt = Math.min(dt, 0.05) * dbg.timeScale;
 
+    if (quality.less) { quality.less = false; quality.dpr = quality.dpr > 1.5 ? 1.5 : 1.25; resize(); } // (before it is drawn, not after: that would leave it empty)
     update(dt, now);
     renderer.render(scene, camera);
     dirty = false;
@@ -7537,7 +7551,7 @@ export async function start({ reduced = false } = {}) {
       quality.n++;
       if (dt > 0.0235 * dbg.timeScale) quality.slow++;
       if (quality.n >= 90) {
-        if (quality.slow > 60) { quality.dpr = quality.dpr > 1.5 ? 1.5 : 1.25; resize(); }
+        if (quality.slow > 60) quality.less = true;
         quality.n = quality.slow = 0;
       }
     }

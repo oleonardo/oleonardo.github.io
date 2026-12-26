@@ -69,7 +69,7 @@ void main() {
   vec3 mid = instanceMatrix[3].xyz;
   w = mid + vM * position;
   // (from too far off it is not there yet: no cloud of dots behind what is near)
-  w = mix(w, mid, smoothstep(1200.0, 1600.0, distance(cameraPosition, mid)));
+  w = mix(w, mid, smoothstep(1500.0, 2000.0, distance(cameraPosition, mid)));
   vHot = aHot;
 #endif
   vW = w;
@@ -246,7 +246,7 @@ function rockGeometry(split, shape) {
 // T: { scene, parts: { NOISE, LIGHT }, time, sun, low, dice, ground: the old world's cube,
 //      worlds, balls: [{ c, r }] what stands in the sun's way }
 export function createRocks({ scene, parts, time, sun, low, dice, ground, worlds, balls }) {
-  const Q = low ? { rocks: 96, big: 12, spare: 3, fine: 6, plain: 2, chunks: 72, grit: 110, roam: 5 } : { rocks: 270, big: 34, spare: 6, fine: 10, plain: 4, chunks: 180, grit: 420, roam: 8 };
+  const Q = low ? { rocks: 124, big: 16, spare: 3, fine: 6, plain: 2, chunks: 72, grit: 110, roam: 5 } : { rocks: 380, big: 48, spare: 6, fine: 10, plain: 4, chunks: 180, grit: 420, roam: 8 };
   const rnd = dice(7741), rocks = [], shapes = [0, 1, 2].map((k) => shapeOf(dice(91 + k * 7), 5, 6));
   const lampP = Array.from({ length: LAMPS }, () => new THREE.Vector4(0, 0, 0, 1)), lampC = Array.from({ length: LAMPS }, () => new V3());
   const lampK = new Float32Array(LAMPS), lampFade = new Float32Array(LAMPS).fill(8);
@@ -265,11 +265,11 @@ export function createRocks({ scene, parts, time, sun, low, dice, ground, worlds
   const spots = [];
   {
     const a = worlds[0].c, b = worlds[1].c, dir = new V3().subVectors(b, a), up = new V3(0, 1, 0), side = new V3().crossVectors(dir, up).normalize();
-    const inBelt = (o, thin = 1) => o.copy(a).addScaledVector(dir, 0.5 + (rnd() - 0.5) * 0.36 * thin).addScaledVector(side, (rnd() < 0.5 ? -1 : 1) * Math.pow(rnd(), 1.7) * 470).addScaledVector(up, (rnd() - 0.5) * 170 * (0.4 + rnd()));
+    const inBelt = (o, thin = 1) => o.copy(a).addScaledVector(dir, 0.5 + (rnd() - 0.5) * 0.36 * thin).addScaledVector(side, (rnd() < 0.5 ? -1 : 1) * Math.pow(rnd(), 1.7) * 720).addScaledVector(up, (rnd() - 0.5) * 250 * (0.4 + rnd()));
     // (they keep together, in families, each about a few big ones)
     const hubs = Array.from({ length: Q.big }, (_, i) => {
       const v = new V3(), r = 7 + Math.pow(rnd(), 1.7) * 19;
-      if (i % 3 < 2) inBelt(v); else v.set((rnd() - 0.5) * 1500, (rnd() - 0.5) * 460, -760 - rnd() * 2400);
+      if (i % 3 < 2) inBelt(v); else v.set((rnd() - 0.5) * 2500, (rnd() - 0.5) * 760, -1400 - rnd() * 4200);
       spots.push({ p: v, r, big: true });
       return { p: v, r };
     });
@@ -280,13 +280,13 @@ export function createRocks({ scene, parts, time, sun, low, dice, ground, worlds
       let r = 1.2 + Math.pow(rnd(), 5) * (i < Q.rocks ? 8 : 7);
       if (i >= Q.rocks) {
         const s = rnd() < 0.5 ? -1 : 1;
-        v.set(-150 + s * (70 + Math.pow(rnd(), 1.6) * 420), 110 + (rnd() - 0.5) * 300, 330 + rnd() * 2250);
+        v.set(-150 + s * (70 + Math.pow(rnd(), 1.6) * 520), 110 + (rnd() - 0.5) * 340, 330 + rnd() * 3480);
       } else if (rnd() < 0.62) {
         const h = hubs[Math.floor(rnd() * hubs.length)], away = h.r * (1.7 + Math.pow(rnd(), 1.5) * 5);
         v.set(rnd() - 0.5, (rnd() - 0.5) * 0.7, rnd() - 0.5).normalize().multiplyScalar(away).add(h.p);
         r = Math.min(r, h.r * 0.45);
       } else if (i < Q.rocks * 0.75) inBelt(v);
-      else v.set((rnd() - 0.5) * 1500, (rnd() - 0.5) * 520, -700 - rnd() * 2500);
+      else v.set((rnd() - 0.5) * 2500, (rnd() - 0.5) * 860, -1300 - rnd() * 4400);
       spots.push({ p: v, r });
     }
     for (let i = 0; i < Q.roam; i++) spots.push({ p: new V3(0, -9e3, 0), r: 2.4 + rnd() * 4.6, roam: true });

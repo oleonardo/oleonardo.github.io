@@ -7,6 +7,7 @@
 // All of it is teal: that is the colour of the agents, and of the guide's own core.
 import * as THREE from 'three';
 import { STREAK } from './flight-shots.js';
+import { GATE, out } from './flight-map.js';
 
 const V3 = THREE.Vector3;
 const TAU = Math.PI * 2;
@@ -31,7 +32,7 @@ export const ALL_FIVE = { name: 'Autonomia com controle', say: ['As cinco melhor
 export function relicSpots(voyage) {
   const o = { p: new V3(), q: new THREE.Quaternion(), fov: 50 };
   const by = (s, x, y, z) => { voyage.pose(s, o); return new V3(x, y, -z).applyQuaternion(o.q).add(o.p); };
-  return [by(0, -22, 26, 330), new V3(24, 196, 1490), new V3(-20, 178, -1560), new V3(330, 250, -4030), by(10.5, -160, 150, -40)];
+  return [by(0, -22, 26, 330), new V3(24, 210, 2560), out(-20, 178, -1560), GATE.c.clone().add(new V3(170, 210, -700)), by(10.5, -160, 150, -40)];
 }
 
 // ---------------------------------------------------------------------------

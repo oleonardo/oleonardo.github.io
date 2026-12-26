@@ -59,12 +59,12 @@ const FLY = {
   dive: 1.5, lift: 0.42, rise: 1.7, // into a world, down to its clouds; up into them again, and back out (s)
   near: 4.7, // from this many radii its card is up
   touch: 1.55, // flown into, from this many
-  drive: 240, // along the road, to the next place
-  far: 3.6, // out in the open, that much faster than near anything
-  stray: 1100, // this far off the road it is brought back
+  drive: 215, // along the road, to the next place
+  far: 4.7, // out in the open, that much faster than near anything
+  stray: 2000, // this far off the road it is brought back
   wait: 0.55, // out of the timeline, before it sets off (s)
   // by thumb, or by the leaning of the phone (let: let go of, how long till it lands, s)
-  soft: { cruise: 112, boost: 250, turn: 0.95, climb: 0.66, far: 2.4, let: 2.4 },
+  soft: { cruise: 112, boost: 250, turn: 0.95, climb: 0.66, far: 3.5, let: 2.4 },
 };
 // The brake: its rockets go out, it flies on for a moment with nothing (cut, s), and then it is
 // its hands that stop it, as fast as they push (w, rad/s: from a cruise, from flat out).
@@ -252,7 +252,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     const C = curve(ship.p, d0, S.p, c.clone());
     C.i = i;
     C.t = 0;
-    C.T = L < 40 ? 1.1 : clamp(1.7 + L / 440, 1.8, 4.6);
+    C.T = L < 40 ? 1.1 : clamp(1.7 + L / 560, 1.8, 4.8);
     // (at the pace it was going: come at fast, it is sooner there)
     const go = 3 * Math.max(1, C.c0.distanceTo(C.c1));
     if (ship.speed > 25) C.T = Math.max(0.85, Math.min(C.T, (2.6 * go) / ship.speed));
@@ -430,7 +430,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       B.pitch = clamp(B.pitch + dp - clamp(dp, y0 * hy, y1 * hy), -0.9, 0.9);
     }
     // (gone by it: the view is not taken round to it, its pointer says where it is)
-    if (Math.hypot(wrapPi(B.yaw - cam.yaw), B.pitch - cam.pitch) > 0.5) { B.yaw = cam.yaw; B.pitch = clamp(cam.pitch, -0.7, 0.7); }
+    if (Math.hypot(wrapPi(B.yaw - cam.yaw), B.pitch - cam.pitch) > 0.9) { B.yaw = cam.yaw; B.pitch = clamp(cam.pitch, -0.7, 0.7); }
     berth = B;
     dest = i;
     leg = null;
@@ -494,7 +494,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // (k, page: how far it is the flight's, and the page gone; here: the place the page is at;
   // near: the one it has come to; start: the one it set off from, till it has left that; face:
   // the world it set off in front of)
-  const out = { k: 0, page: 0, t: 0, d: 0, side: 0, idle: 0, moved: false, here: null, near: null, start: null, dock: 0, sync: 0, pulled: false, from: 0, calm: 0, face: -1 };
+  const out = { k: 0, page: 0, t: 0, d: 0, side: 0, idle: 0, moved: false, here: null, near: null, start: null, dock: 0, sync: 0, pulled: false, from: 0, calm: 0, face: -1, away: 0, low: 1, hand: 0, seen: 0, lapse: 0, set: null, p0: new V3() };
   const abroad = () => mode === 'hand' || mode === 'home';
   const roams = () => mode === 'hand' || (mode === 'home' && !landing.late);
   // What it has found out there (flight-relics.js), by its key: has; how long ago it last
@@ -546,9 +546,12 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     leg = null;
     landing = null;
     course = null;
-    Object.assign(out, { t: 0, idle: 0, moved: false, pulled: false, sync: 0, side: 0, here: null, from: with1 ? 1 : 0, face: with1 ? near : -1 });
+    Object.assign(out, { t: 0, idle: 0, moved: false, pulled: false, sync: 0, side: 0, here: null, from: with1 ? 1 : 0, seen: 0 });
+    out.p0.copy(ship.p);
     chart.settle();
     out.start = chart.nearest(ship.p);
+    out.set = with1 && near >= 0 ? chart.world(near) : out.start;
+    left(with1 ? near : -1);
     out.dock = chart.places.indexOf(out.start);
     soft = coarse.matches;
     if (soft) stickOut(true);
@@ -806,8 +809,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (!o) {
       let best = 1e9;
       for (const q of chart.places) {
-        const d = a.subVectors(q.c, ship.p).length(), ang = Math.acos(clamp(a.dot(F) / Math.max(d, 1e-3), -1, 1)), k = ang / 0.6 + d / 1500 - (q === aid.o ? 0.25 : 0);
-        if (ang > 0.6 || d > 2600 || k >= best || behind(ship.p, q.c)) continue;
+        const d = a.subVectors(q.c, ship.p).length(), ang = Math.acos(clamp(a.dot(F) / Math.max(d, 1e-3), -1, 1)), k = ang / 0.6 + d / 2600 - (q === aid.o ? 0.25 : 0);
+        if (ang > 0.6 || d > 4600 || k >= best || behind(ship.p, q.c)) continue;
         best = k;
         o = q;
       }
@@ -819,17 +822,41 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     aid.back = back;
     if (out.here) choose(out.here);
   }
-  // the world whose zone it is in, from any side (up to its edge, and a little past that once
-  // it is in; the one it sets off from is let go of as it leaves)
+  // the world whose zone it is in, from any side, once that is in view (up to the zone's edge, and
+  // a little past that once it is in); never the one it is leaving
   function worldBy() {
     let n = -1, best = 1;
     for (const W of worlds) {
-      const d = ship.p.distanceTo(W.c) / W.r, k = d / (zone(W.i) + (W.i === near ? 0.7 : 0));
-      if (k >= best || (W.i === out.face && ship.speed > 30 && a.subVectors(W.c, ship.p).dot(ship.v) < -0.25 * d * W.r * ship.speed)) continue;
+      const k = ship.p.distanceTo(W.c) / W.r / (zone(W.i) + (W.i === near ? 0.7 : 0));
+      if (k >= best || W.i === out.face || (W.i !== near && !inView(W))) continue;
       best = k;
       n = W.i;
     }
     return n;
+  }
+  const v1 = new V3();
+  function inView(W) {
+    v1.subVectors(W.c, cam.p);
+    const th = tanV(cam.fov), r = 0.7 * Math.asin(Math.min(1, W.r / Math.max(v1.length(), 1)));
+    return Math.abs(wrapPi(yawOf(v1) - cam.yaw)) < Math.atan(th * (view.w / view.h)) + r && Math.abs(pitchOf(v1) - cam.pitch) < Math.atan(th) + r;
+  }
+  // A world is left the moment it is flown away from: the stick taken in front of it, or gone
+  // past it. Its card goes there and then, and is not back till the guide has been out of its
+  // zone, has turned round for it, or has come to a halt in sight of it.
+  //   away: for how long (s); low: how far off it the nose has been (1: right at it)
+  function left(i) { out.face = i; out.away = 0; out.low = 1; out.hand = 0; out.lapse = 0; }
+  function stepLeft(dt, go) {
+    aim(ship.yaw, ship.pitch, F);
+    if (out.face >= 0) {
+      const W = worlds[out.face], d = v1.subVectors(W.c, ship.p).length(), on = v1.dot(F) / d;
+      out.away += dt;
+      out.low = Math.min(out.low, on);
+      if (d > (zone(W.i) + 0.7) * W.r || (go && out.low < 0.5 && on > 0.9) || (!go && ship.speed < 14 && out.idle > 0.45 && inView(W))) left(-1);
+    } else if (near >= 0) {
+      const W = worlds[near], d = v1.subVectors(W.c, ship.p).length(), off = -v1.dot(ship.v) / d;
+      out.lapse = (go && ship.speed > 40 && off > 0.3 * ship.speed) || !inView(W) ? out.lapse + dt : 0;
+      if (out.lapse > 0.12) left(near);
+    }
   }
   const look1 = { x: 0, y: 0 };
   // (where in the view the flight has it, at rest there: x, y, how far; none where it is not
@@ -894,27 +921,34 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     boostT = Math.max(0, boostT - dt);
     const fast = key.boost || boostT > 0 || (tilt.on && hold && !hold.took);
     // (by touch: how; let go of, it glides on a while; how hard it is turned)
-    const G = soft && !course ? FLY.soft : FLY, glides = soft && !go && !course && !key.brake && out.moved && out.idle < G.let, hard = Math.min(1, Math.hypot(mx, my));
+    const G = soft && !course ? FLY.soft : FLY, glides = soft && !go && !course && !key.brake && near < 0 && out.moved && out.idle < G.let, hard = Math.min(1, Math.hypot(mx, my));
     if (go) { out.moved = true; out.idle = 0; } else out.idle += dt;
     // (held on the brake it stays where it is: it lands once that is let go of)
     // (nor while it is becoming something else)
     if (key.brake || weather.taking) out.idle = 0;
     stepBrake(dt, !!key.brake);
+    stepLeft(dt, go);
     // (by a world, whichever side of it: its card is up, and let go of it stops there)
     // (with somebody on the trigger it stays; off only to shoot, it goes back down after)
     const busy1 = gun.idle < 1;
     if (gun.still && (go || course)) gun.still = false;
     if (gun.still && !busy1) { gun.still = false; out.moved = true; out.idle = 9; }
-    if (near >= 0 && out.moved && !go && !course && !busy1 && out.idle > (soft ? 0.12 : 0.14) && out.t > 0.6) { land(chart.world(near)); return; }
-    // (the farther from everything the faster: the way between the areas is a long one)
-    let clear = out.d;
-    for (const S of SOLID) clear = Math.min(clear, a.subVectors(ship.p, S.c).length() - S.r);
+    // (nor is a touch of the stick a take-off: it is back where it was)
+    if (out.moved && !go && !course && !busy1 && out.idle > 0.4) {
+      if (out.set && (soft || out.set.world) && ship.p.distanceTo(out.p0) < 46) { land(out.set); return; }
+      if (near >= 0 && out.face !== near) { land(chart.world(near)); return; }
+    }
+    // (the farther from everything the faster: the way between the areas is a long one; and it is
+    // what is ahead that slows it, not what it has left behind)
+    let clear = 1e9;
+    for (const o of chart.places) clear = Math.min(clear, o.d + 760 * ramp(-a.subVectors(o.c, ship.p).normalize().dot(F), -0.45, 0.2) + (o.world && o.i === out.face && out.low < 0.9 ? 420 * ramp(out.away, 0.3, 1.6) : 0));
+    for (const S of SOLID) { const d = a.subVectors(S.c, ship.p).length(); clear = Math.min(clear, d - S.r + 760 * ramp(-a.dot(F) / d, 0.1, 0.6)); }
     // (nor so fast by what there is to be found that it is missed)
     if (!course) for (const C of relics.cores) if (!C.got) clear = Math.min(clear, C.d + 60);
     if (!course) for (const Z of weather.zones) clear = Math.min(clear, Math.max(0, Z.d - Z.r * 0.4));
-    const open = mix(1, G.far || FLY.far, ramp(clear, 190, 620)), swift = grown('wings') && !course ? (soft ? 1.18 : 1.3) : 1;
+    const open = mix(1, G.far || FLY.far, ramp(clear, 190, 860)), swift = grown('wings') && !course ? (soft ? 1.18 : 1.3) : 1;
     let want = key.brake ? 0 : go || glides ? (fast ? G.boost : course ? FLY.drive : G.cruise) * open * swift : 0;
-    if (soft && !course) want *= mix(1, 0.5, hard) * (glides ? 0.8 : 1) * mix(0.75, 1, ramp(out.d, 20, 180)) * (out.face >= 0 ? mix(0.3, 1, ramp(out.t, 1, 5)) : 1); // (time to turn from the world in front)
+    if (soft && !course) want *= mix(1, out.face >= 0 ? 0.9 : 0.5, hard) * (glides ? 0.8 : 1) * mix(0.75, 1, ramp(clear, 20, 180));
     // (thrown: less of it right by a place, that is not to be gone past, or into, unmeant)
     if (thrown && !key.brake) want = Math.max(want, mix(want, G.boost * (soft ? 1.9 : 1.75) * mix(1, 1.5, ramp(clear, 190, 620)), ramp(clear, 20, 150)));
     if (relics.taking) want *= mix(1, 0.42, ramp(relics.opened, 0, 0.25)); // (time to see it open)
@@ -947,13 +981,14 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     aim(ship.yaw, ship.pitch, F);
     let to = null, best = 0.8;
     if (!course) for (const o of heads) {
-      if (soft && (o === out.start || (o.world && o.i === out.face && out.t < 6))) continue;
-      const d = a.subVectors(o.c, ship.p).length(), k = a.divideScalar(d).dot(F), as = soft && k > 0.8 ? Math.max(0.8, k - 0.12 * Math.min(1, d / 3000)) : k; // (of two in line, the nearer)
+      if (o.world && o.i === out.face) continue;
+      if (soft && o === out.start) continue;
+      const d = a.subVectors(o.c, ship.p).length(), k = a.divideScalar(d).dot(F), as = soft && k > 0.8 ? Math.max(0.8, k - 0.12 * Math.min(1, d / 5000)) : k; // (of two in line, the nearer)
       if (as > best) { best = as; to = o; }
     }
     // (and a core, near enough and about ahead, before any place that is behind it)
     if (!course) for (const o of relics.cores) {
-      if (o.got || o.d > 540) continue;
+      if (o.got || o.d > 640) continue;
       const d = a.subVectors(o.c, ship.p).length();
       if (a.divideScalar(d).dot(F) < (soft ? 0.86 : 0.94) || (to && to.core && to.d < o.d)) continue;
       // (to a little under it: it is seen over the guide's head, not hidden by its back)
@@ -980,8 +1015,9 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
         yv += clamp(wrapPi(yawOf(a) - ship.yaw) * 1.6, -0.6, 0.6) * w;
         pv += clamp((pitchOf(a) - ship.pitch) * 1.6, -0.5, 0.5) * w;
       } else pv -= ship.pitch * 0.6 * w;
-      // (let go of: on to the place ahead, or, if that is a long way off, to the nearest)
-      if (out.moved && !go && !glides && !busy1) { const by = chart.nearest(ship.p, out.here); if (to === GATE) to = chart.at(6); land(out.near || (to && !to.core && to.d < 300 + 2.5 * by.d ? to : by)); return; }
+      // (let go of: on to what is right ahead, if that is near; or else it stops where it is, and
+      // there is a key to be taken down with: see stepOffer)
+      if (out.moved && !go && !glides && !busy1 && out.idle < G.let + 0.3 && to && !to.core && to !== GATE && best > 0.93 && to.d < 640) { land(to); return; }
     } else if (to && go) {
       a.subVectors(to.c, ship.p);
       if (!my) pv += clamp((pitchOf(a) - ship.pitch) * 1.3, -0.5, 0.5);
@@ -1003,7 +1039,14 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       pv = mix(pv, clamp((pitchOf(a) - ship.pitch) * 1.6, -1.2, 1.2), stray);
     }
     lost = stray > 0.3;
-    // (what it would only slide along, it goes round, well before)
+    // (what it would only slide along, it goes round, well before; and off from in front of a
+    // world, it comes round to the side of it, if the stick says nothing else)
+    if (!course && go && out.face >= 0) {
+      const on = a.subVectors(worlds[out.face].c, ship.p).normalize().dot(F);
+      basis(ship.yaw, ship.pitch);
+      if (Math.abs(mx) > 0.2) out.hand = Math.sign(mx); else if (!out.hand) out.hand = Math.sign(a.subVectors(worlds[(out.face + 1) % worlds.length].c, ship.p).dot(R)) || 1;
+      yv += out.hand * 1.15 * ramp(on, 0.35, 0.9) * (1 - 0.7 * Math.abs(mx)) * (1 - ramp(Math.abs(my), 0.4, 0.9)) * ramp(out.away, 0, 0.35);
+    }
     if (!course) {
       for (const W of worlds) skirt(W.c, W.r * 1.22, W.r * 0.8, 0.5);
       for (const S of SOLID) skirt(S.c, S.r * S.keep, 20 + ship.speed * 0.3, 1);
@@ -1351,9 +1394,9 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
         relics.take(N1.i, ship);
         sfx('relic');
         controls.live.textContent = `Sinal de IA encontrado: ${N1.name}`;
-      } else if (N1.d < 620 && (g.ping -= dt) < 0) {
+      } else if (N1.d < 900 && (g.ping -= dt) < 0) {
         // (the nearer the sooner again)
-        const k = clamp01(N1.d / 620);
+        const k = clamp01(N1.d / 900);
         g.ping = mix(0.55, 2.6, k);
         sfx('signal', { gain: mix(1, 0.3, k), rate: mix(1.18, 0.96, k) });
       }
@@ -1515,9 +1558,9 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       else C = curve(ship.p, a.subVectors(GATE.c, ship.p).normalize().clone(), GATE.c, GATE.n.clone().negate());
       legs[i] = Array.from({ length: 41 }, (_, k) => bez(C, k / 40, new V3()));
       all.push(...legs[i]);
-      const n = i < worlds.length ? 5 : 4;
+      const n = i < worlds.length ? 7 : 6;
       for (let k = 0; k < n; k++) {
-        const s = mix(0.3, 0.74, k / (n - 1)), p = bez(C, s, new V3());
+        const s = mix(0.24, 0.8, k / (n - 1)), p = bez(C, s, new V3());
         hoops.push({ p, dir: bez(C, s + 0.01, new V3()).sub(p).normalize(), r: 9.5 + 1.5 * Math.sin(k * 1.7 + i), side: 0 });
       }
       at.p = C.c3.clone();
@@ -1981,7 +2024,10 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       out.near = o.d < o.reach ? o : null;
       if (out.sync < 0 && !cut.on) { const w = worldBy(), at = w < 0 ? o : chart.world(w); out.sync = 0.3; chart.settle(); sync(at); choose(at); }
       pick(dt);
-      controls.offer(out.near && !out.near.world && (out.near !== out.start || out.t > 2.5) ? out.near : null, out.near === out.start);
+      // (on a phone there is no E: come to a halt, it is offered what that would take it to)
+      const halt = soft && !course && near < 0 && out.moved && out.idle > 0.8 && ship.speed < 40 && !weather.taking && !relics.taking ? aid.o : null;
+      const to = out.near && !out.near.world && (out.near !== out.start || out.t > 2.5) ? out.near : halt;
+      controls.offer(to, !!to && (to === out.start || to === out.set));
     }
     out.k += ((by ? 1 : 0) - out.k) * damp(5, dt);
     out.page += ((roams() ? 1 : 0) - out.page) * damp(mode === 'hand' ? 7 : 4, dt);
@@ -2310,6 +2356,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (fireKey) fireKey.paint();
     if (dashKey && got('thrust')) dashKey.paint();
     if (thumbs) { thumbs.paint(); thumbs.at(mode === 'hand' && !tilt.on && hold && hold.touch && hold.dx !== undefined ? hold : null, STICK, stick.x, stick.y); }
+    // (a change of its size empties the picture: only ever right before it is drawn again)
+    watch(dt);
     space.render({
       cam: lens, vel: cam.v, rush: Math.min(rush, 2.2), heat, flash, cloud, low: mode === 'inside', dim: dim * veil * (1 + 0.14 * Math.min(1, weather.feel.flash)) * Math.pow(1 - 0.94 * smooth(cut.k), 1.5), head: head2, warp: Math.max(cross, cut.k),
       open: (mode === 'dive' || mode === 'inside') && show.i === 1 ? 1 : near === 1 ? 0.25 : 0,
@@ -2324,7 +2372,6 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     space.showDeck({ ...objects.deck, dim: Math.pow(1 - 0.94 * smooth(cut.k), 1.5) });
     space.seal();
     idle = 0;
-    watch(dt);
   }
   let veil = 1;
   // What is out there besides the places: all of it where it is flown by hand, some of it
@@ -2457,7 +2504,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // (i: the world it is, -1 the gate; -2 a place of another area, which only who flies by hand
   // is shown)
   const AREAS = ['inicio', 'historia', 'projetos', 'ai-governada', 'contato'], AREA = { historia: 'Linha do tempo', projetos: 'Projetos', 'ai-governada': 'AI Governada' };
-  const marked = [...WORLDS.map((w, i) => ({ c: w.c, r: w.r, i, n: String(i + 1).padStart(2, '0'), name: shorts[i], place: chart.world(i) })), { c: GATE.c, r: GATE.r * 1.1, i: -1, n: '', name: 'AI Governada', place: null }, ...relics.cores.map((C) => ({ c: C.c, r: 5, i: -3, n: '', name: 'Sinal de IA', place: null, relic: C })), ...weather.zones.map((Z) => ({ c: Z.c, r: 7, i: -3, n: '', name: Z.where, place: null, relic: Z, reach: 1700 })), ...chart.places.filter((o) => !o.world).map((o) => ({ c: o.c, r: o.r, i: -2, n: '', name: o.name, place: o }))].map((o) => {
+  const marked = [...WORLDS.map((w, i) => ({ c: w.c, r: w.r, i, n: String(i + 1).padStart(2, '0'), name: shorts[i], place: chart.world(i) })), { c: GATE.c, r: GATE.r * 1.1, i: -1, n: '', name: 'AI Governada', place: null }, ...relics.cores.map((C) => ({ c: C.c, r: 5, i: -3, n: '', name: 'Sinal de IA', place: null, relic: C })), ...weather.zones.map((Z) => ({ c: Z.c, r: 7, i: -3, n: '', name: Z.where, place: null, relic: Z, reach: 2700 })), ...chart.places.filter((o) => !o.world).map((o) => ({ c: o.c, r: o.r, i: -2, n: '', name: o.name, place: o }))].map((o) => {
     o.el = make('button', `mark${o.i === -1 ? ' is-gate' : ''}`, `<i class="mark-box"></i><span class="mark-tag mono"><b>${o.n ? `<em>${o.n}</em> ` : ''}${o.name}</b><small></small><i class="mark-key">E</i></span><svg class="mark-arrow" viewBox="0 0 16 16"><path d="M4 2l8 6-8 6z"/></svg>`, { type: 'button', tabindex: '-1' });
     o.word = o.el.querySelector('b');
     o.off = o.i <= -2;
@@ -2479,11 +2526,11 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     for (const o of marked) {
       o.points = false;
       // (a core, once it is near enough to be heard; the next one from anywhere, to who can search)
-      if (o.relic) { const C = o.relic, sees = got('search') && C === gifts.near; o.off = C.got || relics.taking || weather.taking || (C.d > (o.reach || 640) && !sees); o.points = !o.off && !(o.reach && C.d > 640); continue; }
-      if (!o.place) { o.off = Math.min(best.projetos.place.d, best['ai-governada'].place.d) > 1300; call(o, 'Portal'); continue; }
+      if (o.relic) { const C = o.relic, sees = got('search') && C === gifts.near; o.off = C.got || relics.taking || weather.taking || (C.d > (o.reach || 900) && !sees); o.points = !o.off && !(o.reach && C.d > 900); continue; }
+      if (!o.place) { o.off = Math.min(best.projetos.place.d, best['ai-governada'].place.d) > 2200; call(o, 'Portal'); continue; }
       // (the one E goes to is always marked, by its own name)
       if (o.place === aid.o) { o.off = false; o.points = true; call(o, o.name, o.n); continue; }
-      const B = best[o.place.id], far = !!AREA[o.place.id] && B.place.d > 640, by1 = Math.abs(AREAS.indexOf(o.place.id) - at1);
+      const B = best[o.place.id], far = !!AREA[o.place.id] && B.place.d > 1100, by1 = Math.abs(AREAS.indexOf(o.place.id) - at1);
       o.off = by1 > 1 || (far && B !== o);
       call(o, far ? AREA[o.place.id] : o.name, far ? '' : o.n);
       if (!o.off && B === o && by1 === 1) o.points = true;
@@ -2591,7 +2638,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     const line = note ? note.t : mode === 'hand'
       ? lost ? 'Longe demais: voltando para a rota'
         : course ? `Rota: ${course.to.name} · ${touch ? (tilt.on ? 'incline para pilotar' : 'arraste para pilotar') : 'role para acelerar'}`
-          : touch ? (tilt.on ? 'Incline para guiar · segure a tela: turbo' : 'Arraste para guiar · solte e ele pousa') : byHand(`role ${game ? 'para a próxima parada' : 'a página para pousar'}`)
+          : touch ? (tilt.on ? 'Incline para guiar · segure a tela: turbo' : near >= 0 && !(out.face === near) ? 'Solte e ele para aqui' : 'Arraste para guiar · solte para parar') : byHand(`role ${game ? 'para a próxima parada' : 'a página para pousar'}`)
       : mode === 'home' ? (!landing.name ? 'Voltando para a página' : touch || landing.late ? `Pousando: ${landing.name}` : [`Pousando: ${landing.name} · ${WASD} para assumir`, `Pousando: ${landing.name}`])
         : leg && leg.lit ? (touch ? `Indo até: ${chart.world(dest).name}` : [`Indo até: ${chart.world(dest).name} · ${WASD} para assumir`, `Indo até: ${chart.world(dest).name}`])
         : touch ? (game ? 'Segure a tela para pilotar' : 'Toque num mundo para voar até ele') : game && !over2 && s >= 0.3 ? `${WASD} para pilotar` : [`Segure o mouse ou use ${WASD} para pilotar`, `${WASD} para pilotar`];

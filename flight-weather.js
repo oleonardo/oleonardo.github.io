@@ -10,6 +10,7 @@
 // The clouds are looked through a step at a time (a volume, not a picture of one), smaller than
 // the screen, and laid back into the scene at the depth they are at (see draw, and lay).
 import * as THREE from 'three';
+import { out as far1 } from './flight-map.js';
 
 const V3 = THREE.Vector3;
 const TAU = Math.PI * 2;
@@ -23,9 +24,9 @@ const mix = (a, b, k) => a + (b - a) * k;
 // c, r: where, how far out; up: the way it stands (the storm's axle; the wind's is where it
 // blows to); eye: the still of its middle, of r
 export const SKIES = [
-  { key: 'neural', where: 'Tempestade de íons', name: 'Rede neural', say: 'Os raios viram sinapses: ele sente as rochas por perto e reage sozinho.', c: new V3(470, 120, -1230), r: 300, up: new V3(-0.10, 0.87, 0.48).normalize(), eye: 0.2 },
-  { key: 'wings', where: 'Vento solar', name: 'Aprendizado por reforço', say: 'Cada rajada ensinou algo: asas novas, mais velocidade e curvas mais firmes.', c: new V3(450, 150, -2760), r: 270, up: new V3(-0.62, 0.10, 0.78).normalize(), eye: 0.16 },
-  { key: 'gen', where: 'Névoa de ruído', name: 'IA generativa', say: 'Do ruído nasce a forma: cada disparo gera mais dois.', c: new V3(310, 145, 1150), r: 215, up: new V3(0, 1, 0), eye: 0.24 },
+  { key: 'neural', where: 'Tempestade de íons', name: 'Rede neural', say: 'Os raios viram sinapses: ele sente as rochas por perto e reage sozinho.', c: far1(500, 130, -1190), r: 300, up: new V3(-0.10, 0.87, 0.48).normalize(), eye: 0.2 },
+  { key: 'wings', where: 'Vento solar', name: 'Aprendizado por reforço', say: 'Cada rajada ensinou algo: saem os foguetes, entram asas mais rápidas e firmes nas curvas.', c: far1(490, 160, -2760), r: 270, up: new V3(-0.62, 0.10, 0.78).normalize(), eye: 0.16 },
+  { key: 'gen', where: 'Névoa de ruído', name: 'IA generativa', say: 'Do ruído nasce a forma: cada disparo gera mais dois.', c: new V3(690, 240, 1960), r: 215, up: new V3(0, 1, 0), eye: 0.24 },
 ];
 export const ALL_THREE = { name: 'Inteligência integrada', say: 'Percebe, aprende e cria: três climas, um robô novo. Quem decide é você.' };
 

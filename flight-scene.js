@@ -1058,7 +1058,7 @@ export function createSpace(canvas, { low = false } = {}) {
   renderer.debug.checkShaderErrors = !!window.__flightDebug;
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 14000); // (from one end of the voyage to the planet at the other)
+  const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 20000); // (from one end of the voyage to the planet at the other)
   const time = { value: 0 };
   const sun = { value: SUN };
   const rnd = dice(2027);

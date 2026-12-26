@@ -97,7 +97,7 @@ export function makeEvolution(B) {
     { of: 1, on: 0.26, l: 0.16, w: 0.088, a: [-47, -68, -34, -90], z: -0.046, small: true },
     { of: 0, on: 0.90, l: 0.14, w: 0.086, a: [-63, -77, -56, -92], z: -0.054, small: true },
   ];
-  const wings = { g: null, dis: { value: 1 }, sides: [], k: 0, flap: 0, flapV: 0, beat: 0 };
+  const wings = { g: null, dis: { value: 1 }, sides: [], k: 0, rest: 1, flap: 0, flapV: 0, beat: 0 };
   function buildWings() {
     const M = { suit: look('Suit', wings.dis), gold: look('Gold', wings.dis), steel: look('Steel', wings.dis), line: look('Line', wings.dis) };
     wings.line = M.line;
@@ -139,7 +139,10 @@ export function makeEvolution(B) {
     // (it beats them: slowly, held where it is; hard, once, as it is thrown forward)
     W.beat += dt * mix(2.2, 5.0, still);
     spring(W, 'flap', 'flapV', S.dash > 0.35 ? -0.9 * S.dash : 0, 13, 0.42, dt);
-    const open = on ? ramp(S.born, 0.10, 0.85) : 0;
+    // (at a stop of the page they are all but shut behind its back, clear of what is written)
+    W.rest += ((S.rest ? 1 : 0) - W.rest) * damp(S.rest ? 3 : 5.5, dt);
+    const spread = mix(1, 0.13, smooth(W.rest)), live = mix(1, 0.4, W.rest);
+    const open = on ? ramp(S.born, 0.10, 0.85) * spread : 0, beats = on ? ramp(S.born, 0.10, 0.85) * live : 0;
     for (const Q of W.sides) {
       const inner = Math.max(0, -turn * Q.s), outer = Math.max(0, turn * Q.s);
       const swept = clamp01(fast * 0.95 + 0.45 * inner) * (1 - brake), flare = brake;
@@ -150,20 +153,20 @@ export function makeEvolution(B) {
       // (the arm beats, its outer part after its inner one)
       Q.bones.forEach((J, i) => {
         const beat1 = Math.sin(W.beat - 0.7 * i) * mix(0.05, 0.16, still) * (1 - 0.7 * fast);
-        spring(J, 'a', 'v', at(ARM[i].a, open) + (beat1 * (1 + 0.5 * i) + 0.6 * W.flap - 0.22 * inner + 0.16 * outer) * open, 10 - 1.5 * i, 0.62, dt);
+        spring(J, 'a', 'v', at(ARM[i].a, open) + (beat1 * (1 + 0.5 * i) + 0.6 * W.flap - 0.22 * inner + 0.16 * outer) * beats, 10 - 1.5 * i, 0.62, dt);
         Q.arm[i].rotation.z = J.a;
         if (i) Q.arm[1].position.set(Math.cos(Q.bones[0].a) * ARM[0].l * T, Math.sin(Q.bones[0].a) * ARM[0].l * T, 0);
       });
       Q.blades.forEach((P, i) => {
         // (one after the other, from the tip of the arm in: each a little behind the one before it)
-        const b = P.b, n = i % 6, J = Q.bones[b.of], o1 = on ? ramp(S.born, 0.16 + 0.07 * n, 0.70 + 0.07 * n) : 0, L = b.on * ARM[b.of].l * T;
+        const b = P.b, n = i % 6, J = Q.bones[b.of], o1 = on ? ramp(S.born, 0.16 + 0.07 * n, 0.70 + 0.07 * n) * spread : 0, L = b.on * ARM[b.of].l * T;
         spring(P, 'a', 'v', at(b.a, o1) + ((J.a - at(ARM[b.of].a, open)) * 0.85 - 0.10 * inner) * o1, 13.5 - 0.7 * n, 0.5, dt);
         const root1 = b.of ? Q.arm[1].position : null;
         P.m.position.set((root1 ? root1.x : 0) + Math.cos(J.a) * L, (root1 ? root1.y : 0) + Math.sin(J.a) * L, b.z * T);
         P.m.rotation.z = P.a;
         P.m.rotation.x = 0.16 + 0.010 * P.v + 0.20 * flare; // (each over the edge of the next)
         P.k += ((on ? ramp(S.born, 0.05 + 0.05 * i, 0.4 + 0.05 * i) : 1) - P.k) * damp(16, dt);
-        P.m.scale.setScalar(Math.max(0.05, P.k));
+        P.m.scale.setScalar(Math.max(0.05, P.k * mix(1, 0.7, smooth(W.rest)))); // (shut, they are drawn in too)
       });
     }
     W.line.emissiveIntensity = 1.3 + 1.6 * fast + 2.4 * S.dash + 4 * (1 - ramp(S.born, 0.4, 1.6)) + 0.25 * Math.sin(t * 2.1);

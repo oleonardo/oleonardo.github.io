@@ -5,10 +5,10 @@
  * happens on save-data connections (the switch stays hidden there). A visitor who left
  * it on finds it on again: by itself where the browser allows, else at their first click.
  *
- * All of it is Web Audio, with no media element: on phones that makes it ambient sound,
- * which mixes with the visitor's own music and keeps quiet when the ringer switch says
- * so. The audio session's type is left alone, so the videos keep playing the way they
- * always did.
+ * All of it is Web Audio, with no media element. Left at that, an iPhone takes it for
+ * ambient sound and says nothing of it while its ringer switch is on silent, till the first
+ * video plays: the visitor who has asked for sound hears none. So, asked for, it is told to
+ * be playback, as a video is (heard); let go of again once the sound is off.
  *
  *   music bed   one decoded buffer, looped by crossfading two sources over it
  *   effects     what the guide does, heard: one-shots (play), and the jetpack's loop,
@@ -529,6 +529,34 @@
   // ---------------------------------------------------------------------------
   // On and off
   // ---------------------------------------------------------------------------
+  // What kind of sound this is, told to the phone, from inside the visitor's own gesture. A
+  // Safari with no way of being told (before 16.4) goes by whether there is a media element
+  // playing: there it is given one, with nothing on it.
+  let blank = null;
+  function heard(on) {
+    const S = navigator.audioSession;
+    if (S) {
+      try { S.type = on ? 'playback' : 'auto'; } catch (e) { /* (as it was, then) */ }
+      return;
+    }
+    if (!/iP(hone|ad|od)/.test(navigator.userAgent) && !(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return;
+    if (!on) { if (blank) blank.pause(); return; }
+    if (!blank) {
+      // (half a second of silence: 8 bits, 8 kHz, one channel)
+      const n = 4000, b = new Uint8Array(44 + n).fill(128), d = new DataView(b.buffer);
+      const word = (at, s) => { for (let i = 0; i < 4; i++) b[at + i] = s.charCodeAt(i); };
+      word(0, 'RIFF'); d.setUint32(4, 36 + n, true); word(8, 'WAVE');
+      word(12, 'fmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true);
+      d.setUint32(24, 8000, true); d.setUint32(28, 8000, true); d.setUint16(32, 1, true); d.setUint16(34, 8, true);
+      word(36, 'data'); d.setUint32(40, n, true);
+      blank = new Audio(URL.createObjectURL(new Blob([b], { type: 'audio/wav' })));
+      blank.loop = true;
+      blank.setAttribute('x-webkit-airplay', 'deny');
+    }
+    const p = blank.play();
+    if (p && p.catch) p.catch(() => {});
+  }
+
   let want = 0; // a switch-on overtaken by a switch-off (or by another on) gives up
   let restT = 0;
   const REST_MS = 1600; // (the fade, and the headphones' last sound round it)
@@ -539,6 +567,7 @@
     disarm();
     clearTimeout(restT);
     store.set(KEY, '1');
+    heard(true); // (before there is anything to be heard: it starts as that)
     graph();
     // The context has to be asked to run right here, inside the click; the file can
     // come afterwards (a running context needs no further gesture). Asked whatever its
@@ -591,6 +620,7 @@
     if (state !== 'off' || !ctx) return;
     stopMusic();
     stopEffects();
+    heard(false);
     // (asked for whatever its state: a resume still on its way from a switch-on taken
     // back at once is then followed by this, instead of leaving it running)
     ctx.suspend().catch(() => {});
@@ -609,11 +639,19 @@
     if (armed) return;
     armed = true;
     document.addEventListener('click', onFirstClick, true);
+    document.addEventListener('touchend', onFirstTouch, true);
   }
   function disarm() {
     if (!armed) return;
     armed = false;
     document.removeEventListener('click', onFirstClick, true);
+    document.removeEventListener('touchend', onFirstTouch, true);
+  }
+  // (a thumb that has been flying it is no click when it lifts: but it is a gesture, where the
+  // browser says that it counts as one)
+  function onFirstTouch(e) {
+    if (btn.contains(e.target) || !navigator.userActivation || !navigator.userActivation.isActive) return;
+    enable();
   }
   function onFirstClick(e) {
     if (btn.contains(e.target)) return; // (the switch answers for its own clicks)
@@ -675,6 +713,7 @@
       if (!document.hidden || state !== 'on') return;
       stopEffects();
       if (ctx.state === 'running') ctx.suspend();
+      if (blank) blank.pause();
     }, 160);
   }
   function unhush() {
@@ -684,6 +723,7 @@
     // (frozen by the system before the timer above could let them go, a phone taking the
     // output away: no tail of an old effect sounds on as it wakes)
     if (ctx.state !== 'running') stopEffects();
+    heard(true);
     ctx.resume().then(up, () => {}); // (whatever its state reads: see enable)
   }
   document.addEventListener('visibilitychange', () => (document.hidden ? hush() : unhush()));
@@ -696,10 +736,11 @@
     replayLate();
     if (state !== 'on' || document.hidden) return;
     if (ctx.state === 'running') approach(master.gain, 1, 0.25);
-    else document.addEventListener('click', revive, { capture: true, once: true });
+    else for (const what of ['click', 'touchend']) document.addEventListener(what, revive, true);
   }
   function revive() {
-    if (state === 'on' && ctx.state !== 'running') ctx.resume().catch(() => {});
+    if (state === 'on' && ctx.state !== 'running') { heard(true); ctx.resume().catch(() => {}); }
+    else for (const what of ['click', 'touchend']) document.removeEventListener(what, revive, true);
   }
 
   // How loud the music is right now, 0 to 1 (for whatever wants to move with it).

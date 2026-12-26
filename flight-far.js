@@ -2,6 +2,7 @@
 // enough to go through; a comet on its way round the sun; now and then something small
 // burning up. Nothing that is read stands on any of it: it is all but gone where the page is.
 import * as THREE from 'three';
+import { out } from './flight-map.js';
 
 const V3 = THREE.Vector3;
 const TAU = Math.PI * 2;
@@ -21,7 +22,7 @@ void main() {
   vec4 v = viewMatrix * vec4(aAt.xyz, 1.0);
   float d = length(v.xyz);
   // (never a wall before us, never a wisp out of nowhere)
-  vA = uOn * smoothstep(aAt.w * 0.28, aAt.w * 1.15, d) * smoothstep(2600.0, 1500.0, d);
+  vA = uOn * smoothstep(aAt.w * 0.28, aAt.w * 1.15, d) * smoothstep(3900.0, 2300.0, d);
   if (vA < 0.004) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   float t = aHow.w + uTime * 0.004 * (aHow.x - 0.5), c = cos(t), s = sin(t);
   vU = position.xy;
@@ -118,14 +119,14 @@ export function createFar({ scene, time, sun, low, dice, weather, worlds, shots 
 
   // ---------- the wisps ----------
   {
-    const n = low ? 13 : 42, at = new Float32Array(n * 4), how = new Float32Array(n * 4), v = new V3();
+    const n = low ? 17 : 58, at = new Float32Array(n * 4), how = new Float32Array(n * 4), v = new V3();
     for (let i = 0; i < n; i++) {
       // most about the belt and the worlds' road, some by the road of the years
       do {
-        if (i % 4 === 3) v.set(-150 + (rnd() < 0.5 ? -1 : 1) * (170 + rnd() * 420), 90 + (rnd() - 0.5) * 420, 500 + rnd() * 1900);
-        else v.set((rnd() - 0.5) * 1500, (rnd() - 0.5) * 620, 60 - rnd() * 3300);
+        if (i % 4 === 3) v.set(-150 + (rnd() < 0.5 ? -1 : 1) * (180 + rnd() * 520), 90 + (rnd() - 0.5) * 460, 500 + rnd() * 3100);
+        else v.set((rnd() - 0.5) * 2600, (rnd() - 0.5) * 1000, 60 - rnd() * 5800);
       } while (worlds.some((w) => w.c.distanceTo(v) < w.r * 3.4));
-      at.set([v.x, v.y, v.z, 130 + rnd() * 230], i * 4);
+      at.set([v.x, v.y, v.z, 180 + rnd() * 330], i * 4);
       how.set([rnd(), rnd(), rnd() < 0.42 ? 0.65 + 0.35 * rnd() : 0.25 * rnd(), rnd() * TAU], i * 4);
     }
     const g = new THREE.InstancedBufferGeometry();
@@ -144,8 +145,8 @@ export function createFar({ scene, time, sun, low, dice, weather, worlds, shots 
   }
 
   // ---------- the comet ----------
-  const ON = { value: 0 }, way = new V3().copy(sun.value).negate();
-  const C = { uTime: time, uCl: shared.uCl, uOn: ON, uHead: { value: new V3(-140, 470, -1500) }, uWay: { value: way }, uBend: { value: new V3(40, 150, 120) }, uLong: { value: 760 } };
+  const ON = { value: 0 }, from = out(-140, 470, -1500), way = new V3().copy(sun.value).negate();
+  const C = { uTime: time, uCl: shared.uCl, uOn: ON, uHead: { value: from.clone() }, uWay: { value: way }, uBend: { value: new V3(70, 260, 210) }, uLong: { value: 1330 } };
   const LIGHT = { transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending };
   const comet = new THREE.Group(), tail = new THREE.PlaneGeometry(2, 1, 1, 24);
   tail.translate(0, 0.5, 0);
@@ -167,7 +168,7 @@ export function createFar({ scene, time, sun, low, dice, weather, worlds, shots 
     comet.visible = ON.value > 0.01;
     // (slowly, on its way; and round again)
     const t = (time.value * 5) % 900;
-    C.uHead.value.set(-140 + t * 0.55, 470 - t * 0.10, -1500 - t * 0.6);
+    C.uHead.value.set(from.x + t * 0.95, from.y - t * 0.17, from.z - t * 1.05);
     if (!S.roams) return;
     next -= dt;
     if (next > 0) return;
