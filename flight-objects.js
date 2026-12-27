@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { DECK_TONE } from './flight-kit.js';
 import { createVessel } from './flight-ship.js';
-import { coreGeometry } from './flight-nova.js';
+import { coreGeometry, pieces } from './flight-nova.js';
 import { heartGeometry } from './flight-hearts.js';
 
 const V3 = THREE.Vector3;
@@ -799,8 +799,32 @@ export function createObjects({ space, voyage, view, low }) {
   function markUp() {
     if (!sights || sights.list) return;
     const add = (name, base) => { const m = bit(name, base); m.visible = false; space.deck.add(m); return m; };
-    sights.list = sights.marked.map((o) => ({ o, frame: add('ret', [2, 2]), dart: add('point', [0.5, 0.5]), on: 0, k: 0, out: 0 }));
+    const vee = chevron(), dart = () => {
+      const m = new THREE.Mesh(vee, kit.hull(1, { uHalf: { value: new THREE.Vector2(0.5, 0.5) }, uBase: { value: new THREE.Vector2(0.5, 0.5) }, uUnit: { value: 1 } }, { SLATE: 1 }));
+      m.frustumCulled = m.visible = false;
+      m.userData.U = m.material.uniforms;
+      space.deck.add(m);
+      return m;
+    };
+    sights.list = sights.marked.map((o) => ({ o, frame: add('ret', [2, 2]), dart: dart(), on: 0, k: 0, out: 0 }));
+    // (the way to where the story goes on: three of them, that light up one after the other)
+    sights.next = [0, 1, 2].map(dart);
     sights.aims = [{ m: add('aimi', [0.5, 0.5]), on: 0 }];
+  }
+  // What points to something out of sight: a chevron of graphite in a rim of bare metal, with a
+  // line of light let into it. (1 high, to the right; built lying down, as the others are)
+  function chevron() {
+    const { add, whole } = pieces(() => 240), vee = (h, w, thick) => {
+      const s = new THREE.Shape(), x = -0.20;
+      [[x, h], [x + w, h], [x + w + thick, 0], [x + w, -h], [x, -h], [x + thick, 0]].forEach(([p, q], i) => (i ? s.lineTo(p, q) : s.moveTo(p, q)));
+      s.closePath();
+      return s;
+    };
+    const solid = (s, deep, z, b) => new THREE.ExtrudeGeometry(s, { depth: deep, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: 2 }).translate(0, 0, z).rotateX(-Math.PI / 2);
+    add(solid(vee(0.44, 0.17, 0.32), 0.06, -0.10, 0.045), 2, 7);
+    add(solid(vee(0.41, 0.145, 0.30), 0.05, 0.02, 0.030), 1, 4);
+    add(solid(vee(0.335, 0.045, 0.245), 0.02, 0.095, 0.010).translate(0.055, 0, 0), 4, 6);
+    return whole();
   }
   function stepMarks(dt, C) {
     if (!sights || !sights.list) return false;
@@ -822,7 +846,8 @@ export function createObjects({ space, voyage, view, low }) {
       lampOf(U, 1, va, vb.copy(WORK).multiplyScalar(1.5), 420 * u);
       any = true;
     };
-    const call1 = 0.5 + 0.5 * Math.sin(t * 2.6); // (where the story goes on: it breathes)
+    const call1 = 0.5 + 0.5 * Math.sin(t * 2.1); // (where the story goes on: it breathes)
+    let led = false;
     for (const M of sights.list) {
       const o = M.o, show = live && !o.hide && !(o.out && o.crowd) && o.mx !== undefined;
       M.on += ((show ? 1 : 0) - M.on) * damp(show ? 9 : 16, dt);
@@ -834,16 +859,30 @@ export function createObjects({ space, voyage, view, low }) {
       if (!vis) continue;
       const lit = 0.16 + 0.84 * M.k;
       if (o.out) {
-        const quiet = o.aside || o.dim, w = o.next ? 50 + 5 * call1 : quiet ? 28 : 38;
-        stand1(M.dart, o.mx, o.my, -o.ang, M.on * (quiet ? 0.6 : 1), o.next ? 1 : quiet ? 0.12 : 0.5, o.next ? 0.35 + 0.55 * call1 : quiet ? 0 : o.foe ? 0.7 : 0.1, o.foe);
+        const quiet = o.aside || o.dim, w = quiet ? 21 : 27;
+        if (o.next) {
+          led = true;
+          M.dart.visible = false;
+          const run = (t * 0.85) % 1;
+          sights.next.forEach((m, i) => {
+            // (each lights as the run of it comes by, and cools)
+            const p = (run - i * 0.17 + 1) % 1, beat = Math.exp(-p * 4.2) * clamp01(p * 14), off = (i - 1) * 15 + 2.6 * beat, w1 = 29 + 1.5 * i;
+            m.visible = true;
+            stand1(m, o.mx + Math.cos(o.ang) * off, o.my + Math.sin(o.ang) * off, -o.ang, M.on, 0.50 + 0.85 * beat, 0.30 * beat);
+            sized(m, w1 * u, w1 * u, w1 * u);
+          });
+          continue;
+        }
+        stand1(M.dart, o.mx, o.my, -o.ang, M.on * (quiet ? 0.75 : 1), quiet ? 0.16 : 0.60, o.foe ? 0.3 : 0, o.foe);
         sized(M.dart, w * u, w * u, w * u);
         continue;
       }
       const gate = o.i === -1, open = 1 + 0.45 * (1 - M.on) + 0.10 * Math.sin(Math.PI * M.k), s = o.s * open * (gate ? 0.80 : 1);
-      stand1(M.frame, o.mx, o.my, (gate ? Math.PI / 4 : 0) + 0.5 * (1 - M.on), M.on * (o.aside ? 0.5 : 0.80 + 0.20 * M.k), o.next ? 1 : o.aside ? 0.06 : gate || o.foe ? 0.7 : lit, o.next ? 0.45 + 0.55 * call1 : 0.5 * M.k, o.foe);
+      stand1(M.frame, o.mx, o.my, (gate ? Math.PI / 4 : 0) + 0.5 * (1 - M.on), M.on * (o.aside ? 0.5 : 0.80 + 0.20 * M.k), o.next ? 0.62 + 0.30 * call1 : o.aside ? 0.06 : gate || o.foe ? 0.7 : lit, o.next ? 0.10 : 0.5 * M.k, o.foe);
       const unit = Math.min(s * 0.48, o.next ? 28 : o.aside ? 13 : mix(17, 34, M.k));
       sized(M.frame, s * u, s * u, unit * u);
     }
+    if (!led) for (const m of sights.next) m.visible = false;
     sights.aims.forEach((A) => {
       const p = sights.sight.at, show = live && sights.sight.k && p;
       A.on += ((show ? 1 : 0) - A.on) * damp(8, dt);
@@ -1855,7 +1894,7 @@ export function createObjects({ space, voyage, view, low }) {
     const h = clamp(R.h * [0.62, 0.52, 0.36, 0.42, 0.58][i], 56, 210);
     return { x: view.w * [0.445, 0.5, 0.86, 0.5, 0.5][i], y: [R.foot - R.h * 0.12, (R.top + R.foot) / 2 + h * 0.5, R.foot - R.h * 0.1, R.foot - R.h * 0.42, R.foot - R.h * 0.25][i], h };
   }
-  function free() { held = deck.any = false; if (sights && sights.list) { sights.root.classList.remove('is-thing'); for (const M of sights.list) M.frame.visible = M.dart.visible = false; for (const A of sights.aims) A.m.visible = false; } for (const R of rails) { R.group.visible = R.was = false; R.on = 0; R.box.classList.remove('is-beam'); } for (const T of trims) { T.group.visible = T.was = false; T.on = 0; T.el.classList.remove('is-trim'); } for (const h of deck.shades) h.k = 0; for (const K of keys) { K.group.visible = K.marked = K.signed = false; K.on = 0; K.el.classList.remove('is-key', 'is-well', 'is-signed'); } if (door) { door.el.classList.remove('is-thing'); document.documentElement.classList.remove('gate-3d'); } for (const m of minis) if (m) m.group.visible = false; for (const S of slates) { S.group.visible = false; S.on = S.text = 0; S.el.classList.remove('is-set'); if (S.set) S.set.sign = ''; S.el.style.transform = S.el.style.opacity = S.el.style.visibility = S.el.style.pointerEvents = ''; S.last = S.wasO = ''; } }
+  function free() { held = deck.any = false; if (sights && sights.list) { sights.root.classList.remove('is-thing'); for (const M of sights.list) M.frame.visible = M.dart.visible = false; for (const m of sights.next) m.visible = false; for (const A of sights.aims) A.m.visible = false; } for (const R of rails) { R.group.visible = R.was = false; R.on = 0; R.box.classList.remove('is-beam'); } for (const T of trims) { T.group.visible = T.was = false; T.on = 0; T.el.classList.remove('is-trim'); } for (const h of deck.shades) h.k = 0; for (const K of keys) { K.group.visible = K.marked = K.signed = false; K.on = 0; K.el.classList.remove('is-key', 'is-well', 'is-signed'); } if (door) { door.el.classList.remove('is-thing'); document.documentElement.classList.remove('gate-3d'); } for (const m of minis) if (m) m.group.visible = false; for (const S of slates) { S.group.visible = false; S.on = S.text = 0; S.el.classList.remove('is-set'); if (S.set) S.set.sign = ''; S.el.style.transform = S.el.style.opacity = S.el.style.visibility = S.el.style.pointerEvents = ''; S.last = S.wasO = ''; } }
 
   return {
     set typing(v) { typing = v; }, get typing() { return typing; },

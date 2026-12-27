@@ -6,8 +6,9 @@
 // agents, the shield, the lance, the rings.)
 //
 // All of it is teal: that is the colour of the agents, and of the guide's own core. None of it is
-// what one is there for: a signal is seen from near by, and only then does it call (NEAR); what is
-// seen from anywhere is where the story goes on (flight-lead.js).
+// what one is there for: a signal lights up for who looks at it, from some way off (LOOKS), and is
+// but a glimmer to who only passes by it (NEAR); what is seen from anywhere is where the story
+// goes on (flight-lead.js).
 import * as THREE from 'three';
 import { STREAK } from './flight-shots.js';
 import { GATE, TRACK, out } from './flight-map.js';
@@ -25,6 +26,8 @@ const mix = (a, b, k) => a + (b - a) * k;
 // key: what it is called in flight.js; h: which of the model's hearts is in it
 // How near one has to be for a signal to be seen at all, and for all of it to be there (units).
 export const NEAR = [760, 430];
+// And from how far off it lights up all the same, for the guide that looks straight at it.
+export const LOOKS = [1700, 1150];
 export const RELICS = [['guard', 4], ['thrust', 0], ['chain', 3], ['search', 1], ['agents', 2]].map(([key, h]) => ({ ...stage(key), h }));
 
 // Where they are: one by each area, off its road, clear of the zones of the places. (By the
@@ -47,12 +50,14 @@ attribute vec4 aHow; // its dice; how large (units); and at least (px); whether 
 uniform float uPx;
 varying vec2 vU;
 varying vec3 vK;
+varying float vNear;
 void main() {
   if (aAt.w < 0.004) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   vec4 v = viewMatrix * vec4(aAt.xyz, 1.0);
   float d = max(1.0, -v.z), least = d * uPx / projectionMatrix[1][1] * aHow.z;
   // (near a core there is the core itself to be seen)
-  vK = vec3(aAt.w * mix(1.0, smoothstep(16.0, 95.0, d), aHow.w), aHow.x, aHow.w);
+  vK = vec3(aAt.w, aHow.x, aHow.w);
+  vNear = mix(0.0, 1.0 - smoothstep(18.0, 110.0, d), step(0.01, aHow.w));
   v.xy += position.xy * max(aHow.y, least);
   vU = position.xy;
   gl_Position = projectionMatrix * v;
@@ -62,12 +67,15 @@ const GLOW_FS = `
 uniform float uTime;
 varying vec2 vU;
 varying vec3 vK;
+varying float vNear;
 void main() {
   float r = length(vU);
   if (r > 1.0) discard;
   float beat = 0.75 + 0.25 * sin(uTime * 2.2 + vK.y * 6.28), t = fract(uTime * 0.42 + vK.y), w = (r - 0.06 - t * 0.9) * mix(20.0, 9.0, t);
-  vec3 c = vec3(0.80, 1.0, 0.95) * exp(-r * r * 190.0) * 5.0 + vec3(0.10, 0.80, 0.66) * (exp(-r * r * 26.0) * 0.85 + exp(-r * 5.0) * 0.16);
-  c += vec3(0.42, 1.0, 0.90) * (exp(-abs(vU.x) * 90.0 - abs(vU.y) * 6.5) + exp(-abs(vU.y) * 90.0 - abs(vU.x) * 6.5)) * 0.8 * vK.z;
+  // (from near by its hard middle gives way to the core itself; the air about it stays alight)
+  float hard = 1.0 - vNear;
+  vec3 c = vec3(0.80, 1.0, 0.95) * exp(-r * r * 190.0) * 5.0 * hard * hard + vec3(0.10, 0.80, 0.66) * (exp(-r * r * 26.0) * mix(0.85, 0.30, vNear) + exp(-r * r * 7.0) * 0.26 * vNear + exp(-r * 5.0) * 0.16);
+  c += vec3(0.42, 1.0, 0.90) * (exp(-abs(vU.x) * 90.0 - abs(vU.y) * 6.5) + exp(-abs(vU.y) * 90.0 - abs(vU.x) * 6.5)) * 0.8 * vK.z * hard;
   c = c * beat + vec3(0.16, 0.90, 0.76) * exp(-w * w) * (1.0 - t) * (1.0 - t) * 0.75 * vK.z;
   gl_FragColor = vec4(c * vK.x * smoothstep(1.0, 0.7, r), 1.0);
 }
@@ -152,7 +160,7 @@ export function createRelics({ scene, time, low, kit, shots }) {
   }
 
   // (the last of them is the core for its chest: no signal, but found and taken the same way)
-  const cores = [...RELICS, { ...CORE, ...stage('core'), h: 5 }].map((R, i) => ({ ...R, i, c: new V3(), got: false, hid: false, d: 1e9, on: 0, core: true })); // (hid: it is not there yet)
+  const cores = [...RELICS, { ...CORE, ...stage('core'), h: 5 }].map((R, i) => ({ ...R, i, c: new V3(), got: false, hid: false, d: 1e9, on: 0, look: 0, core: true })); // (hid: it is not there yet)
   function lay(list) { list.forEach((p, i) => cores[i].c.copy(p)); }
 
   // ---------- the cores ----------
@@ -289,8 +297,14 @@ export function createRelics({ scene, time, low, kit, shots }) {
       if (C.on < 3e-3) C.on = 0;
       if (!C.got && !C.hid && (!near || C.c.distanceTo(S.eye) < near.c.distanceTo(S.eye))) near = C;
       // (the core for its chest is what the track was flown for: that is seen from all of it)
-      const seen = C.special ? 1 : 1 - ramp(C.c.distanceTo(S.eye), NEAR[1], NEAR[0]);
-      glow(C.i, C.c, C.on * seen * (C.special ? 1 : 0.8), C.special ? 44 : 20, C.special ? 42 : 15, C.special ? 1 : 0.75);
+      // (any other by where the guide looks: straight at it, it comes alight, and calls; turned from,
+      // it goes back to a glimmer. How large it is out there is allowed for, or from close by no one
+      // would ever look straight at it)
+      const d = b.subVectors(C.c, ship.p).length(), off = Math.max(0, Math.acos(Math.min(1, Math.max(-1, b.dot(S.F) / Math.max(d, 1e-3)))) - Math.atan(16 / Math.max(d, 1)));
+      const eyed = (1 - ramp(off, 0.13, 0.40)) * (1 - ramp(d, LOOKS[1], LOOKS[0]));
+      C.look += (eyed - C.look) * damp(eyed > C.look ? 5 : 1.8, dt);
+      const seen = C.special ? 1 : Math.max(C.look, 0.34 * (1 - ramp(d, NEAR[1], NEAR[0]))), K = C.special ? 1 : C.look;
+      glow(C.i, C.c, C.on * seen, C.special ? 44 : 20 + 12 * K, C.special ? 42 : 14 + 20 * K, C.special ? 1 : 0.25 + 0.75 * K);
     }
     if (S.on && !asked && near) bring();
     if (T.i >= 0 && T.hand) handed(dt, S); else if (rig) { if (T.i >= 0) opening(dt, S); else hang(near, S, t); } else if (T.i >= 0) { T.t += dt; if (T.t > 0.5) { const i = T.i; T.i = -1; cores[i].got = true; if (on.got) on.got(i); } }
@@ -373,8 +387,9 @@ export function createRelics({ scene, time, low, kit, shots }) {
     ghost(['capa', 'capb', 'ringa', 'ringb', `h${C.h}`], 1 - C.on);
     // (it is in no case: its rings are what holds it, and it is seen from afar for what it is)
     if (C.special) { n.capa.visible = n.capb.visible = false; h.scale.setScalar(1.12); h.rotation.set(0.25 * Math.sin(t * 0.6), 0.9 * Math.sin(t * 0.5), t * 0.35); }
-    h.userData.U.uHot.value = 0.9 + 0.4 * Math.sin(t * 2.2);
-    light(rig.group.position, S, C.special ? HUGE : BIG, 0.8 + 0.2 * Math.sin(t * 2.2));
+    const eyed = C.special ? 1 : 0.45 + 0.55 * C.look;
+    h.userData.U.uHot.value = (0.9 + 0.4 * Math.sin(t * 2.2)) * eyed + (C.special ? 0 : 0.7 * C.look);
+    light(rig.group.position, S, C.special ? HUGE : BIG, (0.8 + 0.2 * Math.sin(t * 2.2)) * eyed);
   }
   function handed(dt, S) {
     const ship = S.ship, i = T.i, t = (T.t += dt);

@@ -1450,7 +1450,7 @@ export function createSpace(canvas, { low = false } = {}) {
   const shots = createShots({ scene, time, sun, low, field, bodies, hoops: () => (hoops && hoops.m.visible ? hoops.list : null) });
   const far = createFar({ scene, time, sun, low, dice, weather: shared.cloud, worlds, shots });
   const relics = createRelics({ scene, time, low, kit, shots });
-  const lead = createLead({ scene, time });
+  const lead = createLead({ scene, time, low, kit });
   const nova = createNova({ scene, time, low, field, shots, bodies });
   const track = createTrack({ scene, time, low, kit, relics });
   const weather = createWeather({ scene, time, sun, low, kit, relics, noise: billows, tri, dice });
@@ -1690,7 +1690,7 @@ export function createSpace(canvas, { low = false } = {}) {
     }
     if (S.track) track.step(dt, Object.assign(S.track, { eye: camera.position, aspect: camera.aspect, h: size.h }));
     if (S.relics) relics.step(dt, Object.assign(S.relics, { eye: camera.position, aspect: camera.aspect, h: size.h }));
-    if (S.lead) lead.step(dt, Object.assign(S.lead, { h: size.h }));
+    if (S.lead) lead.step(dt, Object.assign(S.lead, { eye: camera.position, aspect: camera.aspect, h: size.h }));
     if (S.nova) nova.step(dt, S.nova, camera, size.h);
     if (S.arena) arena.step(dt, Object.assign(S.arena, { eye: camera.position, aspect: camera.aspect, h: size.h }));
     shots.step(dt, { aspect: camera.aspect, h: size.h });

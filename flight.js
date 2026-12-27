@@ -2196,15 +2196,15 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
         if (guide.gain.ready) note = null;
         sfx('relic');
         controls.live.textContent = `Melhoria encontrada: ${N1.name}`;
-      } else if (N1.d < NEAR[0] && (g.ping -= dt) < 0) {
-        // (the nearer the sooner again; and only from where it is seen)
+      } else if ((g.ping -= dt) < 0 && (N1.look > 0.45 || N1.d < NEAR[1])) {
+        // (the nearer the sooner again; to who looks at it, and to who is right by it)
         const k = clamp01(N1.d / NEAR[0]);
         g.ping = mix(0.8, 3.4, k);
         sfx('signal', { gain: mix(0.8, 0.14, k), rate: mix(1.18, 0.96, k) });
       }
     }
     // (once in a visit, a moment after it is off)
-    if (by && !g.told && !carried() && !fetch1.it && trail.next && out.t > 2.2 && !course) { g.told = 1; note = { t: coarse.matches ? 'Siga a luz âmbar até a próxima parada' : ['A luz âmbar mostra a próxima parada. As melhorias no caminho são opcionais', 'A luz âmbar mostra a próxima parada'], till: clock + 6, hunt: true }; }
+    if (by && !g.told && !carried() && !fetch1.it && trail.next && out.t > 2.2 && !course) { g.told = 1; note = { t: coarse.matches ? 'Siga a corrente âmbar até a próxima parada' : ['O farol âmbar marca a próxima parada. As melhorias no caminho são opcionais', 'A luz âmbar mostra a próxima parada'], till: clock + 6, hunt: true }; }
     if (g.card) {
       // (after the card of a world, never over it)
       g.clear = near >= 0 || g.way > 0 ? 0 : (g.clear || 0) + dt;
@@ -3643,7 +3643,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     marks.append(o.el);
     return o;
   });
-  const call = (o, name, n = '') => { if (o.said === name + n) return; o.said = name + n; o.tw = 0; o.word.innerHTML = `${n ? `<em>${n}</em> ` : ''}${name}`; };
+  const NEXT = 'Próxima parada', call = (o, name, n = '') => { if (o.said === name + n) return; o.said = name + n; o.tw = 0; o.word.innerHTML = `${n ? `<em>${n}</em> ` : ''}${name}`; };
   // By hand: which of all the places are marked. Of the area it is in, each; of those before
   // and after it, one for all of it, till they are near. (Any other is a link of the menu
   // away.) Of those out of sight, the two nearest and those two areas.
@@ -3659,7 +3659,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // (nowhere: it is on its way down, or into a world, though it was in the air till now)
     const by = !!here && mode === 'hand', best = {}, N1 = trail.next, gate = byGate();
     const leads = (o) => !!N1 && (gate ? o.i === -1 : o.place === N1);
-    if (!by) { for (const o of marked) { o.off = o.i <= -2; tone(o, leads(o) && !o.off, false); call(o, o.name, o.next ? 'Próximo' : o.n); } return; }
+    if (!by) { for (const o of marked) { o.off = o.i <= -2; tone(o, leads(o) && !o.off, false); call(o, o.name, o.next ? NEXT : o.n); } return; }
     for (const o of marked) if (o.place && (!best[o.place.id] || o.place.d < best[o.place.id].place.d)) best[o.place.id] = o;
     const at1 = AREAS.indexOf(here.id), sky2 = weather.zones.reduce((p, Z) => (Z.got || (p && p.d < Z.d) ? p : Z), null);
     for (const o of marked) {
@@ -3667,7 +3667,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       tone(o, leads(o) && (gate || out.near !== N1), !!N1 && !track.count && (o.i === -3 || (!!o.place && !!o.place.ship)) && !(o.zone ? at1 === 4 || aid.o === zone1 : o.place ? o.place === aid.o : o.relic.special && aid.o === line1));
       if (at2 && !(o.relic && o.relic.special) && !(o.place && o.place === aid.o)) { o.off = true; continue; }
       // (that one from anywhere, by its own name)
-      if (o.next) { o.off = false; o.points = true; call(o, gate ? 'Portal' : o.name, 'Próximo'); continue; }
+      if (o.next) { o.off = false; o.points = true; call(o, gate ? 'Portal' : o.name, NEXT); continue; }
       // (a core, once it is near enough to be seen; the next one from anywhere, to who can search)
       // (of the regions of weather all that are not far off; and, the story seen, the nearest of those
       // still to be found from wherever one is, and which way it is)
@@ -3681,7 +3681,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
         call(o, !track.next ? 'Núcleo central' : track.count ? `Argola ${track.next.i + 1}` : track.name);
         continue;
       }
-      if (o.relic) { const C = o.relic, sees = o.reach ? C === sky2 && (!N1 || C.d < o.reach) : got('search') && C === gifts.near; o.off = C.got || relics.taking || weather.taking || (C.d > (o.reach || NEAR[0]) && !sees); o.points = !o.off && (!o.reach || sees); continue; }
+      if (o.relic) { const C = o.relic, sees = o.reach ? C === sky2 && (!N1 || C.d < o.reach) : got('search') && C === gifts.near; o.off = C.got || relics.taking || weather.taking || (C.d > (o.reach || NEAR[1]) && !(C.look > 0.45) && !sees); o.points = !o.off && (!o.reach || sees); continue; }
       // (the end of the map: from the page's own end, and from over AI Governada, and wherever it is near)
       if (o.zone) { const d = ship.p.distanceTo(ARENA.c); o.off = fight.on || d < ARENA.r + 170 || (d > 6200 * WIDE && at1 < 4) || weather.taking || relics.taking; o.points = !o.off; if (!o.foe !== fight.won) { o.foe = !fight.won; o.el.classList.toggle('is-foe', o.foe); } call(o, fight.won ? 'Zona sob controle' : o.name); continue; }
       if (!o.place) { o.off = Math.min(best.projetos.place.d, best['ai-governada'].place.d) > 2200 * WIDE; call(o, 'Portal'); continue; }
@@ -3730,12 +3730,13 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     const N1 = trail.next, gate = byGate();
     if (gate !== trail.gate) { trail.gate = gate; if (!by || out.here) choose(by ? out.here : null); }
     S.goal = N1 ? (gate ? trail.door : N1) : null;
+    Object.assign(S, { by: by && !course && !fight.on, ship, F: R0.F, R: R0.R, U: R0.U });
     if (!S.goal) { S.k = 0; return; }
     if (!S.goal.up) S.goal.up = new V3();
     upThere(S.goal.c, S.goal.up);
     const d = S.goal.c.distanceTo(abroad() ? ship.p : lens.p) - S.goal.r, reach = gate ? 150 : N1.reach;
     // (all of it to who flies by hand; with a page to be read, a glimpse of where that goes on)
-    S.k = fight.on || fight.dark || pass || coming || cut.on || mode === 'dive' || mode === 'inside' || (weather.taking || relics.taking) ? 0 : (by ? 1 : 0.5) * ramp(d, reach * 0.5, reach * 1.15) * (track.count && track.near < 430 ? 0.35 : 1);
+    S.k = fight.on || fight.dark || pass || coming || cut.on || mode === 'dive' || mode === 'inside' || (weather.taking || relics.taking) ? 0 : (by ? 1 : 0.5) * Math.max(by ? 0.3 : 0, ramp(d, reach * 0.5, reach * 1.15)) * (track.count && track.near < 430 ? 0.35 : 1);
   }
   trail.door = { c: GATE.c, r: GATE.r, up: null };
   const sight = make('div', 'sight', '<i></i>', { 'aria-hidden': 'true' });
@@ -3921,10 +3922,11 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       const hits = (b) => over(b) || !o.out && discs.some((q) => q !== o && q.d < o.d && Math.hypot(clamp(q.x, b[0], b[2]) - q.x, clamp(q.y, b[1], b[3]) - q.y) < q.R + 8);
       let box = fit(l0), mute = hits(box);
       if (mute && !o.out) { const other = fit(o.mx + o.s / 2 - w); if (!hits(other)) { box = other; mute = false; } }
-      // (where the story goes on is always told by name: with no room there over its pointer; or
-      // under its frame, or over the guide, when that is right before it)
-      if (mute && o.next) {
-        for (const y of o.out ? [-52 - h] : [guide.on ? Math.min(0, guide.y - guide.h * 0.57 - h - 8 - t0) : 0, h + o.s + 16]) {
+      // (where the story goes on is always told by name: under its frame, for there is a light over
+      // it; and with no room there over that, or over the guide, when it is right before it)
+      if (o.next && (mute || !o.out)) {
+        mute = true;
+        for (const y of o.out ? [-56 - h] : [h + o.s + 16, 0, guide.on ? Math.min(0, guide.y - guide.h * 0.57 - h - 8 - t0) : 0]) {
           low = y; t = t0 + low;
           const q = [fit(l0), fit(o.mx - w / 2), fit(o.mx + o.s / 2 - w)].find((b) => !hits(b));
           if (q) { box = q; mute = false; break; }

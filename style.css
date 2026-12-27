@@ -1992,12 +1992,42 @@ html[data-sound="on"] .sound-bars i {
 
 /* where the story goes on: the one of them that asks to be come to */
 .mark.is-next .mark-tag {
-  font-size: calc(var(--t-label) * 1.12);
+  display: grid;
+  grid-auto-flow: column;
+  gap: 1px 12px;
+  align-items: baseline;
+  justify-items: start;
+  justify-content: start;
 }
 
 .mark.is-next .mark-tag b {
+  display: contents;
   color: var(--foam);
-  font-weight: 600;
+  font: 600 calc(var(--t-label) * 1.5) / 1.1 var(--font-sans);
+  letter-spacing: 0.02em;
+}
+
+.mark.is-next .mark-tag em {
+  grid-row: 1;
+  grid-column: 1 / -1;
+  font: 500 calc(var(--t-label) * 0.8) / 1.3 var(--font-mono);
+  letter-spacing: 0.14em;
+}
+
+.has-flight .flight-hud .marks .mark.is-next .mark-tag {
+  padding: 5px 13px 5px 12px;
+  background: linear-gradient(90deg, var(--amber) 2px, transparent 2px), linear-gradient(90deg, rgba(4, 7, 14, 0.80), rgba(4, 7, 14, 0.58));
+  clip-path: none;
+  text-align: left;
+}
+
+.mark.is-next.is-out .mark-tag {
+  top: 24px;
+  grid-auto-flow: row;
+}
+
+.mark.is-next.is-out .mark-tag em {
+  grid-column: 1;
 }
 
 /* what is no part of it, only there to be found: seen, not pressed on anyone */
