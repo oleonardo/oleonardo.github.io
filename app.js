@@ -1167,6 +1167,13 @@
           wake();
           panel.wake();
         };
+        // (where the story goes on: its area in the menu, and its stop on the rail of that)
+        f.onNext = (o) => {
+          el.navLinks.forEach((a) => a.toggleAttribute('data-next', !!o && a.dataset.nav === o.id));
+          el.rail.forEach((n, i) => n.toggleAttribute('data-next', !!o && o.id === 'historia' && o.i === i));
+          el.stops.forEach((n, i) => n.toggleAttribute('data-next', !!o && o.id === 'ai-governada' && o.i === i));
+        };
+        f.onNext(f.next);
         f.onPlace = (o) => {
           const y = Math.min(o.top(), doc.scrollHeight - layout.vh);
           if (Math.abs(y - window.scrollY) > 1) window.scrollTo({ top: y, behavior: 'instant' });

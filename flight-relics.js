@@ -5,7 +5,9 @@
 // taken avatar-gain.js's; here is what else is seen of it: the cores and their light, the two
 // agents, the shield, the lance, the rings.)
 //
-// All of it is teal: that is the colour of the agents, and of the guide's own core.
+// All of it is teal: that is the colour of the agents, and of the guide's own core. None of it is
+// what one is there for: a signal is seen from near by, and only then does it call (NEAR); what is
+// seen from anywhere is where the story goes on (flight-lead.js).
 import * as THREE from 'three';
 import { STREAK } from './flight-shots.js';
 import { GATE, TRACK, out } from './flight-map.js';
@@ -21,6 +23,8 @@ const damp = (k, dt) => 1 - Math.exp(-k * dt);
 const mix = (a, b, k) => a + (b - a) * k;
 
 // key: what it is called in flight.js; h: which of the model's hearts is in it
+// How near one has to be for a signal to be seen at all, and for all of it to be there (units).
+export const NEAR = [760, 430];
 export const RELICS = [['guard', 4], ['thrust', 0], ['chain', 3], ['search', 1], ['agents', 2]].map(([key, h]) => ({ ...stage(key), h }));
 
 // Where they are: one by each area, off its road, clear of the zones of the places. (By the
@@ -35,8 +39,8 @@ export function relicSpots(voyage) {
 // ---------------------------------------------------------------------------
 // Light, drawn
 // ---------------------------------------------------------------------------
-// A glow that faces us, never smaller than can be seen: a core's, from afar, with a ring that
-// goes out from it now and then.
+// A glow that faces us, never smaller than can be seen: a core's, with a ring that goes out from
+// it now and then.
 const GLOW_VS = `
 attribute vec4 aAt;  // where, and how bright
 attribute vec4 aHow; // its dice; how large (units); and at least (px); whether it calls (0..1)
@@ -284,7 +288,9 @@ export function createRelics({ scene, time, low, kit, shots }) {
       C.on += ((S.on && !C.got && !C.hid && !taken ? 1 : 0) - C.on) * damp(taken || C.got ? 14 : 2.4, dt);
       if (C.on < 3e-3) C.on = 0;
       if (!C.got && !C.hid && (!near || C.c.distanceTo(S.eye) < near.c.distanceTo(S.eye))) near = C;
-      glow(C.i, C.c, C.on, C.special ? 44 : 26, C.special ? 42 : 30, 1);
+      // (the core for its chest is what the track was flown for: that is seen from all of it)
+      const seen = C.special ? 1 : 1 - ramp(C.c.distanceTo(S.eye), NEAR[1], NEAR[0]);
+      glow(C.i, C.c, C.on * seen * (C.special ? 1 : 0.8), C.special ? 44 : 20, C.special ? 42 : 15, C.special ? 1 : 0.75);
     }
     if (S.on && !asked && near) bring();
     if (T.i >= 0 && T.hand) handed(dt, S); else if (rig) { if (T.i >= 0) opening(dt, S); else hang(near, S, t); } else if (T.i >= 0) { T.t += dt; if (T.t > 0.5) { const i = T.i; T.i = -1; cores[i].got = true; if (on.got) on.got(i); } }

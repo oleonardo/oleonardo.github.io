@@ -18,7 +18,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeHolo, makeCinema } from './avatar-holo.js';
 import { makeRepulse } from './avatar-repulse.js';
-import { makeEvolution, castOf } from './avatar-evo.js';
+import { makeEvolution } from './avatar-evo.js';
 import { makeBoots } from './avatar-boots.js';
 import { makeNova } from './avatar-nova.js';
 import { makeHit, makeSwirl } from './avatar-hit.js';
@@ -2991,8 +2991,6 @@ export async function start({ reduced = false } = {}) {
     // (the show goes on to the open case: its video is the guide's to start, see perchBlast)
     perching: () => !!(trans && trans.kind === 'case'),
     beginSend,
-    // (so many places on its skin, in its own heights from its middle: flight-weather.js)
-    cast(n) { root.updateMatrixWorld(true); const list = []; model.traverseVisible((o) => { if (o.isMesh && !o.isSkinnedMesh && /^(Suit|Gold|Steel|Under|Eye|Line|Black)$/.test(o.material.name)) list.push(o); }); if (jet.boots) list.push(...jet.boots.solid().filter((q) => /^(Suit|Gold|Steel|Under|Line)$/.test(q.material.name))); return list.length ? castOf(list, new THREE.Matrix4().copy(model.matrixWorld).invert(), modelH, n) : null; },
     fire() {
       sfx('transmit');
       if (sending() && trans.phase !== 'in') {

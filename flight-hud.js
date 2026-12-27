@@ -101,7 +101,7 @@ export function createPanel({ space, bar }) {
   const made = kit.load('bits').then((B) => {
     node = (n) => B.nodes.find((x) => x.name === n).geo;
     P.line = sheet(WAY_FS, { uB: { value: 0 }, uJ: { value: new THREE.Vector2(2, 2) } }, 2);
-    P.studs = links.map(() => ({ gem: piece(node('gem'), [0.5, 0.5], B.k), lit: 0, hot: 0, want: 0, turn: 0 }));
+    P.studs = links.map(() => ({ gem: piece(node('gem'), [0.5, 0.5], B.k), lit: 0, hot: 0, want: 0, turn: 0, next: 0 }));
     P.helm = piece(node('helm'), [0.5, 0.5], B.k);
     // his mark, and how loud it is
     P.mark = piece(node('mark'), [1.05, 0.5], B.k);
@@ -175,17 +175,21 @@ export function createPanel({ space, bar }) {
   }
 
   // ---------- a moment of it ----------
-  let lampT = 0;
+  let lampT = 0, callT = 0;
   function step(dt) {
     if (!ready || !size.w) return;
-    let move = 0, lampMove = 0;
+    let move = 0, lampMove = 0, calls = false;
     const go = (o, k, to, sp) => { const d = to - o[k]; if (Math.abs(d) < 1e-3) { o[k] = to; return; } o[k] += d * damp(sp, dt); move = 1; };
     P.studs.forEach((S, i) => {
       const a = links[i], here = a.getAttribute('aria-current') === 'true';
       go(S, 'lit', here ? 1 : a.classList.contains('is-past') ? 0.62 : 0, 6);
       go(S, 'hot', here ? 1 : S.want, 9);
       go(S, 'turn', S.want ? 1 : 0, 7);
+      // (the story goes on in that one: it breathes)
+      go(S, 'next', !here && a.hasAttribute('data-next') ? 1 : 0, 4);
+      calls = calls || S.next > 0.01;
     });
+    if (calls && (callT += dt) > 0.05) { callT = 0; dirty = Math.max(dirty, 1); }
     const on = doc.dataset.sound === 'on';
     if (P.key) {
       go(P.key, 'hot', Math.max(on ? 0.9 : 0, P.key.want * 0.8), 9);
@@ -217,13 +221,13 @@ export function createPanel({ space, bar }) {
     lit.uB.value = clamp01((ship.x - way.x0) / way.L);
     const R = pods[1].box, t = clock.value;
     P.studs.forEach((S) => {
-      const u = (small ? 11 : 12) * (1 + 0.34 * (S.hot > S.lit ? 0.5 * S.hot : S.lit > 0.62 ? (S.lit - 0.62) / 0.38 : 0));
+      const call = S.next * (0.5 + 0.5 * Math.sin(t * 2.6)), u = (small ? 11 : 12) * (1 + 0.20 * call + 0.34 * (S.hot > S.lit ? 0.5 * S.hot : S.lit > 0.62 ? (S.lit - 0.62) / 0.38 : 0));
       S.gem.position.set(S.x, S.y, 0.3);
       S.gem.rotation.set(0, 0, (S.turn * Math.PI) / 2);
       whole(S.gem, u);
       const G = S.gem.userData.U;
-      G.uLit.value = 0.035 + 0.62 * S.lit + 0.30 * S.hot;
-      G.uHot.value = 0.5 * S.hot * S.lit;
+      G.uLit.value = 0.035 + 0.62 * S.lit + 0.30 * S.hot + 0.70 * call;
+      G.uHot.value = 0.5 * S.hot * S.lit + 0.35 * call;
     });
     // (a sector with no stop of its own here: just before the first there is)
     const first = way.first || 0, hx = X(R.x + Math.max(ship.x, first - 11)), hy = Y(way.top);

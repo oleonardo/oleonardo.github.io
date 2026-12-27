@@ -4,8 +4,8 @@
 //
 //   neural  a storm of ions: a great wheel of dark cloud turning round an eye, lightning in it
 //   wings   the solar wind: curtains of light, and a stream that carries along whoever is in it
-//   gen     a fog of noise: grain and nothing else, till near its middle the noise falls into
-//           place, and is him, as tall as a tower
+//   gen     a fog of noise: grain and nothing else, till it is looked at; then the noise falls into
+//           place and is him, his own face, as tall as a tower, that says something and goes
 //
 // The clouds are looked through a step at a time (a volume, not a picture of one), smaller than
 // the screen, and laid back into the scene at the depth they are at (see draw, and lay).
@@ -410,27 +410,45 @@ uniform vec3 uT0, uT1;
 void main() { gl_FragColor = vec4(mix(uT0, uT1, step(0.72, vA.y)) * vA.x * (0.35 + 0.65 * fract(vA.y * 9.0)) * (0.55 + 0.45 * vL), 1.0); }
 `;
 
-// Him, out of the noise: where each point of him is, and how near it is to being there.
+// Him, out of the noise: his own video (assets/whoiam-face.mp4: at the left of it he is, at the
+// right how much of each place is him), given a head's depth. Twice over: as so many points, which
+// are the noise till they fall into place, and as a skin of light over them.
+const HEAD = `
+float bump(vec2 p, vec2 c, vec2 r) { vec2 q = (p - c) / r; return exp(-dot(q, q)); }
+// (the skull, brow, nose, chin, by where they are in the clip; and the chest under it)
+float deep(vec2 p) {
+  vec2 h = (p - vec2(0.5, 0.56)) / vec2(0.265, 0.42);
+  return 0.30 * exp(-dot(h, h) * 0.85) + 0.050 * bump(p, vec2(0.507, 0.475), vec2(0.040, 0.075)) + 0.014 * bump(p, vec2(0.5, 0.65), vec2(0.13, 0.035))
+    - 0.016 * (bump(p, vec2(0.394, 0.575), vec2(0.045, 0.035)) + bump(p, vec2(0.612, 0.575), vec2(0.045, 0.035))) + 0.022 * bump(p, vec2(0.5, 0.19), vec2(0.09, 0.06))
+    + 0.12 * bump(p, vec2(0.5, -0.06), vec2(0.42, 0.18));
+}`;
+const FACE = `
+uniform sampler2D uFace;
+float h1(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+vec3 skin(vec2 p) { vec3 c = texture2D(uFace, vec2(clamp(p.x, 0.003, 0.997) * 0.5, p.y)).rgb; return c * c * (0.35 + 0.65 * c); }
+float part(vec2 p) { vec2 k = smoothstep(vec2(0.0), vec2(0.015), p) * smoothstep(vec2(0.0), vec2(0.015), 1.0 - p); return texture2D(uFace, vec2(0.5 + clamp(p.x, 0.003, 0.997) * 0.5, p.y)).g * k.x * k.y; }`;
 const FORM_VS = `
 attribute vec4 aD; // dice
-attribute float aL; // whether it is of its light
 uniform vec3 uC;
-uniform float uTall, uSize, uSpread, uForm, uTime, uPx, uK, uYaw, uFall;
+uniform mat3 uTurn;
+uniform float uTall, uSize, uSpread, uForm, uTime, uPx, uK, uFall, uSkin, uDim, uFail;
 uniform vec3 uTo; // (what he falls into)
 varying vec3 vC;
+${HEAD}${FACE}
 vec3 h3(float n) { return fract(sin(vec3(n, n + 1.7, n + 5.3)) * 43758.5453) * 2.0 - 1.0; }
 void main() {
+  vec2 q = position.xy;
+  float is = smoothstep(0.35, 0.65, part(q)) * smoothstep(0.02, 0.16, q.y + 0.05 * (aD.y - 0.5));
   // (a step of it at a time, as such a thing is made: the noise is thrown again at each, less
   // of it every time)
-  float my = smoothstep(0.0, 1.0, clamp(uForm * 1.7 - aD.x * 0.7, 0.0, 1.0));
+  float my = smoothstep(0.0, 1.0, clamp(uForm * 1.7 - aD.x * 0.7, 0.0, 1.0)) * is;
   float tick = floor(uTime * 11.0 + aD.y * 11.0);
   vec3 far = h3(aD.z * 77.0 + tick * 0.0137 * (1.0 - my));
-  far = far * uSpread * (0.35 + 0.65 * aD.w);
-  float c = cos(uYaw), s = sin(uYaw);
-  vec3 t = vec3(c * position.x + s * position.z, position.y, -s * position.x + c * position.z) * uTall;
-  vec3 jit = h3(aD.y * 31.0 + tick) * uSpread * 0.10 * (1.0 - my) * (1.0 - my) + h3(aD.y * 17.0 + tick) * uTall * 0.0035;
+  far = far * uSpread * (0.35 + 0.65 * aD.w) + vec3(0.0, uTall * 0.5, 0.0);
+  vec3 t = uTurn * vec3(q.x - 0.5, q.y, deep(q) - 0.10) * uTall;
+  vec3 jit = h3(aD.y * 31.0 + tick) * uSpread * 0.10 * (1.0 - my) * (1.0 - my) + h3(aD.y * 17.0 + tick) * uTall * (0.0035 + 0.05 * uFail * step(0.90, aD.w));
   vec3 p = uC + mix(far, t, my * my) + jit;
-  // (and at the end all of it down into him, who has come for it)
+  // (and at the end all of it down into the guide, that has come for it)
   float g = clamp(uFall * 1.8 - aD.w * 0.8, 0.0, 1.0);
   g = g * g;
   float a = g * (3.0 + 5.0 * aD.x);
@@ -441,14 +459,91 @@ void main() {
   gl_Position = projectionMatrix * v;
   float d = max(1.0, -v.z);
   gl_PointSize = clamp(uPx * (0.34 + 0.30 * aD.y) * (1.0 + 0.8 * my) * uSize / d, 1.3, 7.0) * (d < 1.5 ? 0.0 : 1.0);
-  vec3 cold = vec3(0.52, 0.60, 0.68) * (0.35 + 0.65 * aD.y), his = mix(vec3(0.10, 0.70, 0.60), vec3(0.62, 1.0, 0.94), aD.x * aD.x);
-  his = mix(his, vec3(1.5, 2.2, 2.1), aL);
-  vC = mix(cold * 0.75, his * 1.55, my) * uK * smoothstep(3.0, 22.0, d) * (1.0 - 0.7 * g);
+  vec3 cold = vec3(0.52, 0.60, 0.68) * (0.35 + 0.65 * aD.y) * 0.75 * (1.0 - 0.6 * uForm), own = skin(q);
+  vec3 his = mix(own * 2.4, vec3(0.10, 0.62, 0.54) * (0.10 + 2.2 * dot(own, vec3(0.30, 0.59, 0.11))), 0.45);
+  vC = uDim * mix(cold, his * (1.0 - 0.62 * uSkin * (1.0 - g)), my) * uK * smoothstep(3.0, 22.0, d) * (1.0 - 0.7 * g);
 }
 `;
 const FORM_FS = `
 varying vec3 vC;
 void main() { vec2 q = gl_PointCoord * 2.0 - 1.0; float r = dot(q, q); if (r > 1.0) discard; gl_FragColor = vec4(vC * (1.0 - r) * (1.0 - r), 1.0); }
+`;
+const SKIN_VS = `
+uniform vec3 uC;
+uniform mat3 uTurn;
+uniform float uTall;
+varying vec2 vUv;
+varying vec3 vN, vV;
+${HEAD}
+void main() {
+  vUv = uv;
+  float e = 0.012, d = deep(uv);
+  vec3 n = normalize(vec3(-(deep(uv + vec2(e, 0.0)) - d) / e, -(deep(uv + vec2(0.0, e)) - d) / e, 1.0));
+  vec4 v = viewMatrix * vec4(uC + uTurn * vec3(uv.x - 0.5, uv.y, d - 0.10) * uTall, 1.0);
+  vN = mat3(viewMatrix) * uTurn * n;
+  vV = -v.xyz;
+  gl_Position = projectionMatrix * v;
+}
+`;
+const SKIN_FS = `
+precision highp float;
+uniform float uForm, uTime, uK, uSkin, uSlip, uRule, uFail, uWink;
+varying vec2 vUv;
+varying vec3 vN, vV;
+${FACE}
+float vn(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(h1(i), h1(i + vec3(1, 0, 0)), f.x), mix(h1(i + vec3(0, 1, 0)), h1(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(h1(i + vec3(0, 0, 1)), h1(i + vec3(1, 0, 1)), f.x), mix(h1(i + vec3(0, 1, 1)), h1(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+void main() {
+  const vec3 teal = vec3(0.12, 0.72, 0.62);
+  vec2 p = vUv;
+  float beat = floor(uTime * 14.0), tick = floor(uTime * 11.0), slow = floor(uTime * 5.0);
+  // (never quite there, the way such a thing makes up what it has not got: he sways as if seen
+  // through heat, is torn in slices, and pieces of him are a little out of their place)
+  p += vec2(sin(p.y * 11.0 + uTime * 1.9) + 0.6 * sin(p.y * 27.0 - uTime * 3.1), 0.5 * sin(p.x * 9.0 - uTime * 1.3)) * 0.0050 * (0.4 + uFail);
+  float cut = floor(p.y * 30.0 + 3.0 * h1(vec3(slow, 1.0, 2.0)));
+  p.x += (h1(vec3(cut, beat, 3.0)) - 0.5) * step(1.0 - 0.30 * (uSlip + 0.35 * uFail), h1(vec3(cut, beat, 9.0))) * (0.05 + 0.22 * uSlip);
+  vec2 cell = floor(p * vec2(13.0, 17.0));
+  float lot = h1(vec3(cell, slow));
+  p += (vec2(h1(vec3(cell, slow + 3.0)), h1(vec3(cell, slow + 5.0))) - 0.5) * step(1.0 - 0.16 * uFail, lot) * 0.055;
+  // (and there is another of him, that lags and drifts)
+  vec2 off = vec2(sin(uTime * 0.9) + 0.4 * sin(uTime * 2.3), 0.5 * cos(uTime * 0.7)) * (0.022 + 0.050 * uFail) + vec2(0.012, 0.0);
+  float is = part(p), too = part(p + off), three = part(p - off * 0.7);
+  if (max(is, max(too, three)) < 0.01) discard;
+  // as such a picture is made: nothing but noise, in large grains and then in finer ones, and at
+  // every step of it less noise and more of him
+  float st = clamp(uForm, 0.0, 1.0), fine = floor(mix(34.0, 150.0, st * st));
+  vec2 sq = floor(p * fine);
+  float n = h1(vec3(sq, tick)), there = smoothstep(0.0, 0.30, st * 1.35 - 0.35 * h1(vec3(floor(p * 40.0), 5.0)) - 0.10), k = smoothstep(0.30, 0.92, st);
+  // what is missing: the fog goes through him, in shreds; a piece here and there is only noise
+  // again, or gone. (His eyes and mouth hold out the longest: he is to be known)
+  float hold = exp(-dot((p - vec2(0.5, 0.50)) / vec2(0.21, 0.23), (p - vec2(0.5, 0.50)) / vec2(0.21, 0.23)));
+  float rag = 0.62 * vn(vec3(p * vec2(4.2, 5.6) + vec2(uTime * 0.16, uTime * 0.10), uTime * 0.30)) + 0.27 * vn(vec3(p * 14.0, uTime * 0.8)) + 0.11 * h1(vec3(floor(p * 90.0), tick));
+  float gone = smoothstep(0.0, 0.10, rag + 0.26 * hold - mix(0.36, 0.56, uFail));
+  float bad = step(1.0 - 0.10 * uFail - 0.05, h1(vec3(cell, slow + 11.0))) * (1.0 - 0.75 * hold), out1 = step(1.0 - 0.09 * uFail, h1(vec3(cell, slow + 17.0))) * (1.0 - hold);
+  vec2 sp = vec2(0.0030 + 0.006 * uFail + 0.02 * uSlip, 0.0), coarse = mix((sq + 0.5) / fine, p, smoothstep(0.55, 0.95, st));
+  vec3 c = vec3(skin(coarse + sp).r, skin(coarse).g, skin(coarse - sp).b);
+  float lum = dot(c, vec3(0.30, 0.59, 0.11)), face = clamp(dot(normalize(vN), normalize(vV)), 0.0, 1.0), rim = pow(1.0 - face, 2.0);
+  float o = 0.010, near = part(p + vec2(o, 0.0)) + part(p - vec2(o, 0.0)) + part(p + vec2(0.0, o)) + part(p - vec2(0.0, o)), edge = is * clamp(1.0 - near * 0.25, 0.0, 1.0);
+  // his own colours, in the light he is made of
+  vec3 col = mix(c * 1.02, teal * (lum * 2.1 + 0.03), 0.38) * (0.66 + 0.42 * face) + teal * (rim * 0.42 + edge * 0.45);
+  float rule = 0.5 + 0.5 * sin((vUv.y * 84.0 - uTime * 2.0) * 6.2832);
+  col *= 1.0 - 0.40 * uRule * rule;
+  float roll = exp(-pow((fract(uTime * 0.23) * 1.6 - 0.3 - vUv.y) * 9.0, 2.0));
+  col *= (1.0 + 0.55 * roll) * (0.94 + 0.06 * sin(uTime * 41.0) * sin(uTime * 13.7));
+  vec3 noise = mix(vec3(0.30, 0.36, 0.40), teal, 0.5 * h1(vec3(sq, tick + 7.0))) * n * n * 0.9;
+  col = mix(noise, col, k * (1.0 - 0.85 * bad));
+  // (the foot of him comes apart into the fog)
+  float foot = smoothstep(0.02, 0.24, p.y + 0.07 * (h1(vec3(floor(p * 44.0), floor(uTime * 9.0))) - 0.5)) * smoothstep(0.50, 0.33, abs(p.x - 0.5));
+  float all = foot * there * uSkin * uK * uWink, a = is * gone * (1.0 - out1) * all;
+  // (the others of him are only light, and seen where he is not as well)
+  vec3 l2 = vec3(0.30, 0.59, 0.11), echo = teal * dot(skin(p + off), l2) * too * 1.15 + vec3(0.34, 0.44, 0.62) * dot(skin(p - off * 0.7), l2) * three * 0.60;
+  echo *= (0.16 + 0.42 * uFail) * k * (1.0 - 0.55 * a) * (1.0 - 0.5 * rule) * mix(0.35, 1.0, gone);
+  gl_FragColor = vec4(col * a + echo * all, a * 0.80);
+}
 `;
 
 // ---------------------------------------------------------------------------
@@ -642,32 +737,86 @@ export function createWeather({ scene, time, sun, low, kit, relics, noise, tri, 
   const GRIT = [[[0.44, 0.60, 1.0], [0.95, 0.97, 1.0], 1.3], [[1.0, 0.55, 0.18], [1.0, 0.86, 0.60], 1.25], [[0.52, 0.56, 0.60], [0.80, 0.84, 0.88], 0.75]];
 
   // ---------- him, out of the noise ----------
-  // (as tall as a mountain: he is what one steers by, from the far end of the road)
-  const NF = low ? 7000 : 26000, FZ = zones[2], TALL = 400, SIZE = 2.6;
-  const FU = { uC: { value: FZ.c }, uTall: { value: TALL }, uSize: { value: SIZE }, uSpread: { value: FZ.r * 0.42 }, uForm: { value: 0 }, uTime: time, uPx: { value: 800 }, uK: { value: 0 }, uYaw: { value: 0 }, uFall: { value: 0 }, uTo: { value: new V3() } };
+  // There is nothing in the fog but noise, till it is looked at: then it falls into place and is
+  // his face, as tall as a tower and never quite right, that says something and goes; and comes again with the next
+  // thing, for as long as it is looked at and what hangs there has not been taken.
+  const NF = low ? 7000 : 26000, FZ = zones[2], TALL = [430, 680], SIZE = 3.4;
+  const FU = { uC: { value: new V3().copy(FZ.c) }, uTurn: { value: new THREE.Matrix3() }, uFace: { value: null }, uTall: { value: TALL[1] }, uSize: { value: SIZE }, uSpread: { value: FZ.r * 0.42 }, uForm: { value: 0 }, uSkin: { value: 0 }, uSlip: { value: 0 }, uRule: { value: 1 }, uFail: { value: 0.5 }, uWink: { value: 1 }, uTime: time, uPx: { value: 800 }, uK: { value: 0 }, uFall: { value: 0 }, uDim: { value: 1 }, uTo: { value: new V3() } };
   const form = (() => {
     const g = new THREE.BufferGeometry(), d = new Float32Array(NF * 4), p = new Float32Array(NF * 3);
     for (let i = 0; i < d.length; i++) d[i] = rnd();
-    // (till it is known what he looks like: a ball)
-    for (let i = 0; i < NF; i++) { any1(a).multiplyScalar(0.3).toArray(p, i * 3); }
+    // (where he is in the clip, more or less: his head, and his shoulders. Which of them are on him
+    // the clip itself says)
+    for (let i = 0; i < NF; i++) {
+      let x, y;
+      do { x = rnd(); y = rnd(); } while (Math.hypot((x - 0.5) / 0.30, (y - 0.58) / 0.46) > 1 && y > 0.30 - 0.4 * Math.abs(x - 0.5));
+      p[i * 3] = x;
+      p[i * 3 + 1] = y;
+    }
     g.setAttribute('position', new THREE.BufferAttribute(p, 3));
     g.setAttribute('aD', new THREE.BufferAttribute(d, 4));
-    g.setAttribute('aL', new THREE.BufferAttribute(new Float32Array(NF), 1));
-    const m = new THREE.Points(g, new THREE.ShaderMaterial({ vertexShader: FORM_VS, fragmentShader: `precision highp float;\n${FORM_FS}`, uniforms: FU, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending }));
+    const m = new THREE.Points(g, new THREE.ShaderMaterial({ vertexShader: FORM_VS, fragmentShader: `precision highp float;\n${FORM_FS}`, uniforms: FU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     m.frustumCulled = m.visible = false;
-    m.renderOrder = 14; // (through the fog, that is: it is lit from in there)
+    m.renderOrder = 14; // (over the fog, that is: he is lit from in there)
     scene.add(m);
     return m;
   })();
-  let known = false, yawK = 0;
-  // (his shape, as points, each in his own heights from his middle: avatar-scene.js has it)
-  function shape() {
-    const him = window.avatarGuide, P1 = him && him.cast ? him.cast(NF) : null;
-    if (!P1) return;
-    form.geometry.attributes.position.array.set(P1.p);
-    form.geometry.attributes.aL.array.set(P1.lit);
-    form.geometry.attributes.position.needsUpdate = form.geometry.attributes.aL.needsUpdate = true;
-    known = true;
+  const face = (() => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, low ? 40 : 72, low ? 40 : 72), new THREE.ShaderMaterial({ vertexShader: SKIN_VS, fragmentShader: SKIN_FS, uniforms: FU, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }));
+    m.frustumCulled = m.visible = false;
+    m.renderOrder = 13.5;
+    scene.add(m);
+    return m;
+  })();
+  // What he says, a phrase at a time (s, in the clip): from where, till where; and by when he is
+  // on his way out again (the clip is a little shorter than what is said in it).
+  const SAYS = [[0.12, 2.66, 2.62], [3.26, 5.84, 5.74], [6.08, 8.20, 7.36]], COMES = 1.35, GOES = 1.0, WAITS = 3.4;
+  //   how  'off', 'come', 'say', 'go'   t  for how long   n  which phrase   at  how far the clip is
+  //   seen  for how long he has been looked at (less than none: for how long he has not been)
+  const M = { how: 'off', t: 0, n: 0, at: 0, seen: 0, wait: 0, told: false, clip: null, next: 1, fail: 0, wink: 0, yaw: 0, pitch: 0, set: false };
+  function fetchHim() {
+    const v = document.createElement('video');
+    Object.assign(v, { muted: true, defaultMuted: true, loop: true, playsInline: true, preload: 'auto' });
+    v.setAttribute('playsinline', '');
+    // (all of it at once: each phrase is gone to by itself, and not every server gives a part of a file)
+    const src = 'assets/whoiam-face.mp4';
+    fetch(src).then((r) => (r.ok ? r.blob() : Promise.reject(r.status))).then((b1) => { v.src = URL.createObjectURL(b1); }).catch(() => { v.src = src; });
+    const x = new THREE.VideoTexture(v);
+    x.colorSpace = THREE.NoColorSpace; // (read as it is: the shader makes light of it)
+    FU.uFace.value = x;
+    M.clip = v;
+  }
+  const roll1 = (on1) => { const v = M.clip; if (!v || v.paused !== on1) return; if (!on1) { v.pause(); return; } const p = v.play(); if (p && p.catch) p.catch(() => {}); };
+  function be(how) { M.how = how; M.t = 0; }
+  // looked: whether he is; came: what hangs there is being taken
+  function stepHim(dt, looked, came) {
+    const Y = SAYS[M.n], lead = Math.min(0.5, Y[0]);
+    M.seen = looked ? Math.max(0, M.seen) + dt : Math.min(0, M.seen) - dt;
+    M.wait -= dt;
+    M.t += dt;
+    let want = 0;
+    if (came) { if (M.how !== 'off' && M.how !== 'go' && on.hush) on.hush(); M.how = 'off'; M.wait = WAITS; want = 1; }
+    else if (M.how === 'off') {
+      if (M.seen > 0.2 && M.wait < 0 && M.clip && M.clip.readyState >= 2) { be('come'); M.told = false; M.at = Y[0] - lead; M.clip.currentTime = M.at; if (on.comes) on.comes(true); } else if (M.t > 0.4) roll1(false);
+    } else if (M.how === 'go') { if (M.t > GOES) be('off'); }
+    else {
+      want = 1;
+      // (he is moving already as the last of the noise goes, and speaks once he is there)
+      if (M.how === 'say' || M.t > COMES - lead) { roll1(true); M.at += dt; }
+      if (!M.told && M.at >= Y[0] && (M.clip.currentTime >= Y[0] - 0.03 || M.at > Y[0] + 0.4)) { M.told = true; M.at = Y[0]; be('say'); if (on.says) on.says(M.n, FZ.d, Y[1] - Y[0]); }
+      const done = M.told && M.at > Y[2], lost = M.seen < -0.55;
+      if (done || lost) { be('go'); M.wait = done ? GOES + WAITS : GOES + 0.8; if (done) M.n = (M.n + 1) % SAYS.length; else if (on.hush) on.hush(); if (on.comes) on.comes(false); want = 0; }
+    }
+    const F1 = FU.uForm, d1 = want - F1.value;
+    F1.value = came ? F1.value + d1 * damp(6, dt) : F1.value + Math.sign(d1) * Math.min(Math.abs(d1), dt / (d1 > 0 ? COMES : GOES));
+    // (made up, all of it, and it shows: it fails a little all the time, and every so often a good
+    // deal; and is not there at all for the blink of an eye)
+    if ((M.next -= dt) < 0) { M.next = 0.35 + 1.5 * Math.random(); M.fail = 0.55 + 0.45 * Math.random(); FU.uSlip.value = Math.max(FU.uSlip.value, 0.25 + 0.5 * Math.random()); if (Math.random() < 0.45) M.wink = 0.05 + 0.09 * Math.random(); }
+    M.fail *= 1 - damp(2.6, dt);
+    M.wink -= dt;
+    FU.uFail.value += (0.34 + 0.10 * Math.sin(time.value * 1.7) + 0.66 * M.fail - FU.uFail.value) * damp(14, dt);
+    FU.uWink.value += ((M.wink > 0 ? 0.12 : 1) - FU.uWink.value) * damp(M.wink > 0 ? 60 : 24, dt);
+    FU.uSlip.value += ((M.how === 'come' ? 0.5 * (1 - F1.value) : M.how === 'go' ? 0.7 : 0) - FU.uSlip.value) * damp(7, dt);
   }
 
   // ---------- the cores ----------
@@ -710,7 +859,7 @@ export function createWeather({ scene, time, sun, low, kit, relics, noise, tri, 
   const HIT = 2.02, END = 5.2;
   const T = { i: -1, t: 0, hand: false, told: false, // (hand: it goes there by its hands, drawn with it: avatar-gain.js)
     rel: new V3(), at: new V3(), arc: 0 };
-  const on = { got: null, thunder: null, hit: null };
+  const on = { got: null, thunder: null, hit: null, says: null, hush: null, comes: null };
   function take(i, ship, hand = false) {
     T.hand = hand;
     Object.assign(T, { i, t: 0, told: false, arc: 0 });
@@ -815,27 +964,45 @@ export function createWeather({ scene, time, sun, low, kit, relics, noise, tri, 
       GU.uAspect.value = S.aspect;
     }
 
-    // him, out of the noise, the nearer he himself is to him; and turned to him
-    const F = zones[2], came = T.i === 2 ? 1 : 0;
-    FU.uK.value = F.k * (F.got && !came ? 0 : 1) * (came ? 1 - ramp(T.t, HIT + 0.1, HIT + 0.5) : 1) * ramp(S.on, 0.55, 0.95) * (1 - ramp(F.d, 4200, 5600)) * ramp(S.eye.distanceTo(TRACK.end.p), 420, 760); // (he is drawn over everything: not where the cradle of the training track stands before him)
+    // him, out of the noise: in the very middle of the fog, on the far side of what hangs there,
+    // whichever that is, and turned to who looks
+    const F = zones[2], came = T.i === 2 ? 1 : 0, out1 = ramp(F.d, 260, 900), tall = mix(TALL[0], TALL[1], out1);
+    a.subVectors(F.c, S.eye);
+    const flat = Math.max(1, Math.hypot(a.x, a.z));
+    // (his eyes a little over the middle, from afar a little more: the guide is right in it, for who
+    // flies there, and as large as he is)
+    const back = tall * mix(1.15, 0.12, out1);
+    if (!came) FU.uC.value.set(F.c.x + (a.x / flat) * back, F.c.y - tall * 0.47 + 75 * ramp(F.d, 1300, 2300), F.c.z + (a.z / flat) * back);
+    b.copy(FU.uC.value);
+    b.y += tall * 0.56;
+    c.subVectors(b, S.eye);
+    const off = c.length(), ang = Math.acos(Math.min(1, Math.max(-1, c.dot(S.ahead) / Math.max(1, off))));
+    if (!M.clip && S.by && !F.got && F.d < 3800) fetchHim();
+    // (from the road only looked right at; from near, anywhere before one)
+    const looked = !!S.by && !F.got && !came && T.i < 0 && F.d < 3000 && off > 70 && ang < mix(0.50, 0.21, ramp(F.d, 800, 2200)) * (M.seen > 0 ? 1.3 : 1);
+    if (S.on > 0.01 || M.how !== 'off' || came) stepHim(dt, looked, came);
+    const there = F.k * (F.got && !came ? 0 : 1) * (came ? 1 - ramp(T.t, HIT + 0.1, HIT + 0.5) : 1) * ramp(S.on, 0.55, 0.95) * (1 - ramp(F.d, 3000, 4200)) * ramp(S.eye.distanceTo(TRACK.end.p), 420, 760); // (not where the cradle of the training track stands before him)
+    FU.uK.value = there * mix(0.30, 1, FU.uForm.value);
     form.visible = FU.uK.value > 0.01;
-    F.U.uGlow.value = FU.uK.value * FU.uForm.value;
+    FU.uSkin.value = came ? FU.uSkin.value * (1 - damp(5, dt)) : ramp(FU.uForm.value, 0.05, 0.4);
+    face.visible = there > 0.01 && FU.uForm.value > 0.03 && FU.uSkin.value > 0.01 && !!FU.uFace.value;
+    F.U.uGlow.value = there * FU.uForm.value * 0.8;
     if (form.visible) {
-      if (!known) shape();
-      // (from afar he keeps coming out of the noise and going back into it; from the edge of the
-      // fog on he is there)
-      const want = came ? 1 : 1 - 0.42 * Math.exp(-(((t % 6.5) - 1) ** 2) * 5) * ramp(F.d, F.r * 0.8, F.r * 1.3);
-      FU.uForm.value += (want - FU.uForm.value) * damp(came ? 6 : 3.2, dt);
-      const yaw = Math.atan2(S.eye.x - F.c.x, S.eye.z - F.c.z), dy = Math.atan2(Math.sin(yaw - yawK), Math.cos(yaw - yawK));
-      yawK += dy * damp(1.6, dt);
-      FU.uYaw.value = yawK;
+      const yaw = Math.atan2(-c.x, -c.z), pitch = Math.atan2(c.y, Math.hypot(c.x, c.z)) * 0.6, q = M.set ? damp(2.2, dt) : 1;
+      M.set = true;
+      M.yaw += Math.atan2(Math.sin(yaw - M.yaw), Math.cos(yaw - M.yaw)) * q;
+      M.pitch += (Math.min(0.5, Math.max(-0.5, pitch)) - M.pitch) * q;
+      FU.uTurn.value.setFromMatrix4(mat.makeRotationFromEuler(eu.set(M.pitch, M.yaw + 0.05 * Math.sin(t * 0.5), 0, 'YXZ')));
+      eu.order = 'XYZ';
+      FU.uTall.value = tall;
       FU.uFall.value = came ? ramp(T.t, 0.35, HIT + 0.1) : 0;
       FU.uTo.value.copy(ship.p);
-      const f = (FU.uPx.value = S.h / (2 * Math.tan((S.fov * Math.PI) / 360))), d = Math.max(60, F.c.distanceTo(S.eye) - TALL * 0.2);
+      const f = (FU.uPx.value = S.h / (2 * Math.tan((S.fov * Math.PI) / 360))), d = Math.max(60, off - tall * 0.2);
       // (so many points on so little of the screen: each the dimmer, for him to be as bright from
-      // anywhere)
-      const wide = (TALL * f) / d, dot1 = Math.min(7, Math.max(1.3, (f * 0.9 * SIZE) / d));
-      FU.uK.value *= Math.min(1, (0.95 * wide * wide) / (NF * dot1 * dot1 * 0.5));
+      // anywhere; and the lines he is ruled with, no finer than can be seen)
+      const wide = (tall * f) / d, dot1 = Math.min(7, Math.max(1.3, (f * 0.9 * SIZE) / d));
+      FU.uDim.value = Math.min(1, (0.95 * wide * wide) / (NF * dot1 * dot1 * 0.5)) * (came ? 1 : mix(1, mix(0.30, 1, out1), FU.uForm.value));
+      FU.uRule.value = ramp(wide, 200, 380);
     }
 
     // the core that hangs in it
@@ -924,7 +1091,7 @@ export function createWeather({ scene, time, sun, low, kit, relics, noise, tri, 
 
   return {
     zones, feel, air, take, step, draw, resize, bolt, on, HIT, END,
-    get taking() { return T.i >= 0; }, get t() { return T.i >= 0 ? T.t : 0; }, get which() { return T.i; }, get at() { return T.at; }, get handed() { return T.hand; },
-    dbg: { T, FU, GU, BU, slots, sheet, form, bolts, heart, sky, evenScene, get rig() { return rig; }, get rt() { return rt; } },
+    get speaks() { return M.how !== 'off'; }, get taking() { return T.i >= 0; }, get t() { return T.i >= 0 ? T.t : 0; }, get which() { return T.i; }, get at() { return T.at; }, get handed() { return T.hand; },
+    dbg: { T, FU, GU, BU, slots, sheet, form, face, M, bolts, heart, sky, evenScene, get rig() { return rig; }, get rt() { return rt; } },
   };
 }

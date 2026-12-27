@@ -22,6 +22,7 @@ import { createRocks } from './flight-rocks.js';
 import { createShots } from './flight-shots.js';
 import { createFar } from './flight-far.js';
 import { createRelics } from './flight-relics.js';
+import { createLead } from './flight-lead.js';
 import { createWeather, BLOCK_FS } from './flight-weather.js';
 import { createArena } from './flight-arena.js';
 import { createPassage } from './flight-gate.js';
@@ -1449,6 +1450,7 @@ export function createSpace(canvas, { low = false } = {}) {
   const shots = createShots({ scene, time, sun, low, field, bodies, hoops: () => (hoops && hoops.m.visible ? hoops.list : null) });
   const far = createFar({ scene, time, sun, low, dice, weather: shared.cloud, worlds, shots });
   const relics = createRelics({ scene, time, low, kit, shots });
+  const lead = createLead({ scene, time });
   const nova = createNova({ scene, time, low, field, shots, bodies });
   const track = createTrack({ scene, time, low, kit, relics });
   const weather = createWeather({ scene, time, sun, low, kit, relics, noise: billows, tri, dice });
@@ -1688,6 +1690,7 @@ export function createSpace(canvas, { low = false } = {}) {
     }
     if (S.track) track.step(dt, Object.assign(S.track, { eye: camera.position, aspect: camera.aspect, h: size.h }));
     if (S.relics) relics.step(dt, Object.assign(S.relics, { eye: camera.position, aspect: camera.aspect, h: size.h }));
+    if (S.lead) lead.step(dt, Object.assign(S.lead, { h: size.h }));
     if (S.nova) nova.step(dt, S.nova, camera, size.h);
     if (S.arena) arena.step(dt, Object.assign(S.arena, { eye: camera.position, aspect: camera.aspect, h: size.h }));
     shots.step(dt, { aspect: camera.aspect, h: size.h });
@@ -1724,7 +1727,7 @@ export function createSpace(canvas, { low = false } = {}) {
     last.uniforms.uFlare.value.w = S.low ? 0 : 1;
 
     // (the weather's clouds, on a sheet of their own; and then all of it)
-    if (S.weather) { weather.step(dt, Object.assign(S.weather, { eye: camera.position, aspect: camera.aspect, fov: S.cam.fov, w: size.w, h: size.h, vel: S.vel })); if (!passage.all) weather.draw(renderer, camera); }
+    if (S.weather) { weather.step(dt, Object.assign(S.weather, { ahead: camera.getWorldDirection(tmp2), eye: camera.position, aspect: camera.aspect, fov: S.cam.fov, w: size.w, h: size.h, vel: S.vel })); if (!passage.all) weather.draw(renderer, camera); }
     renderer.setRenderTarget(main);
     renderer.clear();
     // (on the way through the gate, that is all there is)
@@ -1792,7 +1795,7 @@ export function createSpace(canvas, { low = false } = {}) {
   const whole = ready.then(() => make(0));
 
   return {
-    renderer, scene, deck, showDeck, strip, seal, camera, worlds, bodies, places, kit, rocks, field, shots, far, relics, nova, track, weather, arena, inlay, overlay, passage, ready, whole, resize, render, clearRoad, clearView, layHoops, lightHoop, showRoad,
+    renderer, scene, deck, showDeck, strip, seal, camera, worlds, bodies, places, kit, rocks, field, shots, far, relics, lead, nova, track, weather, arena, inlay, overlay, passage, ready, whole, resize, render, clearRoad, clearView, layHoops, lightHoop, showRoad,
     sun, clock: time,
     get time() { return time.value; },
     get left() { return left; },

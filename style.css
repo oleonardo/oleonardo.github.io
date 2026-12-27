@@ -1990,6 +1990,30 @@ html[data-sound="on"] .sound-bars i {
   font-variant-numeric: tabular-nums;
 }
 
+/* where the story goes on: the one of them that asks to be come to */
+.mark.is-next .mark-tag {
+  font-size: calc(var(--t-label) * 1.12);
+}
+
+.mark.is-next .mark-tag b {
+  color: var(--foam);
+  font-weight: 600;
+}
+
+/* what is no part of it, only there to be found: seen, not pressed on anyone */
+.mark.is-aside .mark-tag {
+  color: var(--mist);
+  font-size: calc(var(--t-label) * 0.9);
+}
+
+.mark.is-aside .mark-tag small {
+  display: none;
+}
+
+.mark.is-aside.is-foe .mark-tag b {
+  color: #d98b90;
+}
+
 /* the one the key takes it down to */
 .mark-key {
   display: none;
@@ -2061,7 +2085,7 @@ html[data-sound="on"] .sound-bars i {
   flex-direction: column;
   gap: 2px;
   align-items: center;
-  transform: translateX(calc(-50% + var(--dx, 0px)));
+  transform: translate(calc(-50% + var(--dx, 0px)), var(--dy, 0px));
 }
 
 .sight i {

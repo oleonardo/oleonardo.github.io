@@ -127,6 +127,10 @@
       // with a light buzz in it, and no words. All six come from the calls of one take, so it
       // is the same robot in every mood: wave, two syllables going up; yes, one, short;
       // thumbs, a low one and a higher; no, sinking; jump, one that climbs; dance, four on a beat
+      // him, in the fog (flight-weather.js): what he says in his own video, a phrase at a time
+      'him-1': { gain: 0.5, cool: 0.4, voice: true },
+      'him-2': { gain: 0.5, cool: 0.4, voice: true },
+      'him-3': { gain: 0.5, cool: 0.4, voice: true },
       'chirp-wave': { file: 'voice-wave', gain: 0.42, cool: 0.4, voice: true },
       'chirp-yes': { file: 'voice-yes', gain: 0.42, cool: 0.4, voice: true },
       'chirp-thumbs': { file: 'voice-thumbs', gain: 0.42, cool: 0.4, voice: true },
@@ -208,6 +212,7 @@
     palms() {}, // and that of the jets in its palms
     core() {}, // how far its core is loaded, and whether it is held so
     fight() {}, // how much of a fight there is about it, 0 to 1: told every frame
+    hush() {}, // what is being heard of those whose id begins so: let go of
     dip() {}, // music and beat aside for a blow: how far (0 to 1), how long (s)
     grim() {}, // and how far off they are, 0 to 1, when there is little left of it
     sky() {}, // and how far into which of the skies it is
@@ -472,10 +477,10 @@
   const live = []; // the one-shots sounding now
   const lastAt = {}; // id (or 'voice') -> when it last started, on the audio clock
   const MAX_LIVE = 24;
-  function letGo(one, t) { // early, and without a click
+  function letGo(one, t, slow = 0.015) { // early, and without a click
     one.g.gain.cancelScheduledValues(t);
-    one.g.gain.setTargetAtTime(0, t, 0.015);
-    try { one.src.stop(t + 0.09); } catch (e) { /* already stopped */ }
+    one.g.gain.setTargetAtTime(0, t, slow);
+    try { one.src.stop(t + slow * 6); } catch (e) { /* already stopped */ }
   }
   // An effect, by its id. opt: { gain, rate } on top of its own. True if it was heard.
   function play(id, opt) {
@@ -507,7 +512,7 @@
       src.connect(g);
       g.connect(def.edge ? edge : fxIn);
       src.start(when);
-      const one = { src, g, voice: !!def.voice };
+      const one = { src, g, id, voice: !!def.voice };
       live.push(one);
       src.onended = () => {
         g.disconnect();
@@ -980,6 +985,8 @@
   api.core = core.set;
   api.fight = beat.set;
   // (k: how far aside; t: for how long, s)
+  // (whatever of these there is, by how their ids begin: let go of, over a moment)
+  api.hush = (id) => { if (ctx) for (const o of live) if (o.id.startsWith(id)) letGo(o, ctx.currentTime, 0.12); };
   api.dip = (k, t) => {
     if (!aside || state !== 'on' || ctx.state !== 'running') return;
     const g = aside.gain, now = ctx.currentTime;

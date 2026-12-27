@@ -596,7 +596,7 @@ export function createObjects({ space, voyage, view, low }) {
     U.uOn.value = K.on;
     U.uHot.value = K.hot;
     if (K.dim) U.uFill.value += ((el.disabled ? 0.35 : 1) - U.uFill.value) * damp(6, dt);
-    if (K.here) U.uFill.value += ((el.hasAttribute('aria-current') ? 1 : 0) - U.uFill.value) * damp(6, dt);
+    if (K.here) U.uFill.value += ((el.hasAttribute('aria-current') ? 1 : el.hasAttribute('data-next') ? 0.04 + 0.24 * (0.5 + 0.5 * Math.sin(clock.value * 2.6)) : 0) - U.uFill.value) * damp(6, dt);
     const z = well ? -0.05 : 0.128 - 0.115 * K.down; // (clear of the cap: this far out in the space a hair's breadth is lost)
     K.halo.material.uniforms.uHalf.value.copy(K.half.value).addScalar(1.3 * un);
     K.halo.material.uniforms.uK.value = K.on * (well ? 0.35 * K.hot : 0.55 * U.uFill.value + 0.55 * K.hot);
@@ -718,8 +718,9 @@ export function createObjects({ space, voyage, view, low }) {
     R.fill += (end - R.fill) * damp(years ? 14 : 5, dt);
     G.uB.value = R.fill;
     R.stops.forEach((S, i) => {
-      const here = i === at;
-      S.lit += ((here ? 1 : i < at ? 0.6 : 0) - S.lit) * damp(6, dt);
+      // (the next one there is to see: it breathes)
+      const here = i === at, next = !here && S.el.hasAttribute('data-next') ? 0.5 + 0.5 * Math.sin(clock.value * 2.6) : -1;
+      S.lit += ((here ? 1 : next >= 0 ? 0.14 + 0.62 * next : i < at ? 0.6 : 0) - S.lit) * damp(6, dt);
       S.hot += ((here ? 1 : S.want) - S.hot) * damp(9, dt);
       S.turn += (S.want - S.turn) * damp(7, dt);
       const w = (view.tall ? 12.5 : 14) * (1 + 0.2 * S.hot * (here ? 1 : 0.5));
@@ -821,6 +822,7 @@ export function createObjects({ space, voyage, view, low }) {
       lampOf(U, 1, va, vb.copy(WORK).multiplyScalar(1.5), 420 * u);
       any = true;
     };
+    const call1 = 0.5 + 0.5 * Math.sin(t * 2.6); // (where the story goes on: it breathes)
     for (const M of sights.list) {
       const o = M.o, show = live && !o.hide && !(o.out && o.crowd) && o.mx !== undefined;
       M.on += ((show ? 1 : 0) - M.on) * damp(show ? 9 : 16, dt);
@@ -832,13 +834,14 @@ export function createObjects({ space, voyage, view, low }) {
       if (!vis) continue;
       const lit = 0.16 + 0.84 * M.k;
       if (o.out) {
-        stand1(M.dart, o.mx, o.my, -o.ang, M.on, 0.8, o.foe ? 0.7 : 0.2, o.foe);
-        sized(M.dart, 40 * u, 40 * u, 40 * u);
+        const quiet = o.aside || o.dim, w = o.next ? 50 + 5 * call1 : quiet ? 28 : 38;
+        stand1(M.dart, o.mx, o.my, -o.ang, M.on * (quiet ? 0.6 : 1), o.next ? 1 : quiet ? 0.12 : 0.5, o.next ? 0.35 + 0.55 * call1 : quiet ? 0 : o.foe ? 0.7 : 0.1, o.foe);
+        sized(M.dart, w * u, w * u, w * u);
         continue;
       }
       const gate = o.i === -1, open = 1 + 0.45 * (1 - M.on) + 0.10 * Math.sin(Math.PI * M.k), s = o.s * open * (gate ? 0.80 : 1);
-      stand1(M.frame, o.mx, o.my, (gate ? Math.PI / 4 : 0) + 0.5 * (1 - M.on), M.on * (0.80 + 0.20 * M.k), gate || o.foe ? 0.7 : lit, 0.5 * M.k, o.foe);
-      const unit = Math.min(s * 0.48, mix(17, 34, M.k));
+      stand1(M.frame, o.mx, o.my, (gate ? Math.PI / 4 : 0) + 0.5 * (1 - M.on), M.on * (o.aside ? 0.5 : 0.80 + 0.20 * M.k), o.next ? 1 : o.aside ? 0.06 : gate || o.foe ? 0.7 : lit, o.next ? 0.45 + 0.55 * call1 : 0.5 * M.k, o.foe);
+      const unit = Math.min(s * 0.48, o.next ? 28 : o.aside ? 13 : mix(17, 34, M.k));
       sized(M.frame, s * u, s * u, unit * u);
     }
     sights.aims.forEach((A) => {

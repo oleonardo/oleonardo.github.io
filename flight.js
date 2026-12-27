@@ -27,7 +27,7 @@ import { createChart, createControls, wholeRoad, ringsOf, upThere, behind, SOLID
 import { createObjects } from './flight-objects.js';
 import { createAid } from './flight-aid.js';
 import { VESSEL, BULK, ROOM, hullAt } from './flight-ship.js';
-import { relicSpots } from './flight-relics.js';
+import { relicSpots, NEAR } from './flight-relics.js';
 import { CAREER, WHOLE, PHASES } from './flight-career.js';
 import { HOOP } from './flight-gate.js';
 import { createPanel, createPlay, createRec, createThumb, createFire } from './flight-hud.js';
@@ -120,6 +120,12 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   let born = 0; // the space itself, coming up out of the dark
   let clock = 0, half = false, awayMax = 0;
   const visited = new Set();
+  // Where the story has got to: the places of the page that have been seen (by their order in it),
+  // the last of them, and the one it goes on at, which is what is lit out there and in the
+  // instruments: the next one after that not seen yet, or else the first that was passed over.
+  // o, t: where one is now, and for how long
+  const trail = { seen: new Set(), at: -1, next: null, o: null, t: 0, gate: false, door: null, step: { goal: null, k: 0 } };
+  try { const [l, at] = (sessionStorage.getItem('abissal_trail') || '').split('|'); if (at) { l.split(',').forEach((k) => trail.seen.add(+k)); trail.at = +at; } } catch (e) { /* private mode */ }
   try { (sessionStorage.getItem('abissal_worlds') || '').split(',').filter(Boolean).forEach((k) => visited.add(k)); } catch (e) { /* private mode */ }
 
   // what avatar-scene.js draws the guide by (px on the screen, its feet at y)
@@ -2190,15 +2196,15 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
         if (guide.gain.ready) note = null;
         sfx('relic');
         controls.live.textContent = `Melhoria encontrada: ${N1.name}`;
-      } else if (N1.d < 900 && (g.ping -= dt) < 0) {
-        // (the nearer the sooner again)
-        const k = clamp01(N1.d / 900);
-        g.ping = mix(0.55, 2.6, k);
-        sfx('signal', { gain: mix(1, 0.3, k), rate: mix(1.18, 0.96, k) });
+      } else if (N1.d < NEAR[0] && (g.ping -= dt) < 0) {
+        // (the nearer the sooner again; and only from where it is seen)
+        const k = clamp01(N1.d / NEAR[0]);
+        g.ping = mix(0.8, 3.4, k);
+        sfx('signal', { gain: mix(0.8, 0.14, k), rate: mix(1.18, 0.96, k) });
       }
     }
     // (once in a visit, a moment after it is off)
-    if (by && !g.told && !carried() && !fetch1.it && track.near > 1100 && out.t > 3.2 && !course && N1 && N1.d > 420) { g.told = 1; note = { t: coarse.matches ? 'Procure as 9 melhorias da carreira' : 'Procure pela galáxia as 9 melhorias, uma para cada etapa da carreira', till: clock + 5.5, hunt: true }; }
+    if (by && !g.told && !carried() && !fetch1.it && trail.next && out.t > 2.2 && !course) { g.told = 1; note = { t: coarse.matches ? 'Siga a luz âmbar até a próxima parada' : ['A luz âmbar mostra a próxima parada. As melhorias no caminho são opcionais', 'A luz âmbar mostra a próxima parada'], till: clock + 6, hunt: true }; }
     if (g.card) {
       // (after the card of a world, never over it)
       g.clear = near >= 0 || g.way > 0 ? 0 : (g.clear || 0) + dt;
@@ -2417,6 +2423,10 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   guide.blow = { on: false, n: 0, x: 0, y: 0, z: 0, k: 0, worn: 0 }; // where it is hit, as it is seen, and how badly off it is
   guide.evo = { has: [false, false, false], i: -1, t: 0, k: 0, out: 0, HIT: weather.HIT, END: weather.END };
   Object.assign(weather.on, {
+    // (him, in the fog: heard from as far as he is seen, the farther the less; the music aside for it)
+    comes(on) { const k = 0.7 * (1 - 0.7 * ramp(weather.zones[2].d, 500, 2600)); sfx(on ? 'reform' : 'dissolve', { gain: k * 0.5, rate: on ? 0.82 : 0.9 }); },
+    says(n, d, T1) { sfx(`him-${n + 1}`, { gain: mix(1, 0.34, ramp(d, 500, 2700)) }); const snd = window.abissalAudio; if (snd && snd.dip) snd.dip(0.45, T1); },
+    hush() { const snd = window.abissalAudio; if (snd && snd.hush) snd.hush('him-'); },
     // (the farther the later, and the duller)
     thunder(far, his) { if (evo.booms.length < 3) evo.booms.push({ t: far / 420, gain: clamp(1.15 - far / 420, 0.25, 1), rate: his ? 1.12 : mix(1.05, 0.8, clamp01(far / 300)) }); if (his) { guide.zap = 1; sfx('zap'); } },
     hit(i) {
@@ -3424,6 +3434,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     head2.x += ((ahead ? clamp(b.x, -0.8, 0.8) : 0) - head2.x) * hk;
     head2.y += ((ahead ? clamp(b.y, -0.8, 0.8) : 0) - head2.y) * hk;
 
+    stepTrail(dt, O);
     stepGifts(dt);
     stepWeather(dt);
     stepGun(dt);
@@ -3470,6 +3481,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       calm: looking,
       wild: wild(),
       relics: crew(),
+      lead: trail.step,
       track: R0, // (the same: who flies, and which way)
       weather: sky1(),
       pass: thro1,
@@ -3635,30 +3647,41 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // By hand: which of all the places are marked. Of the area it is in, each; of those before
   // and after it, one for all of it, till they are near. (Any other is a link of the menu
   // away.) Of those out of sight, the two nearest and those two areas.
+  // (next: it is where the story goes on. aside: it is no part of that, and says so more quietly:
+  // what there is to be found, the weather, the track, the ship, and the end of the map till one is there)
+  const tone = (o, next, aside) => {
+    if (next !== !!o.next) { o.next = next; o.tw = 0; o.el.classList.toggle('is-next', next); }
+    if (aside !== !!o.aside) { o.aside = aside; o.tw = 0; o.el.classList.toggle('is-aside', aside); }
+    o.dim = !!trail.next && !next && !(o.place && o.place === aid.o); // (the way to any other place of it, too, is told in less light)
+  };
   function choose(here) {
     const at2 = mode === 'hand' && track.near < 430 && (!nova.has || track.lap) && track.count > 0; // (on the training track there is that, and where E goes)
     // (nowhere: it is on its way down, or into a world, though it was in the air till now)
-    const by = !!here && mode === 'hand', best = {};
-    if (!by) { for (const o of marked) { o.off = o.i <= -2; call(o, o.name, o.n); } return; }
+    const by = !!here && mode === 'hand', best = {}, N1 = trail.next, gate = byGate();
+    const leads = (o) => !!N1 && (gate ? o.i === -1 : o.place === N1);
+    if (!by) { for (const o of marked) { o.off = o.i <= -2; tone(o, leads(o) && !o.off, false); call(o, o.name, o.next ? 'Próximo' : o.n); } return; }
     for (const o of marked) if (o.place && (!best[o.place.id] || o.place.d < best[o.place.id].place.d)) best[o.place.id] = o;
     const at1 = AREAS.indexOf(here.id), sky2 = weather.zones.reduce((p, Z) => (Z.got || (p && p.d < Z.d) ? p : Z), null);
     for (const o of marked) {
       o.points = false;
+      tone(o, leads(o) && (gate || out.near !== N1), !!N1 && !track.count && (o.i === -3 || (!!o.place && !!o.place.ship)) && !(o.zone ? at1 === 4 || aid.o === zone1 : o.place ? o.place === aid.o : o.relic.special && aid.o === line1));
       if (at2 && !(o.relic && o.relic.special) && !(o.place && o.place === aid.o)) { o.off = true; continue; }
-      // (a core, once it is near enough to be heard; the next one from anywhere, to who can search)
-      // (of the regions of weather all that are not far off; and the nearest of those still to be
-      // found from wherever one is, and which way it is)
+      // (that one from anywhere, by its own name)
+      if (o.next) { o.off = false; o.points = true; call(o, gate ? 'Portal' : o.name, 'Próximo'); continue; }
+      // (a core, once it is near enough to be seen; the next one from anywhere, to who can search)
+      // (of the regions of weather all that are not far off; and, the story seen, the nearest of those
+      // still to be found from wherever one is, and which way it is)
       // (the core of its chest: the way to the track; there, the next ring; and with all of them
       // flown through, the core itself)
       if (o.relic && o.relic.special) {
         // (nor over the cradle as that opens: there is that to look at)
-        o.off = (o.relic.got && !track.lap) || (!nova.has && track.end.t >= 0 && track.end.t < BLOOM + 0.6) || relics.taking || weather.taking || (track.near > 3200 * WIDE && gifts.has.size < 5 && aid.o !== line1);
+        o.off = (o.relic.got && !track.lap) || (!nova.has && track.end.t >= 0 && track.end.t < BLOOM + 0.6) || relics.taking || weather.taking || (track.near > (N1 ? 2400 : 3200 * WIDE) && gifts.has.size < 5 && aid.o !== line1);
         o.points = !o.off;
         o.r = track.next ? track.next.r * 1.25 : 9;
         call(o, !track.next ? 'Núcleo central' : track.count ? `Argola ${track.next.i + 1}` : track.name);
         continue;
       }
-      if (o.relic) { const C = o.relic, sees = o.reach ? C === sky2 : got('search') && C === gifts.near; o.off = C.got || relics.taking || weather.taking || (C.d > (o.reach || 900) && !sees); o.points = !o.off && (!o.reach || sees); continue; }
+      if (o.relic) { const C = o.relic, sees = o.reach ? C === sky2 && (!N1 || C.d < o.reach) : got('search') && C === gifts.near; o.off = C.got || relics.taking || weather.taking || (C.d > (o.reach || NEAR[0]) && !sees); o.points = !o.off && (!o.reach || sees); continue; }
       // (the end of the map: from the page's own end, and from over AI Governada, and wherever it is near)
       if (o.zone) { const d = ship.p.distanceTo(ARENA.c); o.off = fight.on || d < ARENA.r + 170 || (d > 6200 * WIDE && at1 < 4) || weather.taking || relics.taking; o.points = !o.off; if (!o.foe !== fight.won) { o.foe = !fight.won; o.el.classList.toggle('is-foe', o.foe); } call(o, fight.won ? 'Zona sob controle' : o.name); continue; }
       if (!o.place) { o.off = Math.min(best.projetos.place.d, best['ai-governada'].place.d) > 2200 * WIDE; call(o, 'Portal'); continue; }
@@ -3667,12 +3690,54 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       // (the one E goes to is always marked, by its own name)
       if (o.place === aid.o) { o.off = false; o.points = true; call(o, o.name, o.n); continue; }
       const B = best[o.place.id], far = !!AREA[o.place.id] && B.place.d > 1100 * WIDE, by1 = Math.abs(AREAS.indexOf(o.place.id) - at1);
-      o.off = by1 > 1 || (far && B !== o);
+      // (an area far off is one mark; and none, where the story goes on in it: that one stands for it)
+      o.off = by1 > 1 || (far && (B !== o || (!!N1 && !gate && N1.id === o.place.id)));
       call(o, far ? AREA[o.place.id] : o.name, far ? '' : o.n);
       if (!o.off && B === o && by1 === 1) o.points = true;
     }
-    marked.filter((o) => o.place && !o.off && !o.points && o.place !== out.near).sort((p, q) => p.place.d - q.place.d).slice(0, view.tall ? 1 : 2).forEach((o) => { o.points = true; });
+    marked.filter((o) => o.place && !o.off && !o.points && o.place !== out.near).sort((p, q) => p.place.d - q.place.d).slice(0, view.tall || N1 ? 1 : 2).forEach((o) => { o.points = true; });
+    // (of all that is no part of the story one at a time is pointed to, the nearest; the rest is
+    // there to be seen)
+    marked.filter((o) => o.aside && !o.off && o.points).sort((p, q) => p.d - q.d).slice(1).forEach((o) => { o.points = false; });
   }
+  // ---------- where the story goes on ----------
+  // To AI Governada it goes by the gate, from this side of that.
+  const byGate = () => !!trail.next && trail.next.id === 'ai-governada' && trail.next.i === 0 && (abroad() ? a.subVectors(ship.p, GATE.c).dot(GATE.n) > 0 : s > 4.5 && s < 5.9);
+  function lead1() {
+    const all = chart.places, left = (o, i) => !trail.seen.has(i);
+    trail.next = all.find((o, i) => i > trail.at && left(o, i)) || all.find(left) || null;
+    choose(mode === 'hand' ? out.here : null);
+    paintRoute();
+    if (api.onNext) api.onNext(trail.next);
+  }
+  function been(o) {
+    const i = chart.places.indexOf(o);
+    if (i < 0 || (i === trail.at && trail.seen.has(i))) return;
+    trail.seen.add(i);
+    trail.at = i;
+    try { sessionStorage.setItem('abissal_trail', `${[...trail.seen].join(',')}|${i}`); } catch (e) { /* private mode */ }
+    lead1();
+  }
+  // Seen is where one has stayed a moment: not what is flown past, nor what a link goes over.
+  function stepTrail(dt, O) {
+    const by = mode === 'hand', S = trail.step;
+    let o = null;
+    if (by) o = near >= 0 ? chart.world(near) : out.near && !out.near.ship && !course ? out.near : null;
+    else if (mode === 'home') o = landing && landing.late && landing.s !== null ? chart.at(landing.s) : null;
+    else if (mode === 'inside') o = chart.world(show.i);
+    else if (!coming && !O.jump && !O.shut) o = s > 4.6 && s < 5.4 ? (O.pinned && !leg ? chart.world(O.index) : null) : chart.places.find((q) => !q.world && Math.abs(q.s - s) < 0.2) || null;
+    if (o !== trail.o) { trail.o = o; trail.t = 0; } else if (o && (trail.t += dt) > (by ? 1.3 : 0.8)) been(o);
+    const N1 = trail.next, gate = byGate();
+    if (gate !== trail.gate) { trail.gate = gate; if (!by || out.here) choose(by ? out.here : null); }
+    S.goal = N1 ? (gate ? trail.door : N1) : null;
+    if (!S.goal) { S.k = 0; return; }
+    if (!S.goal.up) S.goal.up = new V3();
+    upThere(S.goal.c, S.goal.up);
+    const d = S.goal.c.distanceTo(abroad() ? ship.p : lens.p) - S.goal.r, reach = gate ? 150 : N1.reach;
+    // (all of it to who flies by hand; with a page to be read, a glimpse of where that goes on)
+    S.k = fight.on || fight.dark || pass || coming || cut.on || mode === 'dive' || mode === 'inside' || (weather.taking || relics.taking) ? 0 : (by ? 1 : 0.5) * ramp(d, reach * 0.5, reach * 1.15) * (track.count && track.near < 430 ? 0.35 : 1);
+  }
+  trail.door = { c: GATE.c, r: GATE.r, up: null };
   const sight = make('div', 'sight', '<i></i>', { 'aria-hidden': 'true' });
   // the route: every world, in order; the way in for a keyboard or a screen reader too
   const route = make('nav', 'route-bar mono', `<ol>${shorts.map((n, i) => `<li><button type="button" data-i="${i}"><span class="route-n">${String(i + 1).padStart(2, '0')}</span><span class="route-name">${n}</span></button></li>`).join('')}</ol>`, { 'aria-label': 'Rota pelos projetos' });
@@ -3736,6 +3801,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       const here = mode !== 'hand' ? dest === i : near === i;
       n.classList.toggle('is-here', here);
       n.classList.toggle('is-seen', visited.has(WORLDS[i].key));
+      n.toggleAttribute('data-next', !!trail.next && trail.next === chart.world(i) && !here);
       if (here) n.setAttribute('aria-current', 'step'); else n.removeAttribute('aria-current');
     });
     stage.classList.toggle('is-all', visited.size === worlds.length);
@@ -3818,7 +3884,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     const tq = titleEl.getBoundingClientRect();
     titleBox[0] = tq.left; titleBox[1] = tq.top; titleBox[2] = tq.right; titleBox[3] = tq.bottom;
     for (const n of keepOff) {
-      if ((n === deckEl && near < 0) || (n === controls.fire && !(fireKey && controls.armed)) || (n === controls.dash && !(dashKey && controls.armed && dashes())) || (n === controls.nova && !(novaKey && controls.armed && got('core'))) || (n === controls.gift && !controls.given)) continue;
+      if ((n === deckEl && near < 0) || (n === controls.fire && !(fireKey && controls.armed)) || (n === controls.dash && !(dashKey && controls.armed && dashes())) || (n === controls.nova && !(novaKey && controls.armed && got('core'))) || (n === controls.gift && !controls.given) || (n === controls.dock && !n.classList.contains('is-on')) || (n === controls.near && !controls.offered)) continue;
       const q = n.getBoundingClientRect();
       if (q.width) tagRects.push([q.left - 10, q.top - 6, q.right + 10, q.bottom + 6]);
     }
@@ -3828,7 +3894,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       tagRects.push([guide.x - h * w, guide.y - h * up, guide.x + h * w, guide.y + h * 0.5]);
       if (relics) for (const E of relics.mates) if (E.k > 0.3) tagRects.push([guide.x + h * (E.x - 0.24), guide.y - h * (E.y + 0.28), guide.x + h * (E.x + 0.24), guide.y - h * (E.y - 0.3)]);
     }
-    const order = marked.filter((o) => !o.hide && !o.off).sort((p, q) => (q.is ? 1 : 0) - (p.is ? 1 : 0) || (q.i === dest) - (p.i === dest) || p.d - q.d);
+    // (where the story goes on before any of them; what is only there to be found, last)
+    const rank = (o) => (o.next ? 3 : o.is ? 2 : o.i >= 0 && o.i === dest ? 1 : o.aside ? -1 : 0), order = marked.filter((o) => !o.hide && !o.off).sort((p, q) => rank(q) - rank(p) || p.d - q.d);
     const darts = [], discs = marked.filter((o) => o.i >= 0 && !o.hide && !o.off && !o.out && o.R > 70);
     const over = (b) => tagRects.some((q) => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]);
     // (two pointers to one side: the nearer of them; and no name on a pointer)
@@ -3836,6 +3903,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     for (const o of order) {
       const crowd = o.out && darts.some((q) => Math.hypot((q[0] - o.mx) * 0.7, (q[1] - o.my) * 0.6) < 62);
       if (crowd !== o.crowd) { o.crowd = crowd; o.el.classList.toggle('is-crowd', crowd); }
+      if (o.next && !o.out) darts.push([o.mx, o.my]); // (nor a pointer by the very place it goes on to)
       if (o.out && !crowd) { darts.push([o.mx, o.my]); tagRects.push([o.mx - 18, o.my - 18, o.mx + 18, o.my + 18]); }
     }
     tagKey = `${view.w > 640} ${view.tall}`;
@@ -3847,11 +3915,22 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       // (at the edge of the screen its name keeps inside it)
       // (nor over a nearer world: then from the other end of its frame)
       // (and one as large as the zone is named under the menu, not behind it)
-      const l0 = o.out ? o.mx - w / 2 : o.mx - o.s / 2, t0 = o.out ? o.my + 26 : o.my - o.s / 2 - 8 - h, low = o.zone && !o.out ? Math.round(Math.max(0, 84 - t0)) : 0, t = t0 + low;
+      const l0 = o.out ? o.mx - w / 2 : o.mx - o.s / 2, t0 = o.out ? o.my + 26 : o.my - o.s / 2 - 8 - h, t1 = o.zone && !o.out ? Math.round(Math.max(0, 84 - t0)) : 0;
+      let low = t1, t = t0 + low;
       const fit = (x) => { const l = clamp(x, 10, Math.max(10, view.w - w - 10)); return [l - 6, t - 2, l + w + 6, t + h + 2]; };
       const hits = (b) => over(b) || !o.out && discs.some((q) => q !== o && q.d < o.d && Math.hypot(clamp(q.x, b[0], b[2]) - q.x, clamp(q.y, b[1], b[3]) - q.y) < q.R + 8);
       let box = fit(l0), mute = hits(box);
       if (mute && !o.out) { const other = fit(o.mx + o.s / 2 - w); if (!hits(other)) { box = other; mute = false; } }
+      // (where the story goes on is always told by name: with no room there over its pointer; or
+      // under its frame, or over the guide, when that is right before it)
+      if (mute && o.next) {
+        for (const y of o.out ? [-52 - h] : [guide.on ? Math.min(0, guide.y - guide.h * 0.57 - h - 8 - t0) : 0, h + o.s + 16]) {
+          low = y; t = t0 + low;
+          const q = [fit(l0), fit(o.mx - w / 2), fit(o.mx + o.s / 2 - w)].find((b) => !hits(b));
+          if (q) { box = q; mute = false; break; }
+        }
+        if (mute) { low = t1; t = t0 + low; }
+      }
       const dx = Math.round(box[0] + 6 - l0);
       if (dx !== o.dx) { o.dx = dx; o.el.style.setProperty('--dx', `${dx}px`); }
       if (low !== (o.dy || 0)) { o.dy = low; o.el.style.setProperty('--dy', `${low}px`); }
@@ -3917,11 +3996,12 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       if (text) o.veiled = by && !out && behind(lens.p, o.c);
       // Marked: what there is to see from here; flying by hand, what is out of sight too.
       // Not what another world stands in front of, nor what is only a way off the road.
-      let hide = !flying || under || shown || s < 26 || (by ? out && !o.points : warp > 0.02 || (out && !is && !(leg && o.i === dest)) || (out && view.tall && o.i !== dest && o.i !== near));
-      if (!hide && !out) for (const w of marked) if (w !== o && w.i >= 0 && w.z > 0 && w.z < o.z && Math.hypot(w.x - o.x, w.y - o.y) < w.R * 0.96) { hide = true; break; }
+      let hide = !flying || under || shown || s < 26 || (by ? out && !o.points : warp > 0.02 || (out && !is && !(leg && o.i === dest) && !(o.next && !view.tall)) || (out && view.tall && o.i !== dest && o.i !== near));
+      if (!hide && !out && !(o.next && by)) for (const w of marked) if (w !== o && w.i >= 0 && w.z > 0 && w.z < o.z && Math.hypot(w.x - o.x, w.y - o.y) < w.R * 0.96) { hide = true; break; }
+      if (o.reach && o.relic.key === 'gen' && weather.speaks) hide = true; // (nor a name over his face)
       if (hide !== o.hide) { o.hide = hide; o.el.classList.toggle('is-hidden', hide); }
-      if (out !== o.out) { o.out = out; o.el.classList.toggle('is-out', out); }
-      if (is !== o.is) { o.is = is; o.el.classList.toggle('is-near', is); }
+      if (out !== o.out) { o.out = out; o.tw = 0; o.el.classList.toggle('is-out', out); }
+      if (is !== o.is) { o.is = is; o.tw = 0; o.el.classList.toggle('is-near', is); }
       if (hide) continue;
       o.s = out || o.veiled ? 26 : s;
       o.el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
@@ -4439,7 +4519,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // flown by hand: off, and down again (on: whether it is); the page to be at a place's own
     // part of it; and from the page: its scroll taken up again (whether that is meant: what is
     // left of one from before it set off is not), a link of it
-    onFree: null, onPlace: null, get abroad() { return abroad(); }, get roams() { return roams(); },
+    // onNext: the place the story goes on at is another now
+    onFree: null, onPlace: null, onNext: null, get next() { return trail.next; }, get abroad() { return abroad(); }, get roams() { return roams(); },
     pull() { if (mode === 'hand' && out.t > 0.6) out.pulled = true; return mode !== 'hand' || out.pulled; },
     drive,
     // (to that place, by its order in the page: from the air, or taking off for it)
@@ -4474,7 +4555,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     furnish(dom) { objects.furnish({ ...dom, gift: controls.gift, dock: controls.dock }); objects.lay(); }, relay: objects.lay, letGo: objects.free, send: objects.send,
     // the pad on the screen: { x, y } and how large it is to what it was at rest
     pad() { const T = objects.things.find((q) => q.name === 'pad'); if (!T.o) return null; project(T.top, a); return { x: (a.x * 0.5 + 0.5) * view.w, y: (0.5 - a.y * 0.5) * view.h, z: a.z, d: T.d }; },
-    dbg: { fight, zone1, yoke, track, core1, nova, prime, let1, stick, gaze, gun, trigger, letOff, gifts, relics, evo, weather, dash, sidestep, space, get hold() { return hold; }, aimAt(p) { a.subVectors(p, ship.p); ship.yaw = cam.yaw = yawOf(a); ship.pitch = cam.pitch = pitchOf(a); }, E, out, chart, marked, controls, takeOff, land, voyageAt, get landing() { return landing; }, get pass() { return pass; }, GATE, aid, aid3, objects, ship, cam, lens, cut, voyage, space, key, quality, view, slot, get leg() { return leg; }, get course() { return course; }, get ways() { return ways; }, get clock() { return clock; } },
+    dbg: { trail, fight, zone1, yoke, track, core1, nova, prime, let1, stick, gaze, gun, trigger, letOff, gifts, relics, evo, weather, dash, sidestep, space, get hold() { return hold; }, aimAt(p) { a.subVectors(p, ship.p); ship.yaw = cam.yaw = yawOf(a); ship.pitch = cam.pitch = pitchOf(a); }, E, out, chart, marked, controls, takeOff, land, voyageAt, get landing() { return landing; }, get pass() { return pass; }, GATE, aid, aid3, objects, ship, cam, lens, cut, voyage, space, key, quality, view, slot, get leg() { return leg; }, get course() { return course; }, get ways() { return ways; }, get clock() { return clock; } },
   };
   guide.sun = SUN;
   resize(window.innerWidth, window.innerHeight);
@@ -4484,5 +4565,6 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   up = true;
   space.resize(view.w, view.h, view.dpr);
   canvas.classList.add('is-on');
+  lead1();
   return api;
 }
