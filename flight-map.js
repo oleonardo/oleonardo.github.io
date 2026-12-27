@@ -83,6 +83,9 @@ export const HOME = { r: 420, eye: new V3(-420, 60, 4730) };
 HOME.c = under(HOME.eye, N0, HOME.r);
 export const GOV = { r: 460, eye: GATE.c.clone().add(new V3(560, 126, -1720)) };
 GOV.c = under(GOV.eye, N0, GOV.r);
+// Where the map ends, out past the contact, off every road there is: what nobody governs (flight-arena.js).
+// r: how far round its middle it goes; core: how large what stands there is.
+export const ARENA = { id: 'arena', name: 'Zona sem controle', c: new V3(-1950, -1050, -11500), r: 1500, core: 132 };
 // (by the first year, in the sky its card and its station leave free: gone by, up there, on the
 // way to the next. Where that is, is the screen's: see lay)
 export const MOON = { c: new V3(-268, 233, 3814), r: 21 };

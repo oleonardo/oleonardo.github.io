@@ -57,23 +57,24 @@ attribute vec4 aFrom; // where from, and when
 attribute vec4 aFly;  // how fast, and for how long
 attribute vec4 aHow;  // how wide, how hot, how soon it slows, how long a streak it draws (s)
 uniform float uTime;
-varying float vK, vHot;
+varying float vK, vHot, vTone;
 ${STREAK}
 vec3 at(float t) { return aFrom.xyz + aFly.xyz * (1.0 - exp(-aHow.z * t)) / aHow.z; }
 void main() {
   float t = uTime - aFrom.w, k = t / aFly.w;
   if (t < 0.0 || k > 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   vK = 1.0 - k;
-  vHot = aHow.y;
+  vHot = abs(aHow.y);
+  vTone = step(aHow.y, 0.0);
   streak(at(max(0.0, t - aHow.w)), at(t), aHow.x * (0.4 + 0.6 * vK));
 }
 `;
 const SPARK_FS = `
 varying vec2 vU;
-varying float vK, vHot;
+varying float vK, vHot, vTone;
 void main() {
   float x = vU.x * vU.x, u = clamp(vU.y * 0.5 + 0.5, 0.0, 1.0), h = vK * vHot;
-  vec3 c = vec3(1.0, 0.30, 0.05) * h * 2.2 + vec3(1.0, 0.72, 0.38) * h * h * h * 6.0;
+  vec3 c = mix(vec3(1.0, 0.30, 0.05), vec3(1.0, 0.06, 0.10), vTone) * h * 2.2 + mix(vec3(1.0, 0.72, 0.38), vec3(1.0, 0.62, 0.58), vTone) * h * h * h * 6.0;
   gl_FragColor = vec4(c * exp(-x * 5.0) * smoothstep(1.0, 0.5, x) * u * smoothstep(1.0, 0.85, u), 1.0);
 }
 `;
@@ -151,6 +152,58 @@ void main() {
   gl_FragColor *= vNear;
 }
 `;
+// Where a shot lands on metal: what it was made of, thrown out flat over the face it met; a white
+// heart, tongues of it of no two lengths, and a thin ring ahead of them.
+const SPLASH_VS = `
+attribute vec4 aFrom; // where, and when
+attribute vec4 aUp;   // which way is out of it; how large it gets
+attribute vec4 aHow;  // for how long; whose (0 the guide's, 1 theirs, 2 stopped by a shield); its dice; how bright
+attribute vec4 aGo;    // where what was hit is going: it goes along
+uniform float uTime;
+varying vec2 vU;
+varying float vK, vTone, vDie, vGain;
+void main() {
+  float t = uTime - aFrom.w;
+  vK = t / aHow.x;
+  if (t < 0.0 || vK > 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  vec3 n = aUp.xyz, a = normalize(cross(abs(n.y) < 0.9 ? vec3(0, 1, 0) : vec3(1, 0, 0), n)), b = cross(n, a);
+  float c = cos(aHow.z * 6.2831853), s = sin(aHow.z * 6.2831853);
+  vec2 q = mat2(c, s, -s, c) * position.xy;
+  // (cupped: its edge stands off the face)
+  // (near the eye, smaller and less of it: it is not to hide what it is on)
+  vec3 at = aFrom.xyz + aGo.xyz * t;
+  float far = smoothstep(4.0, 40.0, distance(cameraPosition, at));
+  vec3 p = at + ((a * q.x + b * q.y) + n * (0.04 + 0.22 * dot(q, q) * vK)) * aUp.w * mix(0.42, 1.0, far);
+  vU = position.xy;
+  vTone = aHow.y;
+  vDie = aHow.z;
+  vGain = aHow.w * mix(0.22, 1.0, far);
+  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+}
+`;
+const SPLASH_FS = `
+varying vec2 vU;
+varying float vK, vTone, vDie, vGain;
+float h1(float x) { return fract(sin(x * 127.1 + vDie * 311.7) * 43758.5453); }
+float hex(vec2 p) { p = abs(p); return max(dot(p, vec2(0.5, 0.8660254)), p.x); }
+void main() {
+  float r = length(vU), q = 1.0 - vK, go = 1.0 - q * q * q;
+  if (r > 1.0) discard;
+  float a = atan(vU.y, vU.x) / 6.2831853 + 0.5;
+  // (tongues: eleven of them, each as long as it likes, thin at its end)
+  float n = a * 11.0, i = floor(n), f = fract(n) - 0.5, tip = (0.35 + 0.65 * h1(i)) * go, at = r / max(tip, 1e-3);
+  float lick = exp(-f * f * mix(14.0, 90.0, clamp(at, 0.0, 1.0))) * smoothstep(1.0, 0.75, at) * smoothstep(vK * 0.9 - 0.15, vK * 0.9 + 0.1, at);
+  float w = (r - 0.94 * go) * 26.0, ring = exp(-w * w) * q, heart = exp(-r * r * mix(26.0, 70.0, vK)) * q;
+  vec3 own = vTone < 0.5 ? vec3(1.0, 0.42, 0.09) : vTone < 1.5 ? vec3(1.0, 0.05, 0.09) : vec3(1.0, 0.16, 0.20);
+  vec3 c = own * (lick * 2.6 * q + ring * 1.5 + heart * 3.0) + vec3(1.0, 0.92, 0.82) * (heart * heart * 9.0 + lick * lick * q * q * 2.6);
+  if (vTone > 1.5) {
+    // (against a shield: the cells of that, alight round it)
+    vec2 g = vU * 6.0, s = vec2(1.0, 1.7320508), h = s * 0.5, a1 = mod(g, s) - h, b1 = mod(g - h, s) - h, c1 = dot(a1, a1) < dot(b1, b1) ? a1 : b1;
+    c = own * smoothstep(0.38, 0.48, hex(c1)) * exp(-r * r * 3.0) * q * 3.4 + own * ring * 1.6 + vec3(1.0, 0.85, 0.8) * heart * heart * 5.0;
+  }
+  gl_FragColor = vec4(c * vGain * smoothstep(1.0, 0.92, r), 1.0);
+}
+`;
 // On the air of a world: a ring that goes out over it from where it was hit, and the lattice
 // that holds, lit for a moment.
 const RING_VS = `
@@ -195,7 +248,8 @@ void main() {
 // T: { scene, time, sun, low, field: the rocks (flight-rocks.js), bodies: what is round and
 //      whole (the worlds, the planets), hoops(): the road's (layHoops) }
 export function createShots({ scene, time, sun, low, field, bodies, hoops }) {
-  const N = low ? { bolts: 34, sparks: 160, puffs: 44, rings: 5 } : { bolts: 60, sparks: 460, puffs: 110, rings: 8 };
+  let foes = null; // those that shoot back, while they are about (flight-arena.js)
+  const N = low ? { bolts: 34, sparks: 260, puffs: 44, rings: 5, splash: 12 } : { bolts: 60, sparks: 1100, puffs: 110, rings: 8, splash: 28 };
   const U = { uTime: time, uSun: sun, uAspect: { value: 1 }, uPxH: { value: 0.002 } };
   const quad = new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], 3);
   const ADD = { blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide };
@@ -222,6 +276,7 @@ export function createShots({ scene, time, sun, low, field, bodies, hoops }) {
   const sparks = lot(N.sparks, { aFrom: 4, aFly: 4, aHow: 4 }, SPARK_VS, SPARK_FS, 16);
   const puffs = lot(N.puffs, { aFrom: 4, aFly: 4, aHow: 4 }, PUFF_VS, PUFF_FS, 15, OVER);
   const rings = lot(N.rings, { aFrom: 4, aUp: 4, aSize: 1 }, RING_VS, RING_FS, 13, ADD, new THREE.PlaneGeometry(2, 2, 14, 14));
+  const splashes = lot(N.splash, { aFrom: 4, aUp: 4, aHow: 4, aGo: 4 }, SPLASH_VS, SPLASH_FS, 16);
   const lines = lot(N.bolts, { aA: 4, aB: 4, aC: 1 }, BOLT_VS, BOLT_FS, 17);
 
   const R = Math.random, d = new V3(), e = new V3(), zero = new V3();
@@ -248,6 +303,46 @@ export function createShots({ scene, time, sun, low, field, bodies, hoops }) {
     sparks.sent();
   }
 
+  function splash(p, n, size, tone, life, gain = 1, v = zero) {
+    const i = splashes.next(life);
+    splashes.A.aFrom.setXYZW(i, p.x, p.y, p.z, time.value);
+    splashes.A.aUp.setXYZW(i, n.x, n.y, n.z, size);
+    splashes.A.aHow.setXYZW(i, life, tone, R(), gain);
+    splashes.A.aGo.setXYZW(i, v.x, v.y, v.z, 0);
+    splashes.sent();
+  }
+  // A shot lands on metal: size: how large what it hits is about; tone: whose shot (0 the guide's,
+  // 1 theirs, 2 stopped by a shield). The most of it goes the way a ball would off that face, fast
+  // and thin; some of it stays about, and glows.
+  const off1 = new V3(), way2 = new V3();
+  function contact(p, n, way, v = zero, size = 1, tone = 0) {
+    const hue = tone ? -1 : 1;
+    splash(p, n, 3.9 * size, tone, tone > 1.5 ? 0.42 : 0.32, 1, v);
+    puff(0, p, v, 0.8 * size, 2.2 * size, 0.07);
+    if (!low && tone < 2 && R() < 0.6) puff(1, p, off1.copy(n).multiplyScalar(9).add(v), 0.6 * size, 2.6 * size, 0.55);
+    off1.copy(way).addScaledVector(n, -2 * way.dot(n)).normalize();
+    const a = low ? 5 : 16, b = low ? 3 : 9;
+    for (let i = 0; i < a; i++) {
+      way2.set(R() - 0.5, R() - 0.5, R() - 0.5).multiplyScalar(0.9).add(off1).addScaledVector(n, 0.25).normalize();
+      if (way2.dot(n) < 0.05) way2.addScaledVector(n, 0.3 - way2.dot(n)).normalize();
+      spark(p, way2.multiplyScalar((90 + 150 * R() * R()) * Math.sqrt(size)).add(v), 0.14 + 0.26 * R(), 0.075 * size * (0.6 + R()), hue * (0.9 + 0.5 * R()), 2.6, 0.035);
+    }
+    for (let i = 0; i < b; i++) {
+      way2.set(R() - 0.5, R() - 0.5, R() - 0.5).normalize().addScaledVector(n, 0.9);
+      spark(p, way2.multiplyScalar((10 + 34 * R()) * Math.sqrt(size)).add(v), 0.5 + 0.8 * R(), 0.095 * size * (0.5 + R()), hue * (0.6 + 0.4 * R()), 1.5, 0.045);
+    }
+    sparks.sent();
+  }
+  // its jets, all to one side: a fan of light that way
+  function jet(p, out, v) {
+    for (let i = 0; i < (low ? 8 : 22); i++) {
+      way2.set(R() - 0.5, R() - 0.5, R() - 0.5).multiplyScalar(0.55).add(out).normalize();
+      off1.set(R() - 0.5, R() - 0.5, R() - 0.5).multiplyScalar(1.6).add(p);
+      spark(off1, way2.multiplyScalar(60 + 130 * R()).add(v), 0.22 + 0.25 * R(), 0.05 + 0.05 * R(), 0.9 + 0.4 * R(), 2.2, 0.05);
+    }
+    sparks.sent();
+  }
+
   // ---------- fired ----------
   const bolts = [];
   // from, the way (of length 1), and how fast who fires it is going; to: the rock it goes
@@ -261,6 +356,11 @@ export function createShots({ scene, time, sun, low, field, bodies, hoops }) {
   }
   const on = { hit: null, broke: null, held: null, hoop: null }; // (what, and where): told of it
   const H = new V3();
+  // (what a line comes to first: a rock, or one of those)
+  function cast(p, way, far, pad) {
+    const h = field.cast(p, way, far, pad), f = foes && foes.about ? foes.cast(p, way, h ? h.t : far, pad) : null;
+    return f || h;
+  }
   function step(dt, S) {
     U.uAspect.value = S.aspect;
     U.uPxH.value = 1.5 / S.h;
@@ -275,7 +375,7 @@ export function createShots({ scene, time, sun, low, field, bodies, hoops }) {
         d.subVectors(B.to.p, B.p).normalize();
         if (B.to.gone || d.dot(way) < 0.2) B.to = null; else { way.lerp(d, damp(11, dt)).normalize(); B.v.copy(way).multiplyScalar(L); }
       }
-      const hit = field.cast(B.p, way, far + 2, 1.1);
+      const hit = cast(B.p, way, far + 2, 1.1);
       let reach = hit ? hit.t : far, W = null;
       for (const w of bodies) {
         if (!w.group.visible) continue;
@@ -292,13 +392,13 @@ export function createShots({ scene, time, sun, low, field, bodies, hoops }) {
       if (!W && !hit) { B.p.addScaledVector(way, far); continue; }
       B.gone = 1;
       B.p.addScaledVector(way, reach);
-      if (W) ripple(W, B.p); else strike(hit, way);
+      if (W) ripple(W, B.p); else strike(hit, way, B.agent && hit.o.foe ? 0.6 : 1);
     }
     // (the last of them lights what it goes by)
     const last = bolts[bolts.length - 1];
     if (last && !last.gone) field.lamp(last.p, 0.55, 34, 12, 0);
     draw();
-    for (const k of [sparks, puffs, rings]) k.step();
+    for (const k of [sparks, puffs, rings, splashes]) k.step();
   }
   function draw() {
     lines.m.visible = bolts.length > 0;
@@ -321,6 +421,14 @@ export function createShots({ scene, time, sun, low, field, bodies, hoops }) {
   function strike(hit, way, hard = 1) {
     const o = hit.o, p = H.copy(hit.p), v = o.v || zero;
     const out = new V3().copy(hit.n).addScaledVector(way, -0.35).normalize();
+    if (o.foe || o.wall) {
+      // (one of them, or what they hide behind: sparks off it, and theirs to say what that did)
+      // (which of the two it is, a shield or bare metal, is for them to say)
+      const kept = o.foe ? foes.struck(hit, way, hard) : false, big = o.foe ? foes.sized(o) : 1.5;
+      contact(p, o.foe ? hit.n : out.copy(hit.n), way, v, big * (hard > 1 ? 1.5 : 1), kept ? 2 : 0);
+      field.lamp(p, 0.9, 20, 9);
+      return;
+    }
     puff(0, p, v, 1.2, 2.8 + o.r * 0.08, 0.12);
     puff(1, p, d.copy(out).multiplyScalar(5).add(v), 0.7, 3.2 + Math.min(4, o.r * 0.25), 0.9 + R() * 0.5);
     shower(p, out, low ? 7 : 16, 62, 0.07, v);
@@ -356,8 +464,20 @@ export function createShots({ scene, time, sun, low, field, bodies, hoops }) {
     shower(H, out, low ? 5 : 10, 40, 0.07);
     if (on.held) on.held(W, H);
   }
+  // one of them goes up: as much of it as r
+  function burst(p, v, r, n = 1) {
+    puff(0, p, v, r * 1.5, r * 4.6, 0.26);
+    puff(2, p, v, r * 1.0, r * 7.5 + 4, 0.95);
+    for (let i = 0; i < (low ? 3 : 6) * n; i++) {
+      d.set(R() - 0.5, R() - 0.5, R() - 0.5).normalize();
+      H.copy(p).addScaledVector(d, r * 0.6);
+      puff(1, H, d.multiplyScalar(4 + r * 1.1).add(v), r * 0.8, r * (2.0 + R() * 1.6) + 0.8, 1.3 + R() * 1.6);
+    }
+    shower(p, null, (low ? 14 : 40) * n, 60 + r * 9, 0.09 + Math.min(0.2, r * 0.014), v);
+    field.lamp(p, 2.2, 30 + r * 9, 3.6);
+  }
   // something small burning up, far off: a line of light, gone again
   function meteor(p, v, life) { spark(p, v, life, 0.5, 0.9, 0.05, 0.22); sparks.sent(); }
 
-  return { fire, blow, strike, ripple, spark, sent: () => sparks.sent(), lamp: field.lamp, step, on, meteor, bolts, SHOT, get busy() { return bolts.length > 0; } };
+  return { fire, blow, burst, contact, splash, jet, shower, puff, cast, set foes(f) { foes = f; }, strike, ripple, spark, sent: () => sparks.sent(), lamp: field.lamp, step, on, meteor, bolts, SHOT, get busy() { return bolts.length > 0; } };
 }

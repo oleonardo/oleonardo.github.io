@@ -91,6 +91,30 @@
       ring: { file: 'signal', gain: 0.34, cool: 0.15, with: [{ id: 'jet-burst', gain: 0.16, rate: 1.15 }, { id: 'relic', gain: 0.10, rate: 0.9, late: 0.03 }] },
       cradle: { file: 'evolve', gain: 0.42, cool: 1, rate: 0.72, with: [{ id: 'wings', gain: 0.34, rate: 0.55, late: 0.5 }, { id: 'portal-out', gain: 0.26, rate: 0.7, late: 0.62 }, { id: 'relic', gain: 0.3, rate: 0.75, late: 1.1 }] },
       'nova-no': { file: 'jet-off', gain: 0.26, cool: 0.4, rate: 0.8 },
+      // the place out of control (flight-arena.js): in at it, who comes, what they do, and how
+      // it ends. All of it made of what there is already, lower and rougher than the guide's own
+      'duel-in': { file: 'portal-out', gain: 0.46, cool: 1, rate: 0.55, with: [{ id: 'thunder', gain: 0.3, rate: 0.6 }, { id: 'shield', gain: 0.28, rate: 0.5, late: 0.12 }] },
+      'duel-wave': { file: 'transmit', gain: 0.32, cool: 1, rate: 0.68, with: [{ id: 'jet-burst', gain: 0.22, rate: 0.62 }] },
+      'duel-clear': { file: 'relic', gain: 0.28, cool: 1, rate: 1.12, with: [{ id: 'signal', gain: 0.2, rate: 0.8 }] },
+      'duel-boss': { file: 'thunder', gain: 0.54, cool: 0.6, rate: 0.5, with: [{ id: 'portal-out', gain: 0.46, rate: 0.42 }, { id: 'stunt-impact', gain: 0.5, rate: 0.46, late: 0.1 }, { id: 'shield', gain: 0.3, rate: 0.4, late: 0.3 }] },
+      'duel-lock': { file: 'land', gain: 0.42, cool: 0.05, with: [{ id: 'rock-hit', gain: 0.18, rate: 0.6 }] }, // (a piece of it, home)
+      'duel-bare': { file: 'shield', gain: 0.32, cool: 0.4, rate: 1.3, with: [{ id: 'signal', gain: 0.28, rate: 1.2, late: 0.05 }] },
+      'duel-life': { file: 'signal', gain: 0.32, cool: 0.12, rate: 1.25, vary: 0.03, with: [{ id: 'relic', gain: 0.14, rate: 1.5 }] },
+      'duel-mend': { file: 'evolve', gain: 0.32, cool: 1, rate: 1.5, with: [{ id: 'wings', gain: 0.24, rate: 1.3, late: 0.1 }, { id: 'relic', gain: 0.2, rate: 1.1, late: 0.2 }] },
+      'duel-dodge': { file: 'dash', gain: 0.28, cool: 0.4, rate: 0.7, with: [{ id: 'signal', gain: 0.24, rate: 1.6, late: 0.04 }] },
+      'duel-win': { file: 'relic', gain: 0.46, cool: 2, rate: 0.75, with: [{ id: 'evolve', gain: 0.38, rate: 0.9, late: 0.1 }, { id: 'wings', gain: 0.28, rate: 0.7, late: 0.5 }, { id: 'relic', gain: 0.32, rate: 1.12, late: 0.7 }, { id: 'relic', gain: 0.28, rate: 1.5, late: 1.2 }] },
+      'duel-lose': { file: 'jet-off', gain: 0.5, cool: 2, rate: 0.5, with: [{ id: 'rock-break', gain: 0.5, rate: 0.6 }, { id: 'dissolve', gain: 0.4, rate: 0.5, late: 0.2 }, { id: 'thunder', gain: 0.3, rate: 0.4, late: 0.1 }] },
+      'foe-load': { file: 'transmit', gain: 0.32, cool: 0.4, rate: 0.55, vary: 0.03 },
+      'foe-tell': { file: 'signal', gain: 0.26, cool: 0.12, rate: 0.5, vary: 0.04, with: [{ id: 'zap', gain: 0.09, rate: 0.6 }] },
+      'foe-shot': { file: 'shot', gain: 0.2, cool: 0.05, rate: 0.62, vary: 0.06, with: [{ id: 'zap', gain: 0.07, rate: 0.8 }] },
+      'foe-beam': { file: 'palm-brake', gain: 0.5, cool: 0.8, rate: 0.6, with: [{ id: 'thunder', gain: 0.4, rate: 0.9 }, { id: 'zap', gain: 0.3, rate: 0.5 }] },
+      'foe-hit': { file: 'rock-hit', gain: 0.22, cool: 0.06, rate: 1.35, vary: 0.10 },
+      'foe-crit': { file: 'rock-hit', gain: 0.30, cool: 0.06, rate: 1.0, vary: 0.06, with: [{ id: 'shot', gain: 0.12, rate: 0.5 }, { id: 'zap', gain: 0.12, rate: 1.3 }] },
+      'foe-down': { file: 'signal', gain: 0.24, cool: 0.05, rate: 1.0, with: [{ id: 'land', gain: 0.46, rate: 0.62 }, { id: 'relic', gain: 0.12, rate: 1.7, late: 0.03 }] }, // (one less: low, and a bright note on it)
+      'foe-die': { file: 'rock-break', gain: 0.48, cool: 0.1, rate: 0.9, vary: 0.05, with: [{ id: 'zap', gain: 0.24, rate: 0.7 }, { id: 'jet-off', gain: 0.3, rate: 0.8, late: 0.05 }, { id: 'stunt-impact', gain: 0.24, rate: 0.9 }] },
+      'foe-by': { file: 'fly-by', gain: 0.26, cool: 0.3, rate: 1.55, vary: 0.10 },
+      hurt: { file: 'stunt-impact', gain: 0.46, cool: 0.12, rate: 1.2, vary: 0.06, with: [{ id: 'zap', gain: 0.26, rate: 0.8 }] },
+      'low-life': { file: 'land', gain: 0.4, cool: 0.4, rate: 0.62, with: [{ id: 'land', gain: 0.28, rate: 0.56, late: 0.17 }] },
       'phones-gather': { gain: 0.3, cool: 0.5, edge: true },
       'phones-clamp': { gain: 0.3, cool: 0.5, edge: true },
       'phones-away': { gain: 0.3, cool: 0.5, edge: true },
@@ -114,6 +138,9 @@
     // with how much there is in it, opening up, beating faster and faster
     // (each: its loop, how loud, how fast it runs with nothing in it and with all of it)
     core: { gain: 0.36, beat: [5, 24], loops: [['palm-loop', 1, 0.42, 1.55], ['jet-loop', 0.8, 0.5, 1.2], ['sky-storm', 0.7, 0.55, 1.3]] },
+    // And the fight: a beat under it, sixteen to the bar, while they are about; and more of it
+    // for the one they answer to. (step: s; bed: what is left of the music meanwhile)
+    fight: { gain: 0.42, step: 0.132, bed: 0.34 },
     // What each of the three skies sounds like from inside it, by how far in it is
     // (flight-weather.js: the storm, the solar wind, the fog).
     skies: [
@@ -175,13 +202,16 @@
     jet() {}, // the thrust of the jets in its boots, 0 to 1 and a little over: told every frame
     palms() {}, // and that of the jets in its palms
     core() {}, // how far its core is loaded, and whether it is held so
+    fight() {}, // how much of a fight there is about it, 0 to 1: told every frame
+    dip() {}, // music and beat aside for a blow: how far (0 to 1), how long (s)
+    grim() {}, // and how far off they are, 0 to 1, when there is little left of it
     sky() {}, // and how far into which of the skies it is
     place() {}, // where the guide is across the page (-1 to 1), and whether behind a card
   };
   window.abissalAudio = api;
   doc.dataset.sound = state;
 
-  // The gate (html.gate, set in the head once per visit): with sound or without, asked
+  // The gate (html.gate, set in the head once per visit, and once a day at most): with sound or without, asked
   // before anything moves. window.abissalGate settles once it has been answered and the
   // sound is as asked (on and its effects in, or off), so the guide waits on it and
   // comes in already as chosen. No gate: it is settled from the start.
@@ -198,7 +228,7 @@
   // ---------------------------------------------------------------------------
   // The graph (built inside the first gesture, never before)
   // ---------------------------------------------------------------------------
-  let ctx = null, master = null, tone = null, duck = null, analyser = null, levelBuf = null, limiter = null;
+  let ctx = null, master = null, tone = null, duck = null, aside = null, far = null, grim = 0, analyser = null, levelBuf = null, limiter = null;
   let fxIn = null, fxPan = null, fxTone = null, edge = null;
   const buses = {};
 
@@ -229,7 +259,15 @@
       buses[name].connect(name === 'guide' ? tone : duck);
     }
     buses.music.gain.value = SOUND.bed.gain;
-    duck.connect(tone);
+    // (and in a fight: aside for a blow, and far off when there is little left of the guide)
+    aside = ctx.createGain();
+    far = ctx.createBiquadFilter();
+    far.type = 'lowpass';
+    far.Q.value = 0.5;
+    far.frequency.value = OPEN_HZ;
+    duck.connect(aside);
+    aside.connect(far);
+    far.connect(tone);
     tone.connect(master);
     master.connect(limiter);
     limiter.connect(ctx.destination);
@@ -378,17 +416,23 @@
   // ---------------------------------------------------------------------------
   const fx = {}; // id -> its decoded buffer
   const fxLoad = {}; // id -> the load in flight (or done)
+  const files = {}; // name -> the same, by its file
   const late = {}; // an edge effect asked for before its file was here: when (ms)
   const LATE_MS = 500; // (how long after the ask it is still worth playing)
   function loadFx(id) {
     if (!fxLoad[id]) {
-      const def = SOUND.fx[id];
-      fxLoad[id] = fetch(SOUND.dir + ((def && def.file) || id) + '.mp3')
-        .then((r) => {
-          if (!r.ok) throw new Error(id + ': HTTP ' + r.status);
-          return r.arrayBuffer();
-        })
-        .then(decode)
+      const def = SOUND.fx[id], name = (def && def.file) || id;
+      // (one file, however many ids go by it)
+      if (!files[name]) {
+        files[name] = fetch(SOUND.dir + name + '.mp3')
+          .then((r) => {
+            if (!r.ok) throw new Error(id + ': HTTP ' + r.status);
+            return r.arrayBuffer();
+          })
+          .then(decode);
+        files[name].catch(() => { files[name] = null; });
+      }
+      fxLoad[id] = files[name]
         .then((buffer) => {
           fx[id] = buffer;
           replayLate();
@@ -422,7 +466,7 @@
 
   const live = []; // the one-shots sounding now
   const lastAt = {}; // id (or 'voice') -> when it last started, on the audio clock
-  const MAX_LIVE = 16;
+  const MAX_LIVE = 24;
   function letGo(one, t) { // early, and without a click
     one.g.gain.cancelScheduledValues(t);
     one.g.gain.setTargetAtTime(0, t, 0.015);
@@ -587,6 +631,82 @@
     };
   })();
 
+  // The fight's beat: struck note by note, a little ahead of the clock, for as long as it is told
+  // that there is one. A drum, a bass that keeps to one string, and at the end a line over it.
+  const beat = (() => {
+    const J = SOUND.fight, ROOT = [36.71, 36.71, 29.14, 32.70]; // (D, D, B flat, C: a bar each)
+    let out = null, low = null, hiss = null, at = 0, n = 0, level = 0, told = -9;
+    function make() {
+      out = ctx.createGain();
+      out.gain.value = 0;
+      low = ctx.createBiquadFilter();
+      low.type = 'lowpass';
+      low.frequency.value = 900;
+      low.Q.value = 0.8;
+      low.connect(out);
+      out.connect(buses.amb);
+      hiss = ctx.createBuffer(1, Math.round(ctx.sampleRate * 0.2), ctx.sampleRate);
+      const d = hiss.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    function tone1(type, hz, t, long, gain, to, slide = 0) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = type;
+      o.frequency.setValueAtTime(hz, t);
+      if (slide) o.frequency.exponentialRampToValueAtTime(slide, t + long * 0.6);
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(gain, t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + long);
+      o.connect(g);
+      g.connect(to);
+      o.start(t);
+      o.stop(t + long + 0.02);
+      o.onended = () => g.disconnect();
+    }
+    function tick(t, gain, hz) {
+      const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+      s.buffer = hiss;
+      f.type = 'highpass';
+      f.frequency.value = hz;
+      g.gain.setValueAtTime(gain, t);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.07);
+      s.connect(f);
+      f.connect(g);
+      g.connect(out);
+      s.start(t);
+      s.stop(t + 0.09);
+      s.onended = () => g.disconnect();
+    }
+    function strike(i, t) {
+      const q = i % 16, bar = Math.floor(i / 16) % 4, hz = ROOT[bar], hard = level > 0.85;
+      if (q % 8 === 0 || (hard && (q === 6 || q === 14))) tone1('sine', 120, t, 0.26, 0.9, out, 42);
+      if (q % 8 === 4) { tick(t, 0.20, 1400); tone1('triangle', 190, t, 0.10, 0.18, out, 120); }
+      if ([0, 3, 6, 8, 11, 14].includes(q) || (hard && q % 2 === 0)) { const up = q === 14 ? 1.5 : q === 6 ? 2 : 1; tone1('sawtooth', hz * 2 * up, t, 0.20, 0.34, low); tone1('sine', hz * up, t, 0.24, 0.42, out); }
+      if (q % 2 === 1) tick(t, 0.05, 7000);
+      if (hard && q % 2 === 1) tone1('square', hz * 8 * [1, 1.2, 1.5, 1.2, 1.78, 1.5, 1.2, 1][(q >> 1) % 8], t, 0.12, 0.045, low);
+    }
+    return {
+      set(v) {
+        if (state !== 'on' || !ctx || ctx.state !== 'running') return;
+        const t = ctx.currentTime;
+        if (v < 0.05 && !level) return;
+        if (!out) make();
+        if ((v > 0.05) !== (level > 0.05)) {
+          approach(buses.music.gain, SOUND.bed.gain * (v > 0.05 ? J.bed : 1), v > 0.05 ? 0.5 : 1.4);
+          if (v > 0.05) { at = t + 0.1; n = 0; }
+        }
+        if (v !== level) { approach(out.gain, v > 0.05 ? J.gain * v : 0, v > 0.05 ? 0.3 : 0.5); low.frequency.setTargetAtTime(500 + 900 * v, t, 0.4); }
+        level = v > 0.05 ? v : 0;
+        told = t;
+        if (!level) return;
+        if (at < t) at = t + 0.02; // (the page stood still a while)
+        while (at < t + 0.16) { strike(n++, at); at += J.step; }
+      },
+      hush() { level = 0; if (out) { out.gain.cancelScheduledValues(0); out.gain.value = 0; } buses.music.gain.cancelScheduledValues(0); buses.music.gain.value = SOUND.bed.gain; },
+      get now() { return { level, n, told }; },
+    };
+  })();
+
   // Where the guide is across the page (-1 left, 1 right) and whether it is behind a
   // card: its effects come from there, never hard to one side.
   let panNow = 0, hidNow = 0;
@@ -607,6 +727,7 @@
     jets.hush();
     palms.hush();
     core.hush();
+    beat.hush();
     for (const J of skies) J.hush();
     for (const one of live.splice(0)) {
       one.src.onended = null;
@@ -852,6 +973,20 @@
   api.jet = jets.set;
   api.palms = palms.set;
   api.core = core.set;
+  api.fight = beat.set;
+  // (k: how far aside; t: for how long, s)
+  api.dip = (k, t) => {
+    if (!aside || state !== 'on' || ctx.state !== 'running') return;
+    const g = aside.gain, now = ctx.currentTime;
+    approach(g, 1 - k, 0.012);
+    g.setTargetAtTime(1, now + t, 0.16);
+  };
+  api.grim = (v) => {
+    v = Math.round(v * 20) / 20;
+    if (!far || v === grim) return;
+    grim = v;
+    approach(far.frequency, OPEN_HZ * Math.pow(420 / OPEN_HZ, v), 0.25);
+  };
   api.sky = (i, v) => { if (skies[i]) skies[i].set(v); };
   api.place = place;
 
@@ -880,6 +1015,7 @@
 
     function lift() {
       try { sessionStorage.setItem(GATE_KEY, '1'); } catch (e) { /* private mode */ }
+      store.set(GATE_KEY, String(Date.now())); // (see the head of index.html)
       for (const el of behind) el.inert = false;
       gateEl.classList.add('is-leaving');
       doc.classList.remove('gate', 'gate-ready'); // (the page's own entrance plays as the gate fades)
@@ -966,6 +1102,8 @@
     get master() { return master; },
     get tone() { return tone; },
     get duck() { return duck; },
+    get aside() { return aside; },
+    get far() { return far; },
     get limiter() { return limiter; },
     get voices() { return music.n; },
     get ducked() { return ducked; },

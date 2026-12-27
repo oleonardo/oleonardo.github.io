@@ -135,8 +135,13 @@ uniform float uLit;    // its own lights, 0..1
 uniform float uHot;    // the one in focus: brighter
 uniform vec3 uTurn;    // what changes its colour (material 13): how far round it has, from where (rad), and how bright the edge of that is
 uniform float uGhost;  // how far it is from being there (built up out of light)
+uniform vec4 uFoe;     // of those out of control (materials 14, 15): how far they have been brought back; hit just now; loading; the lights gone out
 uniform vec4 uLampP[3]; // lamps by it: where, and how far they reach
 uniform vec3 uLampC[3];
+#ifdef RIVAL
+uniform vec4 uMark[6]; // where a shot has just landed on it, and how long ago (s; less than nothing: nowhere)
+uniform float uMarkR;  // how large such a mark is
+#endif
 uniform highp sampler2D uShadow;
 uniform mat4 uShadowM;
 uniform vec4 uShadowK; // on, a texel, how far off the face it is looked up, its size
@@ -209,7 +214,30 @@ void main() {
     alb = m == 2 ? mix(vec3(0.36, 0.36, 0.37), vec3(0.56, 0.55, 0.53), dice) : vec3(0.80, 0.42, 0.24);
     rough = 0.30 + 0.12 * d2;
     metal = 1.0;
+#ifdef RIVAL
+    // (armour, the lower of them: gunmetal, brushed, in fields; and an old, dark copper)
+    if (vD < 3.5) {
+      alb = m == 2 ? mix(vec3(0.115, 0.115, 0.128), vec3(0.200, 0.196, 0.205), dice * 5.0) : vec3(0.42, 0.195, 0.095);
+      rough = 0.34 + 0.12 * d2;
+      if (mid > 0.0) {
+        vec2 c = uv.yx * vec2(0.85, 1.20) + dice * 31.0;
+        float row = hash(vec2(floor(c.y + 0.5), dice * 5.0));
+        c.x = c.x * mix(0.65, 1.35, row) + row * 5.0;
+        vec2 cid = floor(c + 0.5);
+        float h0 = hash(cid + dice * 17.0), seam = grid(c, 0.006, px * 1.5) * step(0.3, h0);
+        alb *= mix(1.0, 0.66 + 0.62 * h0, mid) * (1.0 - 0.70 * mid * seam);
+        rough += mid * 0.22 * (hash(cid * 1.3) - 0.4);
+        vec2 rv = abs(fract(c - 0.5) - 0.5) - 0.10;
+        alb *= 1.0 - fine * 0.6 * smoothstep(0.034, 0.022, length(rv)) * step(0.5, h0);
+      }
+    }
+#endif
+#ifdef RIVAL
+    if (m == 8 && vD > 3.5) alb = vec3(0.50, 0.225, 0.105); // (copper, dark with age: brushed bright, it is taken for wood)
+    if (mid > 0.0) rough += mid * (m == 8 ? 0.03 : 0.14) * gn(vec3(uv * vec2(3.0, 34.0), dice * 9.0)) + mid * 0.10 * gn(vec3(uv * 4.0, 3.0));
+#else
     if (mid > 0.0) rough += mid * 0.14 * gn(vec3(uv * vec2(3.0, 34.0), dice * 9.0)) + mid * 0.10 * gn(vec3(uv * 4.0, 3.0));
+#endif
     alb = mix(alb, vec3(0.75), edge * 0.5);
   } else if (m == 3) { // gold foil, crumpled
     vec3 c = cell(vP * 5.5 + dice * 9.0);
@@ -220,7 +248,11 @@ void main() {
     metal = 1.0;
   } else if (m == 4) { // its lamps: a line of light, a brighter beat running along it
     float run = 0.72 + 0.28 * sin(uTime * 1.7 + dot(vP, vec3(0.7, 0.5, 0.9)));
-    glow = vec3(1.0, 0.42, 0.085) * (1.7 + 2.2 * uHot) * run * uLit;
+    vec3 own = vec3(1.0, 0.42, 0.085);
+#ifdef SLATE
+    own = mix(own, vec3(1.0, 0.05, 0.07), uFoe.x); // (what points to those out of control)
+#endif
+    glow = own * (1.7 + 2.2 * uHot) * run * uLit;
     alb = vec3(0.10, 0.06, 0.03);
   } else if (m == 5) { // the agents'
     float run = 0.75 + 0.25 * sin(uTime * 2.6 + dot(vP, vec3(1.3, 0.8, 1.1)));
@@ -256,11 +288,70 @@ void main() {
     float on = uTurn.x * 1.3, k = smoothstep(a, a + 0.10, on), w = (on - a - 0.05) * 12.0, run = 0.80 + 0.20 * sin(uTime * 2.2 + dot(vP, vec3(0.7, 0.5, 0.9)));
     glow = (mix(vec3(1.0, 0.42, 0.085) * (0.8 + 1.5 * uHot), vec3(0.10, 0.92, 0.76) * (0.8 + 1.0 * uHot), k) * run + vec3(0.75, 1.0, 0.95) * 6.0 * uTurn.z * exp(-w * w) * smoothstep(0.0, 0.04, uTurn.x)) * uLit;
     alb = mix(vec3(0.10, 0.06, 0.03), vec3(0.02, 0.06, 0.06), k);
+  } else if (m == 14) { // the lacquer of those out of control: near black, and a red as dark; both of them deep
+    alb = vD > 11.5 ? mix(vec3(0.120, 0.004, 0.008), vec3(0.190, 0.007, 0.012), d2) : mix(vec3(0.016, 0.013, 0.017), vec3(0.040, 0.030, 0.036), dice);
+    rough = 0.20 + 0.10 * d2;
+    metal = 0.55;
+    if (mid > 0.0) {
+      float g = gn(vec3(uv * vec2(9.0, 3.0), dice * 11.0));
+      rough += mid * 0.12 * g;
+      alb *= 1.0 + mid * 0.25 * g;
+    }
+#if defined(RIVAL) && !defined(WORN)
+    // (on them: a seam here and there, no two fields of it quite as dark; off down to the metal
+    // along its edges, and scratched)
+    alb = vD > 11.5 ? mix(vec3(0.185, 0.005, 0.010), vec3(0.330, 0.012, 0.018), d2) : alb * 1.25;
+    if (mid > 0.0) {
+      vec2 c = uv * vec2(0.95, 1.30) + dice * 7.0;
+      float row = hash(vec2(floor(c.y + 0.5), dice * 9.0));
+      c.x = c.x * mix(0.65, 1.35, row) + row * 5.0;
+      vec2 cid = floor(c + 0.5);
+      float h0 = hash(cid + dice * 13.0), seam = grid(c, 0.006, px * 1.5) * step(0.25, h0);
+      alb *= mix(1.0, 0.70 + 0.55 * h0, mid);
+      rough = mix(rough, 0.14 + 0.30 * hash(cid * 1.7 + 3.0), 0.6 * mid);
+      alb *= 1.0 - 0.72 * mid * seam;
+      vec2 rv = abs(fract(c - 0.5) - 0.5) - 0.10;
+      alb = mix(alb, vec3(0.22, 0.21, 0.21), fine * smoothstep(0.034, 0.022, length(rv)) * 0.8 * step(0.45, h0));
+      float cut = smoothstep(0.06, 0.02, abs(gn(vec3(uv * vec2(1.6, 9.0) + uv.yx * 0.7, dice * 5.0)))) * smoothstep(0.10, 0.45, gn(vec3(uv * 1.3, dice * 21.0)));
+      alb = mix(alb, vec3(0.20, 0.19, 0.19), 0.42 * mid * cut);
+    }
+    alb = mix(alb, vec3(0.42, 0.40, 0.39), edge * 0.85);
+    metal = mix(metal, 1.0, edge);
+#endif
+#ifdef WORN
+    // (on what they broke: laid on in plates, scorched, and chipped off where it was knocked)
+    if (mid > 0.0) {
+      vec2 c = uv * vec2(0.62, 0.95) + dice * 7.0, cid = floor(c + 0.5);
+      float h0 = hash(cid + dice * 13.0), line = grid(c, 0.008, px * 1.2), g1 = gn(vec3(uv * 1.7, dice * 5.0)), g2 = gn(vec3(uv * 7.0, dice * 3.0));
+      alb *= mix(1.0, 0.45 + 0.75 * h0, mid);
+      float chip = smoothstep(0.34, 0.50, g1 * 0.65 + g2 * 0.45 + 0.30 * (1.0 - vA)) * mid;
+      alb = mix(alb, vec3(0.075, 0.072, 0.078), chip);
+      rough = mix(rough + 0.16 + 0.12 * h0, 0.55, chip);
+      alb *= 1.0 - 0.80 * mid * line;
+      alb *= 1.0 - 0.55 * mid * smoothstep(0.05, 0.6, gn(vec3(uv * 0.55, dice * 9.0)));
+      vec2 rv = abs(fract(c - 0.5) - 0.5) - 0.06;
+      alb = mix(alb, vec3(0.16, 0.15, 0.15), fine * smoothstep(0.020, 0.012, length(rv)) * 0.8);
+    }
+#endif
+    alb = mix(alb, vec3(0.42, 0.36, 0.35), edge * 0.7);
+    glow = mix(vec3(0.55, 0.018, 0.035), vec3(0.02, 0.32, 0.27), uFoe.x) * pow(1.0 - max(dot(N, V), 0.0), 3.5) * 0.30 * uLit * (1.0 - uFoe.w);
+  } else if (m == 15) { // and what is alight on them: nothing else out there is that red
+    float run = 0.80 + 0.20 * sin(uTime * 5.0 + dot(vP, vec3(2.1, 1.3, 0.9)));
+    vec3 own = mix(vec3(1.0, 0.030, 0.045), vec3(0.10, 0.92, 0.76), uFoe.x);
+    glow = (own * (2.2 + 2.6 * uHot + 6.0 * uFoe.z) + vec3(1.0, 0.55, 0.45) * 2.5 * uFoe.z) * run * uLit * (1.0 - uFoe.w);
+#ifdef WORN
+    glow *= 0.34; // (the place's own: less of it, so that those in there are what is alight)
+#endif
+    alb = vec3(0.05, 0.01, 0.012);
   } else if (m == 12) { // enamel: the guide's own colour
     alb = vec3(0.010, 0.190, 0.205);
     rough = 0.24;
     metal = 0.45;
-  } else { alb = vec3(0.008, 0.009, 0.011); rough = 0.35; }
+  } else { alb = vec3(0.008, 0.009, 0.011); rough = 0.35;
+#ifdef RIVAL
+    rough = 0.12; // (a face of glass)
+#endif
+  }
 
   float sh = dot(N, uSun) > 0.0 ? shadow(vW, normalize(vN)) : 0.0;
   vec3 col = lit(alb, N, V, clamp(rough, 0.12, 1.0), metal, sh * mix(0.45, 1.0, ao));
@@ -280,13 +371,38 @@ void main() {
     vec3 H = normalize(l + V);
     col += uLampC[i] * fall * (alb * (1.0 - metal) * (0.25 + 0.75 * max(dot(N, l), 0.0)) + F0 * min(ggx(max(dot(N, H), 0.0), max(r1, 0.25)), 6.0) * max(dot(N, l), 0.0) * 0.35) * mix(0.35, 1.0, ao);
   }
-  col += glow;
+#ifdef RIVAL
+  // (each shot leaves its place: burnt through, molten round that, cracks out from it; and cools)
+  for (int i = 0; i < 6; i++) {
+    float age = uMark[i].w;
+    if (age < 0.0 || age > 2.4) continue;
+    vec3 q = (vW - uMark[i].xyz) / uMarkR;
+    float r = length(q);
+    if (r > 3.4) continue;
+    float g1 = gn(q * 1.7 + float(i) * 5.3), g2 = gn(q * 3.4 + float(i) * 9.1), e = r + 0.45 * g1, heat = exp(-age * 2.1), left = 1.0 - smoothstep(1.7, 2.4, age);
+    float hole = smoothstep(0.95, 0.45, e), lip = exp(-pow((e - 0.95) * 3.2, 2.0)), crack = smoothstep(0.10, 0.0, abs(g2)) * smoothstep(2.6, 0.7, e) * smoothstep(0.4, 0.9, e);
+    float wave = (r - 0.3 - 9.0 * age) * 2.6;
+    col *= 1.0 - 0.88 * hole * smoothstep(0.05, 0.4, age) * left;
+    col *= 1.0 - 0.45 * smoothstep(1.9, 0.7, e) * left;
+    glow += vec3(1.0, 0.27, 0.045) * ((lip * 2.6 + crack * 3.2) * heat + hole * 2.4 * exp(-age * 4.0)) + vec3(1.0, 0.80, 0.55) * (hole * 9.0 * exp(-age * 13.0) + lip * 2.2 * exp(-age * 6.0)) + vec3(1.0, 0.45, 0.16) * exp(-wave * wave) * 2.4 * exp(-age * 11.0);
+  }
+#endif
+#ifdef RIVAL
+  // (bare metal in the sun shines; it does not burn a hole in the picture)
+  float hi = max(col.r, max(col.g, col.b));
+  if (hi > 0.8) col *= (0.8 + (hi - 0.8) / (1.0 + (hi - 0.8) / 0.55)) / hi;
+#endif
+  col += glow + vec3(1.0, 0.62, 0.45) * uFoe.y * (0.35 + 1.4 * pow(1.0 - nv, 2.0));
   if (uGhost > 0.001) {
     // not all there yet: it comes up out of its own lines, a slice at a time
     float at = hash(floor(uv * 3.0) + floor(vP.xy)) * 0.5 + 0.5 * fract(vP.y * 0.13 + vP.x * 0.07);
     float k = smoothstep(uGhost * 1.2 - 0.2, uGhost * 1.2, at);
     if (k <= 0.0 && uGhost > 0.02) discard;
+#ifdef RIVAL
+    col = mix(mix(vec3(1.0, 0.06, 0.10), vec3(0.10, 0.92, 0.76), uFoe.x) * 2.2, col, k);
+#else
     col = mix(vec3(1.0, 0.45, 0.12) * 0.8, col, k);
+#endif
   }
 #if defined(SLATE) || defined(DECKED)
   gl_FragColor = vec4(toScreen(col), 1.0);
@@ -353,8 +469,8 @@ export function createKit(T) {
   // the material: one program for all of them, the state of each its own
   function hull(k, extra = {}, defines = {}) {
     const U = {
-      uSun: sun, uTime: time, uEnv: { value: env }, uK: { value: k }, uLit: { value: 1 }, uHot: { value: 0 }, uTurn: { value: new V3() }, uGhost: { value: 0 },
-      uLampP: { value: [0, 1, 2].map(() => new THREE.Vector4()) }, uLampC: { value: [0, 1, 2].map(() => new V3()) },
+      uSun: sun, uTime: time, uEnv: { value: env }, uK: { value: k }, uLit: { value: 1 }, uHot: { value: 0 }, uTurn: { value: new V3() }, uGhost: { value: 0 }, uFoe: { value: new THREE.Vector4(0, 0, 0, 0) },
+      uLampP: { value: [0, 1, 2].map(() => new THREE.Vector4()) }, uLampC: { value: [0, 1, 2].map(() => new V3()) }, uMark: { value: [0, 1, 2, 3, 4, 5].map(() => new THREE.Vector4(0, 0, 0, -1)) }, uMarkR: { value: 1 },
       uShadow: SH.map, uShadowM: SH.m, uShadowK: { value: new THREE.Vector4(0, 1 / SIZE, 0, SIZE) }, uDeck: deck, ...extra,
     };
     return new THREE.ShaderMaterial({ vertexShader: HULL_VS, fragmentShader: FS, uniforms: U, defines });

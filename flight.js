@@ -22,7 +22,7 @@
 // lands.
 import * as THREE from 'three';
 import { createSpace } from './flight-scene.js';
-import { createVoyage, WORLDS, GATE, SUN, START, HOME, GOV, MOON, TRACK } from './flight-map.js';
+import { createVoyage, WORLDS, GATE, SUN, START, HOME, GOV, MOON, TRACK, ARENA } from './flight-map.js';
 import { createChart, createControls, wholeRoad, ringsOf, upThere, behind, SOLID } from './flight-free.js';
 import { createObjects } from './flight-objects.js';
 import { createAid } from './flight-aid.js';
@@ -31,6 +31,7 @@ import { RELICS, ALL_FIVE, relicSpots } from './flight-relics.js';
 import { ALL_THREE } from './flight-weather.js';
 import { HOOP } from './flight-gate.js';
 import { createPanel, createPlay, createRec, createThumb, createFire } from './flight-hud.js';
+import { createDuel } from './flight-duel.js';
 
 const V3 = THREE.Vector3;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -671,7 +672,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // is there. Over the projects it is the autopilot that takes it on, to the world.
   let landing = null;
   function land(o, near1) {
-    if (mode !== 'hand') return;
+    if (mode !== 'hand' || fight.on) return; // (nor is there anywhere to, in a fight)
     // (in the gate there is nowhere to: there, once it is out)
     if (pass) { pass.then = () => land(o, near1); return; }
     // (to a world, from another area: it is on its way there while the page gets to it, and
@@ -701,7 +702,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     landing = descent(o);
     // (to the line: no place of the page either. It is held to where that is now, and hangs there)
     if (o && o.line) note = null;
-    if (o && o.line) Object.assign(landing, { s: null, line: { c: o.c.clone(), dir: o.dir.clone(), n: track.count }, going: o.going, yaw: 0 });
+    if (o && o.line) Object.assign(landing, { s: null, line: { c: o.c.clone(), dir: o.dir.clone(), n: track.count, zone: !!o.zone }, going: o.going, yaw: 0 });
     if (o && o.ship) Object.assign(landing, { s: null, deck: true, yaw: 0.46 });
     mode = 'home';
     controls.offer(null);
@@ -733,6 +734,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   let ways = []; // from each place to the next one, the points of the way
   function drive(dir, at) {
     if (aboard()) { if (bay.t < 0) takeOff(); return true; }
+    if (fight.on || fight.dark) return true;
     if (mode === 'dive' || mode === 'inside' || mode === 'rise' || (mode === 'home' && !landing.late)) return true;
     const air = mode === 'hand', all = chart.places;
     if (air && course && course.dir === dir) { boostT = Math.max(boostT, 0.9); return true; }
@@ -753,7 +755,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   }
   // there from wherever it is, by itself: a place's mark, a link of the menu
   function visit(o) {
-    if (!o) return;
+    if (!o || fight.on) return;
     if (o.world && near === o.i && mode === 'hand') { enter(o.i); return; }
     // (asked for on its way down somewhere else: there, then, from where it is)
     if (mode === 'home') { if (landing.s === o.s) return; takeOff(); }
@@ -1045,15 +1047,29 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   function lined(q) {
     takeOff();
     out.set = null; // (a touch of the stick here is no way back to anywhere)
+    if (q.zone) { note = { t: fight.warn(), till: clock + 7 }; return; }
     if (track.count || q.n) return;
     trained.said = true;
     note = { t: `Passe pelas ${track.n} argolas`, till: clock + 4 };
   }
+  // And the place at the end of the map: to before it, looking in. In, it goes by hand.
+  const zone1 = { line: true, zone: true, name: ARENA.name, c: new V3(), dir: new V3(), d: 1e9, open: true, at: false, ask: 'Ir à zona sem controle', going: 'Indo à zona sem controle', key: 'vai à zona' };
+  function stepZone() {
+    const Z = zone1;
+    Z.dir.subVectors(ARENA.c, ship.p);
+    Z.dir.y *= 0.45;
+    Z.dir.normalize();
+    Z.c.copy(ARENA.c).addScaledVector(Z.dir, -(ARENA.r + 340)); // (it glides on a while from there)
+    Z.d = ship.p.distanceTo(Z.c);
+    Z.at = Z.d < 45 || ship.p.distanceTo(ARENA.c) < ARENA.r + 380;
+  }
   function pick(dt) {
+    if (fight.on) { aid.o = null; return; }
     if ((aid.t -= dt) > 0) return;
     aid.t = 0.12;
     let o = near >= 0 ? chart.world(near) : out.near, back = false;
     stepLine();
+    stepZone();
     const L = line1, lined1 = L.open && !L.at;
     aim(ship.yaw, ship.pitch, F);
     if (!o) {
@@ -1070,6 +1086,16 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
         const d = a.subVectors(L.c, ship.p).length(), ang = Math.min(Math.acos(clamp(a.dot(F) / Math.max(d, 1e-3), -1, 1)), Math.acos(clamp(b.subVectors(track.point, ship.p).normalize().dot(F), -1, 1)));
         if ((ang < 0.7 && ang / 0.6 + d / 2600 - (aid.o === L ? 0.75 : 0.5) < best && !behind(ship.p, L.c)) || (track.near < 1200 && d < 1.3 * out.d)) o = L;
       }
+      if (!zone1.at) {
+        // (as large as it is: to the side of it that is the nearer)
+        const d = a.subVectors(ARENA.c, ship.p).length(), ang = Math.max(0, Math.acos(clamp(a.dot(F) / Math.max(d, 1e-3), -1, 1)) - 0.85 * Math.asin(Math.min(1, ARENA.r / d)));
+        if (ang < 0.6 && d < 6000 && ang / 0.6 + (d - ARENA.r) / 3400 - (aid.o === zone1 ? 0.25 : 0) < best && !behind(ship.p, ARENA.c)) o = zone1;
+      }
+    }
+    // (just off the contact, its back to it, and looking right at the zone: that is where it means to go)
+    if (o && near < 0 && o === out.near && !zone1.at && a.subVectors(o.c, ship.p).length() > 60 && a.normalize().dot(F) < 0.2) {
+      const d = b.subVectors(ARENA.c, ship.p).length();
+      if (d < 4600 && Math.acos(clamp(b.dot(F) / Math.max(d, 1e-3), -1, 1)) < 0.75 * Math.asin(Math.min(1, ARENA.r / d)) && !behind(ship.p, ARENA.c)) o = zone1;
     }
     if (!o) { o = chart.nearest(ship.p, out.here); back = true; }
     back = back || o === out.start;
@@ -1194,6 +1220,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     }
     mx = clamp(mx, -1, 1);
     my = clamp(my, -1, 1);
+    const inThere = fight.on, dA = ship.p.distanceTo(ARENA.c);
+    if (fight.down) { mx = my = go = 0; course = null; boostT = 0; } // (nothing of it answers any more)
     // (the stick taken: it is the visitor's from there)
     if (course && (go || key.brake || nova.k > 0)) { course = null; say(); }
     if (course) { go = 1; course.t += dt; }
@@ -1232,6 +1260,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // (nor so fast by what there is to be found that it is missed)
     if (!course) for (const C of relics.cores) if (!C.got && !C.hid) clear = Math.min(clear, C.d + 60);
     if (!course) clear = Math.min(clear, track.near * 0.8);
+    // (the end of the map: come to at a pace to see it at; and in there, at one to fight at)
+    if (!course) clear = Math.min(clear, Math.max(188, dA - ARENA.r - 30));
     // (and a course to the other side of the gate goes through it: ax, how far off its plane that is)
     const ax = course ? a.subVectors(ship.p, GATE.c).dot(GATE.n) : 0, thro = course && ax * b.subVectors(course.pts[course.pts.length - 1], GATE.c).dot(GATE.n) < 0;
     if (thro) clear = Math.min(clear, (a.length() - 260) * 0.6);
@@ -1240,6 +1270,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // (out of the gate it opens up little by little)
     const open = mix(1, G.far || FLY.far, ramp(clear, 190, 860) * ramp(clock - passedAt, 0, 1.6)), swift = grown('wings') && !course ? (soft ? 1.18 : 1.3) : 1;
     let want = key.brake ? 0 : go || glides ? (fast ? G.boost : course ? FLY.drive : G.cruise) * open * swift : 0;
+    // (there it comes, the last of them: it hangs back to see)
+    if (inThere && G9.boss && G9.boss.mode === 'rise') want *= mix(1, 0.32, ramp(G9.boss.t, 0, 0.6) * (1 - ramp(G9.boss.t, 4.4, 5.2)));
     if (soft && !course) want *= mix(1, out.face >= 0 ? 0.9 : 0.5, hard) * (glides ? 0.8 : 1) * mix(0.75, 1, ramp(clear, 20, 180));
     // (thrown: less of it right by a place, that is not to be gone past, or into, unmeant)
     if (thrown && !key.brake) want = Math.max(want, mix(want, G.boost * (soft ? 1.9 : 1.75) * mix(1, 1.5, ramp(clear, 190, 620)), ramp(clear, 20, 150)));
@@ -1263,6 +1295,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (weather.taking) want *= mix(1, 0.2, ramp(weather.t, 0, 0.3) * (1 - ramp(weather.t, weather.END - 1.2, weather.END - 0.3)) * (evo.cut ? 0 : 1));
     // (loading its core it hangs where it is; and a moment longer, once that has gone off)
     want *= (1 - ramp(nova.k, 0.02, 0.55)) * ramp(nova.go, 0.6, 1.5);
+    if (inThere) want *= 1.18 * (1 - 0.34 * ramp(hard, 0.6, 1) * (fast ? 0.6 : 1)); // (it is a large place, and they are quick)
+    if (fight.down) want = 0;
     let yv = mx * G.turn * (soft ? mix(1, swift, 0.5) : swift), pv = my * G.climb * (soft ? 1 : swift);
     if (course) {
       const C = course, end = C.pts[C.pts.length - 1], rest = ship.p.distanceTo(end);
@@ -1293,7 +1327,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // The nose: where the stick says; left alone, it levels on whatever it is heading for.
     aim(ship.yaw, ship.pitch, F);
     let to = null, best = 0.8;
-    if (!course) for (const o of heads) {
+    if (!course && !inThere) for (const o of heads) {
       if (o.world && o.i === out.face) continue;
       if ((soft || o.ship) && o === out.start) continue;
       const d = a.subVectors(o.c, ship.p).length(), k = a.divideScalar(d).dot(F), as = soft && k > 0.8 ? Math.max(0.8, k - 0.12 * Math.min(1, d / 5000)) : k; // (of two in line, the nearer)
@@ -1325,6 +1359,18 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // then through the middle. k1: how much of the help there is with that)
     const ringed = course || weather.taking || relics.taking ? 0 : toRing(best);
     if (ringed > 0) { to = lure; best = Math.max(best, 0.975); }
+    // (in the fight the nose finds by itself the one it is all but on; and turned hard, it slows
+    // and comes round shorter, so that nobody goes round and round one another)
+    const prize = inThere && !fight.free && !fight.down ? quarry() : null;
+    if (inThere) { yv *= 1.18; pv *= 1.18; }
+    if (prize) {
+      a.copy(prize.p).addScaledVector(prize.v, prize.p.distanceTo(ship.p) / space.shots.SHOT.v).sub(ship.p);
+      const dy = wrapPi(yawOf(a) - ship.yaw), dp = pitchOf(a) - ship.pitch, w = 1 - ramp(Math.hypot(dy, dp), 0.5, 0.85), sx = 1 - ramp(Math.abs(mx), 0.1, 0.6), sy = 1 - ramp(Math.abs(my), 0.1, 0.6), most = soft ? 0.75 : 0.6;
+      // (over it the stick goes finer, so that it is not swung past; and let go of, on to it)
+      const fine = mix(0.42, 1, ramp(Math.hypot(dy, dp), 0.05, 0.36));
+      yv = yv * fine + clamp(dy * 2.4, -most, most) * w * sx;
+      pv = pv * fine + clamp(dp * 2.4, -most, most) * w * sy;
+    }
     if (soft && !course) {
       // (the less it is steered the more it is drawn to the place ahead)
       const w = mix(1 - ramp(hard, 0.12, 0.6), 1 - 0.65 * ramp(hard, 0.4, 1), ringed);
@@ -1332,7 +1378,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
         a.subVectors(to.c, ship.p);
         yv += clamp(wrapPi(yawOf(a) - ship.yaw) * mix(1.6, 2.2, ringed), -mix(0.6, 0.42, ringed), mix(0.6, 0.42, ringed)) * w;
         pv += clamp((pitchOf(a) - ship.pitch) * mix(1.6, 2.2, ringed), -0.42, 0.42) * w;
-      } else pv -= ship.pitch * 0.6 * w;
+      } else if (!prize) pv -= ship.pitch * 0.6 * w;
       // (let go of: on to what is right ahead, if that is near; or else it stops where it is, and
       // there is a key to be taken down with: see stepOffer)
       if (out.moved && !go && !glides && !busy1 && out.idle < G.let + 0.3 && to && !to.core && to !== GATE && best > 0.93 && to.d < 640) { land(to); return; }
@@ -1370,13 +1416,15 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     for (const Z of weather.zones) along(Z.from, Z.c);
     along(START.p, TRACK.rings[0].p);
     for (let i = 0; i < TRACK.line.length - 8; i += 8) along(TRACK.line[i], TRACK.line[i + 8]);
-    const stray = course ? 0 : clamp01((off - FLY.stray) / 160);
+    along(zoneFrom(), ARENA.c);
+    // (in among those out of control nobody leaves by its edge: it is turned round into it again)
+    const shut = inThere && !fight.free ? ramp(dA, ARENA.r - 330, ARENA.r - 70) : 0, stray = course || (inThere && !shut) ? 0 : shut || clamp01((off - FLY.stray) / 160);
     if (stray > 0) {
-      a.subVectors(U, ship.p);
+      a.subVectors(shut ? ARENA.c : U, ship.p);
       yv = mix(yv, clamp(wrapPi(yawOf(a) - ship.yaw) * 1.6, -1.5, 1.5), stray);
       pv = mix(pv, clamp((pitchOf(a) - ship.pitch) * 1.6, -1.2, 1.2), stray);
     }
-    lost = stray > 0.3;
+    lost = stray > 0.3 && !inThere;
     // (what it would only slide along, it goes round, well before; and off from in front of a
     // world, it comes round to the side of it, if the stick says nothing else)
     if (!course && go && out.face >= 0) {
@@ -1430,9 +1478,10 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     }
 
     if (!course) stepTrack(dt);
+    stepEdge(dt);
     // (who has only W, A and D to go by is told of the rest, once, in the air; and once more by
     // a ring that is high over it, or far under)
-    if (!soft && !course && go && !note && Y.used < 0.3 && Y.told < 2) {
+    if (!soft && !course && go && !note && !inThere && Y.used < 0.3 && Y.told < 2) {
       const o = track.next, d = o && !track.all ? a.subVectors(o.p, ship.p).length() : 1e9, dp = d < 640 && a.dot(F) > 0.3 * d ? pitchOf(a) - ship.pitch : 0;
       Y.lost = Math.abs(dp) > 0.26 ? Y.lost + dt : 0;
       if (Y.lost > 0.7) { Y.told = 2; note = { t: [`Argola ${dp > 0 ? 'acima' : 'abaixo'}: aponte o <kbd>Mouse</kbd> para ela ou use <kbd>${dp > 0 ? '↑' : '↓'}</kbd>`, `Argola ${dp > 0 ? 'acima' : 'abaixo'}: <kbd>${dp > 0 ? '↑' : '↓'}</kbd>`], till: clock + 4 }; } else if (!Y.told && out.t > 1.3) { Y.told = 1; note = { t: ['<kbd>Mouse</kbd> aponta o caminho · <kbd>↑</kbd><kbd>↓</kbd> sobe e desce · <kbd>S</kbd> freia', '<kbd>Mouse</kbd> ou <kbd>↑</kbd><kbd>↓</kbd> sobe e desce'], till: clock + 5 }; }
@@ -1733,19 +1782,20 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   function seek() {
     if (gun.point) into(gun.point.x, gun.point.y, 700, way1).sub(ship.p).normalize(); else heading(way1);
     // (the search: it knows what is meant from farther off)
-    const found = got('search'), cone = GUN.cone[soft ? 1 : 0] * (found ? 2.3 : 1), least = found ? 0.82 : 0.94;
+    const found = got('search'), cone = fight.on ? (soft ? 0.27 : 0.19) * (found ? 1.35 : 1) : GUN.cone[soft ? 1 : 0] * (found ? 2.3 : 1), least = found || fight.on ? 0.82 : 0.94; // (in the fight its arm goes to whoever is about ahead)
     let best = 1e9, n = null;
-    for (const o of space.rocks) {
+    for (const o of prey()) {
       if (o.gone || o.k < 0.35) continue;
       const d = a.subVectors(o.p, ship.p).length(), along = a.dot(way1);
       if (d > GUN.far || d < o.r + 5 || along < d * least) continue;
       const off = Math.max(0, Math.acos(Math.min(1, along / d)) - (o.r / d) * 0.8), mine = o === gun.lock;
       if (off > cone * (mine ? 1.45 : 1)) continue;
-      const k = off + d * 1.1e-4 - (mine ? 0.028 : 0);
+      const k = off + d * 1.1e-4 - (mine ? 0.028 : 0) + (o.kind === 'boss' && G9.link > 0 ? 1 : 0); // (shut in its shield, it is not the one to shoot at)
       if (k >= best) continue;
       // (nor through a world)
       a.divideScalar(d);
       if (space.bodies.some((W) => { const t = b.subVectors(W.c, ship.p).dot(a); return t > 0 && t < d && b.lengthSq() - t * t < W.r * W.r; })) continue;
+      if (o.foe && !space.arena.sees(ship.p, o.p)) continue;
       best = k;
       n = o;
     }
@@ -1803,7 +1853,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     let o1 = null;
     for (const side of [-1, 1]) {
       let n = null, best = 1e9;
-      for (const o of space.rocks) {
+      for (const o of prey()) {
         if (o.gone || o.k < 0.35 || o === gun.lock || o === o1) continue;
         const far = said2.subVectors(o.p, muzzle).length(), fore = said2.dot(way1), aside = Math.sqrt(Math.max(0, far * far - fore * fore));
         if (far > 620 || far < o.r + 8 || aside > fore * 0.5) continue;
@@ -1816,9 +1866,11 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     }
   }
   // ---------- what it can do for having found it ----------
+  const dashes = () => got('thrust') || (fight.on && !fight.free);
   // Thrown forward, all its jets at once.
   function dash() {
-    if (!got('thrust') || gifts.rest > 0 || pass || loading() || (mode !== 'hand' && !takeOff())) return;
+    if (fight.on) { sidestep(0); return; }
+    if (!dashes() || gifts.rest > 0 || pass || loading() || (mode !== 'hand' && !takeOff())) return;
     gifts.rest = 1.25;
     gifts.dash = 0;
     boostT = Math.max(boostT, 1.0);
@@ -1832,6 +1884,46 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     guide.dash = 1;
     whirl(5);
     sfx('dash');
+  }
+  // In the fight, out from under a shot: over to its left (-1) or its right (1), once round
+  // itself on the way; nobody is without that. (0: from the one key there is on a phone, to the side
+  // it is leaning, or else away from what is coming.) The power found makes it a longer one, there
+  // again sooner, and one that rams.
+  // It rolls over once round its own length, laid out flat, and slides across as it turns: the one
+  // follows from the other (rolled: how much of both is done, at u of the way), fast out of the first
+  // instant and slower and slower into the last, so there is no edge to it anywhere.
+  // T: how long that takes; d, far: how far over (with the power found)
+  const SLIP = { t: 0.46, rest: 1.15, soon: 0.8, T: 0.80, d: 62, far: 80, k: 3.0 };
+  const rolled = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : 1 - Math.pow(1 - u, SLIP.k) * (1 + SLIP.k * u));
+  const vault = { t: 9, side: 1, spin: 0, k: 0, out: 0 }; // (k: how much it is a roll, 0..1; out: how far off ahead of whoever looks)
+  // (on every frame of a fight: over, by what of it is new)
+  function stepSlide(dt) {
+    if (vault.t > 2) { vault.k = vault.out = vault.spin = 0; return; }
+    const u0 = vault.t / SLIP.T, u1 = (vault.t += dt) / SLIP.T, s = rolled(u1);
+    ship.p.addScaledVector(fight.over, s - rolled(u0));
+    vault.spin = vault.side * TAU * rolled(u1 * 0.94);
+    vault.k = smooth(u1 / 0.24) * (1 - smooth((u1 - 0.62) / 0.62));
+    vault.out = s * (1 - smooth((u1 - 0.42) / 1.1));
+  }
+  function sidestep(side) {
+    if (!fight.on || gifts.rest > 0 || pass || loading() || fight.down || (mode !== 'hand' && !takeOff())) return;
+    if (!side) side = Math.abs(ship.lean) > 0.25 ? Math.sign(ship.lean) : arena.clearer(R0.R);
+    const more = got('thrust');
+    fight.slip = SLIP.t;
+    fight.side1 = side;
+    fight.leapt = clock;
+    fight.over.copy(R0.R).multiplyScalar((more ? SLIP.far : SLIP.d) * side);
+    Object.assign(vault, { t: 0, side });
+    gifts.rest = more ? SLIP.soon : SLIP.rest;
+    out.moved = true;
+    out.idle = 0;
+    guide.dash = 1;
+    swing.roll -= side * 0.5;
+    loop.last = clock;
+    loop.t = 9;
+    // (thrown off on the side it leaves)
+    space.shots.jet(ship.p, u1.copy(R0.R).multiplyScalar(-side), ship.v);
+    sfx('dash', { rate: 1.18 });
   }
   // Its shield, touched by that one.
   function warded(o) {
@@ -1851,12 +1943,12 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     const o = H.o, d = u1.subVectors(o.p, H.from).length();
     H.t = 0.075;
     H.been.add(o);
-    const hit = o.gone ? null : space.field.cast(H.from, u1.divideScalar(d), d + 2, 1.6), to = hit ? hit.p.clone() : o.p.clone();
+    const hit = o.gone ? null : space.shots.cast(H.from, u1.divideScalar(d), d + 2, 1.6), to = hit ? hit.p.clone() : o.p.clone();
     if (H.been.size === 1) relics.link(muzzle, to, 0.8, ship.p); else relics.link(H.from, to, 1.5);
     if (hit) space.shots.strike(hit, u1, 5);
     H.from = o.p.clone();
     let n = null, best = 190;
-    if (--H.left > 0) for (const q of space.rocks) {
+    if (--H.left > 0) for (const q of prey()) {
       if (q.gone || q.k < 0.35 || H.been.has(q)) continue;
       const far = b.subVectors(q.p, o.p).length() - q.r;
       if (far < best && b.subVectors(q.p, ship.p).dot(F) > 20) { best = far; n = q; }
@@ -1875,7 +1967,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       D.hot = 0.6;
       if (M.next > 0) return;
       let best = 1e9, n = null;
-      for (const o of space.rocks) {
+      for (const o of prey()) {
         if (o.gone || o.k < 0.35 || o === team[1 - i].o || (o === gun.lock && o.r < 8)) continue;
         const far = a.subVectors(o.p, D.p).length(), k = far * (o === M.o ? 0.7 : 1) * (a.dot(R0.R) * D.seen.arm < 0 ? 2.5 : 1); // (each on its own side)
         if (far < 560 && far > o.r + 6 && k < best && a.dot(F) > far * 0.72) { best = k; n = o; }
@@ -2097,6 +2189,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     E1.t = weather.t;
     for (const Z of weather.zones) E1.has[Z.i] = grown(Z.key);
     E1.out = roams() ? 1 : 0;
+    E1.off = fight.dark && fight.back !== null;
     E1.k = weather.taking && !evo.cut ? ramp(weather.t, 0.15, 0.7) * (1 - ramp(weather.t, weather.END - 0.9, weather.END - 0.1)) : 0;
     evo.grain += ((F1.i === 2 && mode === 'hand' ? 0.9 * F1.k * (1 - 0.55 * F1.eye) * (weather.taking ? 1 - ramp(weather.t, 0.6, weather.HIT) : 1) : 0) - evo.grain) * damp(3, dt);
     for (let i = evo.booms.length - 1; i >= 0; i--) if ((evo.booms[i].t -= dt) < 0) { const B = evo.booms.splice(i, 1)[0]; sfx('thunder', B); shake = Math.max(shake, 0.32 * B.gain); }
@@ -2127,13 +2220,13 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (grown('neural') && !weather.taking && out.t > 0.8 && (evo.arc -= dt) < 0) {
       evo.arc = 0.14;
       let n = null, best = soft ? 95 : 118;
-      for (const o of space.rocks) {
-        if (o.gone || o.k < 0.5 || o.r > 11) continue;
+      for (const o of prey()) {
+        if (o.gone || o.k < 0.5 || (o.r > 11 && !o.foe)) continue;
         const far = a.subVectors(o.p, ship.p).length() - o.r;
         if (far < best && a.dot(F) > 0.22 * far) { best = far; n = o; }
       }
       if (n) {
-        const d = u1.subVectors(n.p, ship.p).length(), hit = space.field.cast(ship.p, u1.divideScalar(d), d + 2, 1.6);
+        const d = u1.subVectors(n.p, ship.p).length(), hit = space.shots.cast(ship.p, u1.divideScalar(d), d + 2, 1.6);
         evo.arc = 0.46;
         weather.bolt(ship.p, hit ? hit.p.clone() : n.p.clone(), { wide: 0.085, rough: 0.14, his: 1, life: 0.34, k: 0.95, forks: low ? 1 : 3, tie: ship.p });
         guide.zap = 1;
@@ -2171,7 +2264,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (key === 'core') { nova.has = false; nova.rest = 0; controls.novas(false); track.set(false); core1.hid = true; trained.said = false; try { sessionStorage.removeItem('abissal_track'); } catch (e) { /* private mode */ } }
     guide.gift = Math.max(guide.gift || 0, 0.5);
     body.v.give += 1.1;
-    sfx('signal', { gain: 0.55, rate: 1.1 - 0.07 * bay.n });
+    if (!fight.hush) sfx('signal', { gain: 0.55, rate: 1.1 - 0.07 * bay.n });
   }
   function shedAll() {
     while (bay.n < bay.list.length) shed(bay.list[bay.n++]);
@@ -2233,6 +2326,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     S.call += (Math.max(ramp(down, 0.05, 0.5) * (1 - 0.65 * S.aboard), mode === 'hand' && aid.o === VESSEL ? 0.75 * (1 - ramp(VESSEL.d, 150, 520)) : 0) - S.call) * damp(3, dt);
     W.watch(feet3.copy(ship.p).addScaledVector(UP, -BODY * 0.46), lens.p);
   }
+  guide.blow = { on: false, n: 0, x: 0, y: 0, z: 0, k: 0, worn: 0 }; // where it is hit, as it is seen, and how badly off it is
   guide.evo = { has: [false, false, false], i: -1, t: 0, k: 0, out: 0, HIT: weather.HIT, END: weather.END };
   Object.assign(weather.on, {
     // (the farther the later, and the duller)
@@ -2803,12 +2897,13 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (clock - loop.last < rest) return;
     loop.last = clock;
     loop.t = 0;
+    loop.T = 0.85;
     loop.side = Math.abs(ship.lean) > 0.15 ? -Math.sign(ship.lean) : -loop.side;
   }
   function stepBody(dt) {
     const B = body, v = B.v, q = 1 - guide.rest, hard = clamp(ship.push / 260, -1, 1) * q, turns = (mode === 'dive' ? ship.lean : ship.yawV) * q, dive = mode === 'dive' ? show.spin || 0 : 0;
     loop.t += dt;
-    guide.spin = dive + (loop.t < loop.T ? loop.side * TAU * (1 - Math.pow(1 - smooth(loop.t / loop.T), 1.35)) : 0);
+    guide.spin = dive + vault.spin + (loop.t < loop.T ? loop.side * TAU * (1 - Math.pow(1 - smooth(loop.t / loop.T), 1.35)) : 0);
     if (!B.on || fresh) {
       for (const k of PARTS) if (!B.on || k === 'yaw' || k === 'tilt' || k === 'roll') { B[k] = guide[k] || 0; if (k !== 'dip' && k !== 'give') v[k] = 0; }
       B.give = B.dip = 0;
@@ -2852,6 +2947,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // (for the blow its core strikes all of it stands still a moment; and then it lands)
     const real = dt;
     if (nova.stop > 0) { nova.stop -= dt; if (nova.stop <= 0) { nova.stop = 0; boom(); } else dt *= 0.04; }
+    // (and at the blow that ends a fight it goes on slowly)
+    if (fight.slow > 0) { fight.slow -= real; if (fight.slow <= 0) guide.slow = 1; else { guide.slow = fight.rate; dt *= fight.rate; } }
     clock += dt;
     born = Math.min(1, born + dt / 1.3);
     canvas.style.opacity = smooth(born).toFixed(3);
@@ -2887,7 +2984,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       // (on a phone there is no E: come to a halt, it is offered what that would take it to)
       const halt = soft && !course && near < 0 && out.moved && out.idle > 0.8 && ship.speed < 40 && !weather.taking && !relics.taking ? aid.o : null;
       const to = out.near && !out.near.world && (out.near !== out.start || out.t > 2.5) ? out.near : soft && aid.o === line1 && !course && !track.count && track.near < 900 && out.t > 1 && !weather.taking && !relics.taking ? line1 : halt;
-      controls.offer(to, !!to && (to === out.start || to === out.set));
+      controls.offer(fight.on ? null : to, !!to && (to === out.start || to === out.set));
     }
     out.k += ((by ? 1 : 0) - out.k) * damp(5, dt);
     out.page += ((roams() ? 1 : 0) - out.page) * damp(mode === 'hand' ? 7 : 4, dt);
@@ -2921,6 +3018,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (s < 5 && !busy) lead(dt);
     stepRoad(dt);
     stepNova(dt, real);
+    stepFight(dt, real);
     see(dt, O);
     if (orbits) tend(dt, O);
   }
@@ -3160,6 +3258,29 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
         guide.y += guide.h * (0.02 * C1.k - 0.03 * C1.wide + 0.006 * q1 * Math.sin(clock * 61 + 2)) * c1;
         guide.thrust = mix(guide.thrust, mix(0.55 + 0.6 * C1.k + 0.3 * C1.wide, 0.35, C1.back) + 0.95 * C1.hold, c1);
       }
+      // (a dodge: laid out flat, its arms along it, its head to where it goes, over once round its
+      // own length (guide.spin); in the picture it is off ahead of whoever looks, and is caught up
+      // with, up over a little and down again as anything does that rolls)
+      const e1 = escorts || !fight.on ? 0 : vault.k * (1 - r), off1 = escorts || !fight.on ? 0 : vault.out * (1 - r);
+      if (e1 > 1e-3 || off1 > 1e-3) {
+        guide.roll = mix(guide.roll, 0, e1);
+        guide.tilt = mix(guide.tilt, 1.12, e1);
+        guide.yaw += vault.side * -0.52 * e1;
+        guide.fly = mix(guide.fly, 1, e1);
+        guide.x += vault.side * Math.min(view.h * 0.17, view.w * 0.18) * off1;
+        guide.y -= view.h * 0.030 * Math.sin(Math.PI * clamp01(vault.t / SLIP.T)) * (1 - r);
+        guide.thrust = mix(guide.thrust, 1.6, e1);
+      }
+      guide.whirl = e1 * vault.side;
+      // (hit for the last time: its jets out, and over and over it goes)
+      if (fight.down && !escorts) {
+        const f1 = smooth(fight.t / 0.5);
+        guide.thrust = 0;
+        guide.fly *= 1 - f1;
+        guide.tilt += 0.9 * f1;
+        guide.roll += fight.side * 3.4 * fight.t;
+        guide.yaw += fight.side * 1.6 * fight.t;
+      }
       if (escorts) {
         // (with us on the road, all of it or in part: coming back from the first world)
         const w = mode === 'wait' ? 1 : own, f1 = smooth(E.v / 150) * (1 - E.rest);
@@ -3221,14 +3342,15 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     stepTeam(dt, mode === 'hand' && gun.idle < 0.2 && !loading());
     controls.arm(mode === 'hand' && !(near >= 0 && api.pinned));
     if (fireKey) fireKey.step(dt, gun.by.has('key') ? 1 : 0, gun.idle < 0.25 ? 1 : 0);
-    if (!dashKey && coarse.matches && got('thrust')) dashKey = createFire({ space, button: controls.dash, thrust: true });
+    if (!dashKey && coarse.matches && dashes()) dashKey = createFire({ space, button: controls.dash, thrust: true });
     // (dark till it can again)
-    if (dashKey) dashKey.step(dt, gifts.dash < 0.16 ? 1 : 0, gifts.dash < 0.4 ? 1 : gifts.rest > 0 ? 0 : 0.45);
+    if (dashKey) dashKey.step(dt, gifts.dash < 0.16 || fight.slip > 0.34 ? 1 : 0, gifts.dash < 0.4 || fight.slip > 0.1 ? 1 : gifts.rest > 0 ? 0 : 0.45);
     // (its own light says how much of it there is: gone dark, coming back, ready)
     if (!novaKey && coarse.matches && got('core')) novaKey = createFire({ space, button: controls.nova, nova: true });
     if (novaKey) novaKey.step(dt, nova.by.has('key') ? 1 : 0, nova.k > 0.01 ? 0.4 + 0.6 * nova.k : nova.rest > 0 ? 0 : 0.42 + 0.58 * nova.ready, nova.k > 0.01 ? 2 + 14 * nova.k : nova.rest > 0 ? 0 : 0.5, nova.rest > 0 ? 0.42 * (1 - nova.rest / NOVA.gap) : 1);
     say();
     if (shown) hud(dt, O);
+    showFight(dt);
 
     // Half the frames are plenty behind the open video; and on a phone, wherever the view
     // only drifts.
@@ -3247,7 +3369,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     playKey.paint();
     recLamp.paint();
     if (fireKey) fireKey.paint();
-    if (dashKey && got('thrust')) dashKey.paint();
+    if (dashKey && dashes()) dashKey.paint();
     if (novaKey && got('core')) novaKey.paint();
     if (thumbs) { thumbs.paint(); thumbs.at(mode === 'hand' && hold && hold.touch && hold.dx !== undefined ? hold : null, STICK, stick.x, stick.y); }
     // (a change of its size empties the picture: only ever right before it is drawn again)
@@ -3265,9 +3387,11 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       pass: thro1,
       grain: evo.grain,
       nova: blast1(),
+      arena: arena1(),
     }, idle);
     drawOver(idle, O);
     space.showDeck({ ...objects.deck, dim: Math.pow(1 - 0.94 * smooth(cut.k), 1.5) });
+    fight.duel.paint(view.dpr);
     space.seal();
     idle = 0;
   }
@@ -3282,8 +3406,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     W0.roams = by;
     W0.aim = aim(cam.yaw, cam.pitch, W1.aim);
     W0.ship = by ? W1 : null;
-    W1.roams = by && !course && !pass && out.t > 0.8;
-    if (!W0.keep.length) W0.keep = [...chart.places, ...SOLID.map((S) => ({ c: S.c, r: S.r * S.keep })), { c: GATE.c, r: GATE.r }, ...track.rings.map((o) => ({ c: o.p, r: 60 })), { c: TRACK.rings[0].p.clone().addScaledVector(TRACK.rings[0].dir, -130), r: 60 }, { c: TRACK.end.p, r: 90 }];
+    W1.roams = by && !course && !pass && out.t > 0.8 && ship.p.distanceTo(ARENA.c) > ARENA.r + 260;
+    if (!W0.keep.length) W0.keep = [{ c: ARENA.c, r: ARENA.r + 40 }, ...chart.places, ...SOLID.map((S) => ({ c: S.c, r: S.r * S.keep })), { c: GATE.c, r: GATE.r }, ...track.rings.map((o) => ({ c: o.p, r: 60 })), { c: TRACK.rings[0].p.clone().addScaledVector(TRACK.rings[0].dir, -130), r: 60 }, { c: TRACK.end.p, r: 90 }];
     return W0;
   }
 
@@ -3409,13 +3533,13 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // (i: the world it is, -1 the gate; -2 a place of another area, which only who flies by hand
   // is shown)
   const AREAS = ['inicio', 'historia', 'projetos', 'ai-governada', 'contato'], AREA = { historia: 'Linha do tempo', projetos: 'Projetos', 'ai-governada': 'AI Governada' };
-  const marked = [...WORLDS.map((w, i) => ({ c: w.c, r: w.r, i, n: String(i + 1).padStart(2, '0'), name: shorts[i], place: chart.world(i) })), { c: GATE.c, r: GATE.r * 1.1, i: -1, n: '', name: 'AI Governada', place: null }, ...relics.cores.map((C) => ({ c: C.special ? track.point : C.c, r: 5, i: -3, n: '', name: C.special ? track.name : 'Sinal de IA', place: null, relic: C })), ...weather.zones.map((Z) => ({ c: Z.c, r: 11, i: -3, n: '', name: Z.where, place: null, relic: Z, reach: 2700 })), ...[...chart.places.filter((o) => !o.world), VESSEL].map((o) => ({ c: o.c, r: o.r, i: -2, n: '', name: o.name, place: o }))].map((o) => {
+  const marked = [...WORLDS.map((w, i) => ({ c: w.c, r: w.r, i, n: String(i + 1).padStart(2, '0'), name: shorts[i], place: chart.world(i) })), { c: GATE.c, r: GATE.r * 1.1, i: -1, n: '', name: 'AI Governada', place: null }, ...relics.cores.map((C) => ({ c: C.special ? track.point : C.c, r: 5, i: -3, n: '', name: C.special ? track.name : 'Sinal de IA', place: null, relic: C })), ...weather.zones.map((Z) => ({ c: Z.c, r: 11, i: -3, n: '', name: Z.where, place: null, relic: Z, reach: 2700 })), { c: ARENA.c, r: ARENA.r, i: -3, n: '', name: ARENA.name, place: null, zone: true }, ...[...chart.places.filter((o) => !o.world), VESSEL].map((o) => ({ c: o.c, r: o.r, i: -2, n: '', name: o.name, place: o }))].map((o) => {
     o.el = make('button', `mark${o.i === -1 ? ' is-gate' : ''}`, `<i class="mark-box"></i><span class="mark-tag mono"><b>${o.n ? `<em>${o.n}</em> ` : ''}${o.name}</b><small></small><i class="mark-key">E</i></span><svg class="mark-arrow" viewBox="0 0 16 16"><path d="M4 2l8 6-8 6z"/></svg>`, { type: 'button', tabindex: '-1' });
     o.word = o.el.querySelector('b');
     o.off = o.i <= -2;
     o.far = o.el.querySelector('small');
     o.tag = o.el.querySelector('.mark-tag');
-    hear(o.el, 'click', () => { if (!held && o.relic && o.relic.special && mode === 'hand' && line1.open) { land(line1); return; } if (held || o.relic) return; if (mode === 'hand') visit(o.place || chart.at(6)); else if (o.i === -1) { if (api.onGate) api.onGate(); } else if (o.i >= 0) ask(o.i); });
+    hear(o.el, 'click', () => { if (fight.on) return; if (o.zone) { if (!held && mode === 'hand') { stepZone(); land(zone1); } return; } if (!held && o.relic && o.relic.special && mode === 'hand' && line1.open) { land(line1); return; } if (held || o.relic) return; if (mode === 'hand') visit(o.place || chart.at(6)); else if (o.i === -1) { if (api.onGate) api.onGate(); } else if (o.i >= 0) ask(o.i); });
     marks.append(o.el);
     return o;
   });
@@ -3447,6 +3571,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
         continue;
       }
       if (o.relic) { const C = o.relic, sees = o.reach ? C === sky2 : got('search') && C === gifts.near; o.off = C.got || relics.taking || weather.taking || (C.d > (o.reach || 900) && !sees); o.points = !o.off && (!o.reach || sees); continue; }
+      // (the end of the map: from the page's own end, and from over AI Governada, and wherever it is near)
+      if (o.zone) { const d = ship.p.distanceTo(ARENA.c); o.off = fight.on || d < ARENA.r + 170 || (d > 6200 && at1 < 4) || weather.taking || relics.taking; o.points = !o.off; if (!o.foe !== fight.won) { o.foe = !fight.won; o.el.classList.toggle('is-foe', o.foe); } call(o, fight.won ? 'Zona sob controle' : o.name); continue; }
       if (!o.place) { o.off = Math.min(best.projetos.place.d, best['ai-governada'].place.d) > 2200; call(o, 'Portal'); continue; }
       // (the ship: seen from a good way off; by who has something to give back, pointed to)
       if (o.place.ship && o.place !== aid.o) { o.off = VESSEL.left || VESSEL.d > (carried() ? 3400 : 1700); o.points = !o.off && carried() > 0; continue; }
@@ -3554,14 +3680,14 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     const mouse = '<kbd>Mouse</kbd>', upDown = '<kbd>↑</kbd><kbd>↓</kbd>', steer = `${WASD} + ${mouse} ou ${upDown}`, steer1 = `${WASD} + ${mouse}`;
     const how = [`${WASD} voa · ${mouse} ou ${upDown} sobe e desce`, `${steer1} para pilotar`, `${WASD} para pilotar`, WASD];
     const byHand = (last) => {
-      const fire = '<kbd>Espaço</kbd> atira', fast = '<kbd>Shift</kbd> turbo', down = `<kbd>E</kbd> ${aid.o === line1 ? line1.key : 'pousa'}`, more = got('thrust') ? ['<kbd>Q</kbd> impulso'] : [];
+      const fire = '<kbd>Espaço</kbd> atira', fast = '<kbd>Shift</kbd> turbo', down = `<kbd>E</kbd> ${aid.o && aid.o.line ? aid.o.key : 'pousa'}`, more = got('thrust') ? ['<kbd>Q</kbd> impulso'] : [];
       if (got('core')) {
         const core = 'segure <kbd>Botão direito</kbd> super ataque', core1 = '<kbd>Botão direito</kbd> super ataque';
         return [[steer, fire, core, fast, ...more, down], [steer, fire, core1, fast, ...more, down], [steer, fire, core1, fast, down], [steer, fire, core1, down], [steer1, fire, core1, down], [steer1, fire, down], [steer1, down], [how[1]], [how[2]]].map((q) => q.join(' · '));
       }
       return [[steer, fire, fast, ...more, down, last], [steer, fire, fast, ...more, down], [steer, fire, fast, down], [steer, fire, down], [steer1, fire, down], [steer1, down], [how[1]], [how[2]]].map((q) => q.join(' · '));
     };
-    const line = nova.k > 0.03 && mode === 'hand' ? (nova.full ? 'Solte!' : 'Segure: o núcleo está carregando') : note ? note.t : mode === 'hand'
+    const line = fight.on ? '' : nova.k > 0.03 && mode === 'hand' ? (nova.full ? 'Solte!' : 'Segure: o núcleo está carregando') : note ? note.t : mode === 'hand'
       ? lost ? 'Longe demais: voltando para a rota'
         : course ? `Rota: ${course.to.name} · ${touch ? 'arraste para pilotar' : 'role para acelerar'}`
           : touch ? (near >= 0 && !(out.face === near) ? 'Solte e ele para aqui' : 'Arraste para guiar · solte para parar') : byHand(`role ${game ? 'para a próxima parada' : 'a página para pousar'}`)
@@ -3574,7 +3700,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // (how it is done is said in full at the start, over the projects and to who is flying;
     // over an area with text of its own, in short)
     const h = mode === 'hand' || mode === 'home' || over2 || (touch ? game && s < 4.98 : game || (!O_stacked && s < 0.3));
-    controls.keep(!game);
+    controls.keep(!game && !fight.on);
     if (h !== helps) { helps = h; controls.root.classList.toggle('has-help', h); }
     const first1 = s < 0.6 && !abroad();
     if (first1 !== starts) { starts = first1; controls.root.classList.toggle('at-start', first1); }
@@ -3604,7 +3730,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     const tq = titleEl.getBoundingClientRect();
     titleBox[0] = tq.left; titleBox[1] = tq.top; titleBox[2] = tq.right; titleBox[3] = tq.bottom;
     for (const n of keepOff) {
-      if ((n === deckEl && near < 0) || (n === controls.fire && !(fireKey && controls.armed)) || (n === controls.dash && !(dashKey && controls.armed && got('thrust'))) || (n === controls.nova && !(novaKey && controls.armed && got('core'))) || (n === controls.gift && !controls.given)) continue;
+      if ((n === deckEl && near < 0) || (n === controls.fire && !(fireKey && controls.armed)) || (n === controls.dash && !(dashKey && controls.armed && dashes())) || (n === controls.nova && !(novaKey && controls.armed && got('core'))) || (n === controls.gift && !controls.given)) continue;
       const q = n.getBoundingClientRect();
       if (q.width) tagRects.push([q.left - 10, q.top - 6, q.right + 10, q.bottom + 6]);
     }
@@ -3632,13 +3758,15 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       const w = o.tw, h = o.th;
       // (at the edge of the screen its name keeps inside it)
       // (nor over a nearer world: then from the other end of its frame)
-      const l0 = o.out ? o.mx - w / 2 : o.mx - o.s / 2, t = o.out ? o.my + 26 : o.my - o.s / 2 - 8 - h;
+      // (and one as large as the zone is named under the menu, not behind it)
+      const l0 = o.out ? o.mx - w / 2 : o.mx - o.s / 2, t0 = o.out ? o.my + 26 : o.my - o.s / 2 - 8 - h, low = o.zone && !o.out ? Math.round(Math.max(0, 84 - t0)) : 0, t = t0 + low;
       const fit = (x) => { const l = clamp(x, 10, Math.max(10, view.w - w - 10)); return [l - 6, t - 2, l + w + 6, t + h + 2]; };
       const hits = (b) => over(b) || !o.out && discs.some((q) => q !== o && q.d < o.d && Math.hypot(clamp(q.x, b[0], b[2]) - q.x, clamp(q.y, b[1], b[3]) - q.y) < q.R + 8);
       let box = fit(l0), mute = hits(box);
       if (mute && !o.out) { const other = fit(o.mx + o.s / 2 - w); if (!hits(other)) { box = other; mute = false; } }
       const dx = Math.round(box[0] + 6 - l0);
       if (dx !== o.dx) { o.dx = dx; o.el.style.setProperty('--dx', `${dx}px`); }
+      if (low !== (o.dy || 0)) { o.dy = low; o.el.style.setProperty('--dy', `${low}px`); }
       if (mute !== o.mute) { o.mute = mute; o.el.classList.toggle('is-mute', mute); }
       if (!mute) tagRects.push(box);
     }
@@ -3654,7 +3782,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     sayMode();
     const by = mode === 'hand', host = by && !api.pinned ? controls.root : stage;
     if (layer.parentNode !== host) host.prepend(layer);
-    const pad = view.tall ? 34 : 70, short = !view.tall && view.h < 560, top = view.tall ? 150 : short ? 88 : 110, foot = view.tall ? (by && near < 0 ? view.h - 190 : view.h * 0.56) : view.h - (short ? 84 : by && controls.offered ? 215 : 130);
+    const pad = view.tall ? 34 : 70, short = !view.tall && view.h < 560, top = view.tall ? 150 : short ? 88 : 110, foot = view.tall ? (by && near < 0 ? view.h - 190 : view.h * 0.56) : view.h - (short ? 84 : by && controls.offered ? 215 : by ? 152 : 130); // (under the last of them there is a name, a distance and a key; and under that, how to fly)
     const f = view.h / 2 / tanV(lens.fov), flying = mode === 'auto' || mode === 'hand' || mode === 'wait';
     for (const o of marked) {
       if (o.i === -2) { o.r = o.place.mark || o.place.r; if (o.off) continue; }
@@ -3665,7 +3793,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       o.y = (0.5 - a.y * 0.5) * view.h;
       o.R = (o.r * f) / Math.max(1, a.z);
     }
-    const shown = by && (!!pass || nova.k > 0.08 || nova.stop > 0 || nova.go < 1.5 || (guide.evo && guide.evo.k > 0.2) || (out.deck && out.t < 1)); // (what he has just become is all there is to look at; and off the ship, not over her card as that goes)
+    const shown = by && (fight.on || !!pass || nova.k > 0.08 || nova.stop > 0 || nova.go < 1.5 || (guide.evo && guide.evo.k > 0.2) || (out.deck && out.t < 1)); // (what he has just become is all there is to look at; and off the ship, not over her card as that goes)
     for (const o of marked) {
       if (o.off) { if (!o.hide) { o.hide = true; o.el.classList.add('is-hidden'); } continue; }
       let x = o.x, y = o.y, ang = 0, under = false;
@@ -3690,8 +3818,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       }
       o.mx = x;
       o.my = y;
-      const is = o.i >= 0 ? o.i === near : by && !!o.place && (o.place === out.near || o.place === aid.o), eyed = by && (o.place ? o.place === aid.o : aid.o === line1 && !!o.relic && !!o.relic.special) && !coarse.matches && !(o.i === near && near >= 0);
-      if (eyed !== !!o.eyed) { o.eyed = eyed; o.el.classList.toggle('is-aid', eyed); }
+      const is = o.i >= 0 ? o.i === near : by && !!o.place && (o.place === out.near || o.place === aid.o), eyed = by && (o.place ? o.place === aid.o : o.zone ? aid.o === zone1 : aid.o === line1 && !!o.relic && !!o.relic.special) && !coarse.matches && !(o.i === near && near >= 0);
+      if (eyed !== !!o.eyed) { o.eyed = eyed; o.tw = 0; o.el.classList.toggle('is-aid', eyed); }
       let s = clamp(o.R * 2.1, 26, Math.min(view.w, view.h) * 0.9);
       // (the frame of the one it is at keeps off its card, and off the title)
       if (is && o.i >= 0 && !out) s = Math.min(s, 2 * Math.min(clearOf(cardBox, x, y), clearOf(titleBox, x, y), y - (view.tall ? 82 : 92), view.h - y - 26) - 28);
@@ -3717,7 +3845,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (text) clearTags();
     // the sight: what is about to be shot at, or, with nothing there, where it would go
     // (with the mouse, that says where it would go: then it is only seen on something to shoot at)
-    const aimOn = mode === 'hand' && !shown && !(yoke.k > 0.5 && !gun.lock) ? 1 : 0;
+    const aimOn = mode === 'hand' && (fight.on ? !fight.down && !fight.free && !loading() : !shown) && !(yoke.k > 0.5 && !gun.lock) ? 1 : 0;
     if (aimOn !== sight.k) { sight.k = aimOn; sight.classList.toggle('is-on', !!aimOn); }
     if (aimOn) {
       heading(F);
@@ -3738,12 +3866,278 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     }
   }
 
+
+  // ---------- the end of the map ----------
+  // Off the contact, behind it, there is a place nobody governs (flight-arena.js). Over its edge
+  // the page is left altogether: the screen is a fight's (flight-duel.js), the guide has a life
+  // to lose, and those in there hunt it as it does them. All of them down, the place is under
+  // control again; its own life gone, it is back where the page begins, as it was made, and has
+  // everything still to find. Who has had enough goes, and keeps what he had.
+  //   on: in there    down: hit for the last time    free: it is won, and he may go
+  //   dark: on the way back to the start    left: just out of there: till he is clear of it
+  const arena = space.arena, G9 = arena.G;
+  const fight = {
+    on: false, down: false, free: false, dark: false, left: false, won: false, k: 0, t: 0, u: 0, side: 1, slow: 0, rate: 1, slip: 0, side1: 1, leapt: -9, over: new V3(), falls: 0, run: 0, ran: -99, booms: [], hurt: new THREE.Vector4(), low: 0, beat: 0, best: 0, back: null, lost: 0,
+    warn: () => { const n = carried(); return fight.won ? 'Entre para lutar de novo' : n ? [`Zona sem controle: se o robô cair, perde ${n > 1 ? `as ${n} melhorias` : 'a melhoria'}. Entre para lutar`, `Se cair lá dentro, perde ${n > 1 ? 'as melhorias' : 'a melhoria'}`] : ['Zona sem controle: entre para lutar', 'Entre para lutar']; },
+    duel: createDuel({ space, host: document.body, hear, on: { exit: () => quit(), back: () => quit(), again: () => { if (fight.free) enterFight(); } } }),
+  };
+  try { fight.best = +localStorage.getItem('abissal_arena') || 0; fight.won = sessionStorage.getItem('abissal_arena') === '1'; } catch (e) { /* private mode */ }
+  if (fight.won) arena.calm = true;
+  // (what there is to shoot at)
+  const prey = () => (fight.on ? arena.foes : space.rocks);
+  const zoneFrom = () => { if (!zoneFrom.p) zoneFrom.p = chart.at(11); return zoneFrom.p.p; };
+  const minutes = (t) => { const m = Math.floor(t / 60), q = Math.floor(t % 60); return m ? `${m}min ${String(q).padStart(2, '0')}s` : `${q}s`; };
+  // (the one it is after: what it would shoot at, or whoever is the nearest to where it looks)
+  function quarry() {
+    if (gun.lock && gun.lock.foe && !gun.lock.gone) return gun.lock;
+    let n = null, best = 0.85;
+    aim(ship.yaw, ship.pitch, b);
+    for (const f of arena.foes) {
+      if (f.gone || f.k < 0.5) continue;
+      const d = c.subVectors(f.p, ship.p).length(), off = Math.acos(clamp(c.dot(b) / Math.max(d, 1), -1, 1)), k = off + d / 1100;
+      if (d < 430 && off < 0.85 && k < best) { best = k; n = f; }
+    }
+    return n;
+  }
+  const slowly = (rate, t) => { fight.rate = rate; fight.slow = t; };
+  // (a blow that lands: all of it stops for as long as an eye takes to see that; not over what is slow already)
+  const halts = (t) => { if (!(fight.slow > 0) && !(nova.stop > 0)) slowly(0.05, t); };
+  const buzz = (n) => { if (coarse.matches && navigator.vibrate) try { navigator.vibrate(n); } catch (e) { /* not here */ } };
+  const dips = (k, t) => { const snd = window.abissalAudio; if (snd && snd.dip) snd.dip(k, t); };
+  function enterFight() {
+    Object.assign(fight, { on: true, down: false, free: false, t: 0, low: 0, slip: 0 });
+    fight.over.set(0, 0, 0);
+    controls.dashes(true);
+    fight.hurt.set(0, 0, 0, 0);
+    document.documentElement.classList.add('is-duel');
+    controls.offer(null);
+    note = null;
+    gun.lock = null;
+    fight.duel.end('');
+    arena.begin(carried(), fight.falls);
+  }
+  // (out of there: by itself, back to the contact)
+  function leaveFight(home = true) {
+    Object.assign(fight, { on: false, down: false, free: false, left: true });
+    controls.dashes(got('thrust'));
+    fight.duel.end('');
+    document.documentElement.classList.remove('is-duel');
+    arena.end(fight.won ? 'calm' : 'none');
+    gun.lock = null;
+    aid.t = 0;
+    if (home && mode === 'hand') land(chart.at(11));
+  }
+  function quit() {
+    if (!fight.on || fight.down) return;
+    const kept = !fight.free && carried() > 0;
+    leaveFight();
+    controls.live.textContent = kept ? 'Você saiu da zona. As melhorias continuam no robô.' : 'Você saiu da zona.';
+  }
+  // Over its edge, either way.
+  function stepEdge(dt) {
+    const d = a.subVectors(ship.p, ARENA.c).length();
+    if (!fight.on) {
+      if (d > ARENA.r + 50) fight.left = false;
+      // (come near by hand: told what it is, before it is in there)
+      if (d > ARENA.r + 1500) fight.told = false; else if (!fight.told && !fight.left && !course && d < ARENA.r + 900 && !note) { fight.told = true; const t = fight.warn(); note = { t, till: clock + 7 }; }
+      if (d < ARENA.r - 8 && !fight.left && !course && !pass && !weather.taking && !relics.taking) { arena.rippleNet(ship.p); enterFight(); }
+      return;
+    }
+    fight.slip = Math.max(0, fight.slip - dt);
+    stepSlide(dt);
+    if (fight.u > 0.1) { ship.p.addScaledVector(F, fight.u * dt).addScaledVector(U, -9 * fight.t * dt); fight.u *= 1 - damp(1.1, dt); }
+    if (fight.free) { if (d > ARENA.r + 40) leaveFight(false); return; }
+    // (as far as it goes)
+    if (d > ARENA.r - 14) {
+      a.divideScalar(d);
+      ship.p.copy(ARENA.c).addScaledVector(a, ARENA.r - 14);
+      const o = ship.v.dot(a);
+      if (o > 0) ship.v.addScaledVector(a, -1.4 * o);
+      if (o > 60) { arena.rippleNet(ship.p); shake = Math.max(shake, 0.3); sfx('shield', { rate: 0.8 }); }
+    }
+    // (what is solid in there: round it; and into it, at a price)
+    const W = arena.solid(ship.p, 1.8, a, false, 46);
+    if (W) {
+      const o = ship.v.dot(a);
+      if (o < 0) ship.v.addScaledVector(a, -1.25 * o);
+      if (o < -70) { arena.hurt(5, c.copy(ship.p).addScaledVector(a, -3), 'wall'); ship.speed *= 0.6; pace1.speed = 0; body.v.give += 3; sfx('land'); }
+    }
+  }
+  const A1 = { on: false, p: ship.p, v: ship.v, F: R0.F, R: new V3(), U: new V3(), aim: way1, guard: false, armour: false, soft: false, dash: false, slip: false, nova: space.nova, air: 0, hurt: fight.hurt };
+  function arena1() {
+    A1.on = roams() || (s > 9.6 && !abroad());
+    if (mode !== 'hand') A1.p = lens.p; else A1.p = ship.p;
+    A1.R.copy(R0.R);
+    A1.U.copy(R0.U);
+    A1.guard = got('guard');
+    A1.armour = grown('gen');
+    A1.soft = soft;
+    A1.dash = gifts.dash < 0.7 || (fight.slip > 0 && got('thrust'));
+    A1.slip = fight.slip > 0;
+    A1.air = fight.k;
+    return A1;
+  }
+  function stepFight(dt, real) {
+    const f = fight;
+    // (made on the way there: by the end of the page, or anywhere near)
+    if (!arena.asked && (s > 8 || (mode === 'hand' && ship.p.distanceTo(ARENA.c) < 6500)) && born >= 1) arena.prepare(space.renderer, space.camera);
+    f.k += ((f.on ? 1 : 0) - f.k) * damp(3, real);
+    if (f.k < 1e-3) f.k = 0;
+    f.t += real;
+    const H = f.hurt, low = f.on && !f.free && !f.down ? 1 - ramp(G9.life / G9.max, 0.12, 0.36) : 0;
+    H.z *= 1 - damp(3.6, real);
+    H.w += (low - H.w) * damp(4, real);
+    if (low > 0.3 && (f.beat -= real) < 0) { f.beat = mix(1.05, 0.72, low); H.w = Math.min(1.35, H.w + 0.45); sfx('low-life', { gain: 0.5 + 0.5 * low }); }
+    for (let i = f.booms.length - 1; i >= 0; i--) if ((f.booms[i].t -= dt) < 0) {
+      const B = f.booms.splice(i, 1)[0];
+      space.shots.burst(B.p, B.v, B.r, 1);
+      from1('rock-break', B.p, 1, 0.75 + 0.3 * Math.random());
+      shake = Math.max(shake, 0.6);
+    }
+    const snd = window.abissalAudio;
+    if (snd && snd.grim) snd.grim(f.down ? 1 : 0.8 * low); // (near the end of him all else is heard from far off)
+    if (snd && snd.fight) snd.fight(f.on && !f.down && !f.free ? (G9.state === 'boss' ? 1 : 0.7) : 0);
+    // how it ends
+    if (f.down) {
+      if (!f.dark && f.t > 1.5) { f.dark = true; f.lost = carried(); f.duel.dark(true); f.duel.end('lost', 'Robô abatido', f.lost ? `${f.lost > 1 ? `Você perdeu as ${f.lost} melhorias. Elas voltaram` : 'Você perdeu a melhoria. Ela voltou'} para a galáxia. O robô recomeça do início.` : 'O robô recomeça do início.'); }
+      if (f.dark && f.t > 2.7) toStart();
+    } else if (f.dark && f.back !== null) {
+      f.back += real;
+      if (coming && coming.t < 0 && f.back > 3.2) coming.go = true;
+      if (f.back > 3.4) { f.dark = false; f.back = null; f.duel.dark(false); f.duel.end(''); document.documentElement.classList.remove('is-duel'); }
+    }
+    if (f.on && G9.state === 'won' && !f.free) {
+      if (f.t > 2.6 && !f.calmed) { f.calmed = true; arena.settle(); sfx('duel-win'); }
+      if (f.t > 4.2) {
+        f.free = f.won = true;
+        const first1 = !f.best, best = first1 || G9.clock < f.best;
+        if (best) f.best = G9.clock;
+        try { sessionStorage.setItem('abissal_arena', '1'); localStorage.setItem('abissal_arena', f.best.toFixed(1)); } catch (e) { /* private mode */ }
+        f.duel.end('won', 'Zona sob controle', 'O Agente Zero caiu e a estação voltou a responder.', [['Seu tempo', minutes(G9.clock)], [best && !first1 ? 'Novo recorde' : 'Melhor tempo', minutes(f.best)], ['Vida restante', `${Math.ceil(G9.life)}%`]]);
+        controls.live.textContent = 'Zona sob controle. Você venceu o Agente Zero.';
+      }
+    }
+  }
+  // Back where the page begins, as it was made.
+  function toStart() {
+    const n = fight.lost, H = document.documentElement.classList;
+    Object.assign(fight, { on: false, down: false, back: 0, left: false });
+    fight.falls++;
+    controls.dashes(false);
+    arena.end(fight.won ? 'calm' : 'none');
+    bay.list = [...gifts.has, ...evo.has, ...(nova.has ? ['core'] : [])];
+    bay.n = 0;
+    fight.hush = true;
+    if (bay.list.length) shedAll();
+    fight.hush = bay.done = false;
+    Object.assign(nova, { k: 0, full: 0, go: 99, off: 0, off0: 0, u: 0 });
+    fight.hurt.set(0, 0, 0, 0);
+    fight.k = 0;
+    course = pass = null;
+    fight.u = shake = 0;
+    note = null;
+    H.add('is-coming', 'is-nearing');
+    sync(chart.places[0]);
+    landed();
+    hold3();
+    controls.live.textContent = n ? 'O robô caiu, voltou ao início e perdeu as melhorias.' : 'O robô caiu e voltou ao início.';
+  }
+  // On the screen: what the fight says of itself.
+  const on4 = new V3();
+  const D9 = { on: false, G: G9, foes: arena.foes, pods: arena.pods, at: ship.p, w: 0, h: 0, tan: 1, project, lock: null, sight: null, touch: false };
+  function showFight(dt) {
+    guide.blow.on = fight.on && !fight.down;
+    guide.blow.worn = guide.blow.on && !fight.free ? clamp01((30 - G9.life) / 25) : 0;
+    Object.assign(D9, { on: fight.on || fight.dark, w: view.w, h: view.h, tan: tanV(lens.fov), lock: gun.lock, sight: sight.k ? sight.at : null, touch: coarse.matches });
+    fight.duel.step(dt, D9);
+  }
+  const tips = () => (coarse.matches ? ['Arraste para voar', 'botões para atirar e esquivar', ...(got('core') ? ['segure o núcleo'] : [])] : ['<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> voa', '<kbd>Espaço</kbd> atira', '<kbd>Shift</kbd> turbo', '<kbd>Q</kbd><kbd>E</kbd> esquiva', ...(got('core') ? ['segure <kbd>Botão direito</kbd> super ataque'] : [])]).join(' · ');
+  Object.assign(arena.on, {
+    start() {
+      const n = carried();
+      fight.duel.call('Zona sem controle', fight.won ? 'Eles voltaram. Derrube todos de novo.' : `Agentes de IA que ninguém governa. ${n ? `Se o robô cair, perde ${n > 1 ? `as ${n} melhorias` : 'a melhoria'} e volta ao início.` : 'Se o robô cair, volta ao início.'}`, 4.2, 'foe');
+      fight.duel.tip(tips(), 13);
+      sfx('duel-in');
+      controls.live.textContent = 'Zona sem controle. Elimine os agentes fora de controle. Esc para sair.';
+    },
+    wave(i, n) { fight.duel.call(`Onda ${i + 1}`, `${n} agentes fora de controle`, 1.7); sfx('duel-wave'); },
+    clear() { sfx('duel-clear'); },
+    // (it puts itself together before him; and only then is it named)
+    boss() { sfx('duel-boss', { gain: 0.6 }); shake = Math.max(shake, 0.4); },
+    lock(f, i, p) { from1('duel-lock', p, 1, 0.8 + 0.022 * i); shake = Math.max(shake, 0.10 + 0.012 * i); },
+    roar() { fight.duel.call('Agente Zero', 'É ele que comanda os outros. Atire quando o peito abrir.', 2.8, 'foe'); sfx('duel-boss'); shake = Math.max(shake, 1); slowly(0.5, 0.3); },
+    phase(i) { sfx('duel-boss', { rate: 1.15 }); shake = Math.max(shake, 0.9); slowly(0.35, 0.45); if (i > 1) fight.duel.call('Sem armadura', 'Agora ele usa tudo o que tem.', 2, 'foe'); },
+    link(n) { fight.duel.call('Escudo ligado', `Destrua os ${n} retransmissores que alimentam o Agente Zero.`, 2.2, 'foe'); },
+    unlink(f) { from1('duel-bare', f.p, 1); sfx('foe-die'); shake = Math.max(shake, 0.8); slowly(0.4, 0.4); fight.duel.tip('<b>Escudo desligado</b> ataque agora', 2.6); },
+    slam(f) { from1('foe-die', f.p, 1, 0.7); shake = Math.max(shake, 1); slowly(0.4, 0.4); fight.duel.tip('<b>Ele bateu</b> ataque agora', 2.6); },
+    shock(f) { from1('foe-beam', f.p, 1, 0.8); shake = Math.max(shake, 0.7); },
+    throw(W) { from1('dash', W.p, 0.9, 0.72); },
+    blade(W) { from1('foe-die', W.p, 0.5, 1.5); },
+    bump(f, n) { from1('land', f.p, clamp(n / 200, 0.3, 1), f.kind === 'boss' ? 0.6 : 1); shake = Math.max(shake, clamp((n / 260) * (60 / (60 + f.p.distanceTo(ship.p))), 0, 0.5)); },
+    tell(f) { if (f.act === 'ram' && !fight.rams) { fight.rams = true; fight.duel.tip('<b>Investida</b> desvie e faça ele bater', 3.2); } from1(f.kind === 'boss' ? 'foe-load' : 'foe-tell', f.p, f.kind === 'boss' ? 1 : 0.8, f.kind === 'guard' ? 0.8 : 1); },
+    shot(f) { from1('foe-shot', f.p, f.kind === 'boss' ? 1 : 0.75, f.kind === 'boss' ? 0.72 : f.kind === 'guard' ? 0.62 : f.kind === 'hunter' ? 0.9 : 1.06); },
+    beam(f) { from1('foe-beam', f.p, 1); shake = Math.max(shake, 0.5); },
+    ram(f) { from1('dash', f.p, 1, 0.7); },
+    bare(f) { from1('duel-bare', f.p, 1); },
+    dodge(f) { from1('dash', f.p, 0.35, 1.5); },
+    // (the less there is left of it, the higher it rings)
+    hit(f, p, n, how) { const full = how === 'bare' || n > 25; fight.duel.landed(full); from1(how === 'wall' ? 'shield' : full ? 'foe-crit' : 'foe-hit', p, 0.85, (f.kind === 'boss' ? 0.8 : 1) * (1 + 0.42 * (1 - clamp01(f.hp / (f.max || 1))))); },
+    kill(f, last) {
+      // (it stops, it is marked, and what is next to it is heard less; the last of them goes slowly)
+      const small = f.kind !== 'boss';
+      fight.duel.felled(f.p, f.K.tall, last || !small);
+      if (last) { slowly(0.2, 0.75); swing.fov += 46; body.v.give += 4; } else if (small) halts(f.kind === 'scout' ? 0.055 : 0.085);
+      dips(last ? 0.75 : 0.45, last ? 0.7 : 0.16);
+      buzz(last ? [30, 40, 60] : 24);
+      sfx('foe-down', { gain: last ? 1 : 0.8, rate: last ? 0.75 : 1 + 0.12 * Math.min(4, fight.run) });
+      fight.run = clock - fight.ran < 5 ? fight.run + 1 : 0;
+      fight.ran = clock;
+      if (fight.run > 0 && small && !last) fight.duel.streak(fight.run + 1);
+      shake = Math.max(shake, clamp(26 / (12 + f.p.distanceTo(ship.p) * 0.16), 0, 1));
+      from1('foe-die', f.p, 1, f.kind === 'scout' ? 1.15 : f.kind === 'guard' ? 0.85 : 1);
+      if (f.kind === 'boss') for (let i = 0; i < 9; i++) fight.booms.push({ t: 0.12 + i * 0.2, p: on4.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(34).add(f.p).clone(), v: f.v.clone().multiplyScalar(0.4), r: 4 + 5 * Math.random() });
+    },
+    hurt(n, from, kind) {
+      const l = on4.subVectors(from, ship.p).normalize(), x = l.dot(R0.R), y = l.dot(R0.U), q = Math.hypot(x, y) || 1;
+      fight.hurt.set(x / q, y / q, clamp(0.45 + n / 26, 0.45, 1.1), fight.hurt.w);
+      fight.duel.blow(Math.atan2(-y, x), n);
+      shake = Math.max(shake, clamp(0.35 + n / 28, 0, 1.1));
+      Object.assign(guide.blow, { n: guide.blow.n + 1, x, y, z: -l.dot(aim(ship.yaw, ship.pitch, b)), k: clamp(n / 20, 0.2, 1) }); // (and on its own body: avatar-hit.js)
+      guide.bump = 1;
+      body.v.give += 3 + n * 0.12;
+      body.v.roll += (x > 0 ? 1 : -1) * (3 + n * 0.16);
+      if (kind === 'ram') { boostT = 0; ship.speed *= 0.5; pace1.speed = 0; }
+      if (n > 9) halts(n > 18 ? 0.09 : 0.05);
+      dips(clamp(0.25 + n / 40, 0.3, 0.75), 0.18);
+      buzz(clamp(Math.round(18 + n * 1.6), 20, 70));
+      sfx('hurt', { gain: clamp(0.6 + n / 40, 0.6, 1), rate: 0.95 + 0.1 * Math.random() });
+    },
+    // (just in time: all of it slows for a moment, and what he fires then is worth more)
+    evade() { slowly(0.42, 0.42); fight.duel.tip('<b>Esquiva perfeita</b> tiros mais fortes', 1.5); sfx('duel-dodge'); guide.gift = Math.max(guide.gift || 0, 0.5); },
+    held() { slowly(0.35, 0.7); fight.duel.tip(coarse.matches ? '<b>Vida crítica</b> voe até uma doca de reparo' : '<b>Vida crítica</b> siga a marca verde até uma doca de reparo', 4.5); shake = 1.3; sfx('low-life'); },
+    mend(o) { from1('duel-mend', o.c, 1); shake = Math.max(shake, 0.25); },
+    guard(from) { relics.guard(on4.subVectors(from, ship.p).normalize()); sfx('shield', { rate: 1.12 }); gifts.guard = 0; },
+    near(B) { from1('foe-by', B.p, 0.8, 0.9 + 0.25 * Math.random()); },
+    knock(f, w) { ship.v.addScaledVector(w, f.kind === 'boss' ? 150 : 60); },
+    gain(n) { if (n > 0) { fight.duel.gained(); guide.gift = Math.max(guide.gift || 0, 0.6); sfx('duel-life'); } },
+    won() { fight.duel.hush(); fight.t = 0; fight.calmed = false; slowly(0.22, 1.7); flash = Math.max(flash, 0.12); shake = 1.6; sfx('nova', { rate: 0.8 }); },
+    lost() {
+      fight.duel.hush();
+      Object.assign(fight, { down: true, t: 0, side: Math.random() < 0.5 ? -1 : 1, u: 34 });
+      gun.by.clear();
+      nova.by.clear();
+      slowly(0.3, 1.5);
+      shake = 1.5;
+      sfx('duel-lose');
+    },
+  });
+
   // ---------- hands ----------
   // (from any area of the page: but not with a scene open over it, a question to answer, or
   // the view on its way elsewhere)
   let clear = false;
   const tied = () => !!(window.avatarGuide && window.avatarGuide.tied && window.avatarGuide.tied());
-  const free = () => clear && !tied() && (mode === 'auto' || mode === 'hand' || mode === 'wait' || mode === 'home');
+  const free = () => clear && !fight.dark && !tied() && (mode === 'auto' || mode === 'hand' || mode === 'wait' || mode === 'home');
   function freeHands() {
     for (const k of Object.keys(key)) key[k] = 0;
     gun.by.clear();
@@ -3766,14 +4160,16 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // (E: into the world it is at; down at the place there is ahead, or back at the one it has
     // come from; and on its way there, once more: not after all)
     if (e.code === 'KeyE') {
+      if (fight.on) { e.preventDefault(); if (!e.repeat) sidestep(1); return; }
       if (e.repeat) return;
       if (near >= 0 && api.pinned) { e.preventDefault(); enter(near); } else if (mode === 'hand' && !course) { e.preventDefault(); aid.t = 0; pick(0); land(aid.o); } else if ((mode === 'home' && !landing.late) || (mode === 'hand' && course) || (mode === 'auto' && leg && leg.lit)) { e.preventDefault(); if (mode !== 'hand') takeOff(); else { course = null; say(); } }
       return;
     }
     if (e.code === 'Escape' && aboard()) { takeOff(); return; }
+    if (e.code === 'Escape' && fight.on) { quit(); return; }
     if (e.code === 'Escape' && mode === 'hand') { land(out.near && !out.near.ship ? out.near : chart.nearest(ship.p, out.here)); return; }
     if (e.code === 'KeyF') { e.preventDefault(); if (!e.repeat) trigger(e.code); return; }
-    if (e.code === 'KeyQ' && got('thrust')) { e.preventDefault(); if (!e.repeat) dash(); return; }
+    if (e.code === 'KeyQ' && dashes()) { e.preventDefault(); if (!e.repeat) { if (fight.on) sidestep(-1); else dash(); } return; }
     const k = KEYS[e.code];
     if (!k) return;
     // (Shift alone is no reason to; and where the page has a scroll of its own, the arrows
@@ -3902,6 +4298,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       over1.abort();
       freeHands();
       panel.drop();
+      fight.duel.el.remove();
+      document.documentElement.classList.remove('is-duel');
       playKey.drop();
       recLamp.drop();
       if (abroad() && api.onFree) api.onFree(false);
@@ -3922,7 +4320,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     furnish(dom) { objects.furnish({ ...dom, gift: controls.gift, dock: controls.dock }); objects.lay(); }, relay: objects.lay, letGo: objects.free, send: objects.send,
     // the pad on the screen: { x, y } and how large it is to what it was at rest
     pad() { const T = objects.things.find((q) => q.name === 'pad'); if (!T.o) return null; project(T.top, a); return { x: (a.x * 0.5 + 0.5) * view.w, y: (0.5 - a.y * 0.5) * view.h, z: a.z, d: T.d }; },
-    dbg: { yoke, track, core1, nova, prime, let1, stick, gaze, gun, trigger, letOff, gifts, relics, evo, weather, dash, space, get hold() { return hold; }, aimAt(p) { a.subVectors(p, ship.p); ship.yaw = cam.yaw = yawOf(a); ship.pitch = cam.pitch = pitchOf(a); }, E, out, chart, marked, controls, takeOff, land, voyageAt, get landing() { return landing; }, get pass() { return pass; }, GATE, aid, aid3, objects, ship, cam, lens, cut, voyage, space, key, quality, view, slot, get leg() { return leg; }, get course() { return course; }, get ways() { return ways; }, get clock() { return clock; } },
+    dbg: { fight, zone1, yoke, track, core1, nova, prime, let1, stick, gaze, gun, trigger, letOff, gifts, relics, evo, weather, dash, sidestep, space, get hold() { return hold; }, aimAt(p) { a.subVectors(p, ship.p); ship.yaw = cam.yaw = yawOf(a); ship.pitch = cam.pitch = pitchOf(a); }, E, out, chart, marked, controls, takeOff, land, voyageAt, get landing() { return landing; }, get pass() { return pass; }, GATE, aid, aid3, objects, ship, cam, lens, cut, voyage, space, key, quality, view, slot, get leg() { return leg; }, get course() { return course; }, get ways() { return ways; }, get clock() { return clock; } },
   };
   guide.sun = SUN;
   resize(window.innerWidth, window.innerHeight);

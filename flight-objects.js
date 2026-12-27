@@ -806,7 +806,7 @@ export function createObjects({ space, voyage, view, low }) {
     sights.root.classList.toggle('is-thing', true);
     const at = live ? boxOf(sights.root) : null, keep = view.fov;
     let any = false;
-    const stand1 = (m, x, y, turn, on, lit, hot) => {
+    const stand1 = (m, x, y, turn, on, lit, hot, foe = false) => {
       view.fov = P.fov;
       seen(P, ((at.left + x) / view.w) * 2 - 1, 1 - ((at.top + y) / view.h) * 2, d, m.position);
       view.fov = keep;
@@ -815,6 +815,7 @@ export function createObjects({ space, voyage, view, low }) {
       U.uGhost.value = 1 - on;
       U.uLit.value = lit;
       U.uHot.value = hot;
+      U.uFoe.value.x = foe ? 1 : 0;
       va.set(-90 * u, 110 * u, 160 * u).applyQuaternion(P.q).add(m.position);
       lampOf(U, 1, va, vb.copy(WORK).multiplyScalar(1.5), 420 * u);
       any = true;
@@ -830,12 +831,12 @@ export function createObjects({ space, voyage, view, low }) {
       if (!vis) continue;
       const lit = 0.16 + 0.84 * M.k;
       if (o.out) {
-        stand1(M.dart, o.mx, o.my, -o.ang, M.on, 0.8, 0.2);
+        stand1(M.dart, o.mx, o.my, -o.ang, M.on, 0.8, o.foe ? 0.7 : 0.2, o.foe);
         sized(M.dart, 40 * u, 40 * u, 40 * u);
         continue;
       }
       const gate = o.i === -1, open = 1 + 0.45 * (1 - M.on) + 0.10 * Math.sin(Math.PI * M.k), s = o.s * open * (gate ? 0.80 : 1);
-      stand1(M.frame, o.mx, o.my, (gate ? Math.PI / 4 : 0) + 0.5 * (1 - M.on), M.on * (0.80 + 0.20 * M.k), gate ? 0.7 : lit, 0.5 * M.k);
+      stand1(M.frame, o.mx, o.my, (gate ? Math.PI / 4 : 0) + 0.5 * (1 - M.on), M.on * (0.80 + 0.20 * M.k), gate || o.foe ? 0.7 : lit, 0.5 * M.k, o.foe);
       const unit = Math.min(s * 0.48, mix(17, 34, M.k));
       sized(M.frame, s * u, s * u, unit * u);
     }

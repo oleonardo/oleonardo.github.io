@@ -136,6 +136,7 @@ export function makeEvolution(B) {
   function stepWings(dt, S) {
     const W = wings, on = S.on;
     W.k += ((on ? 1 : 0) - W.k) * damp(on ? 5 : 7, dt);
+    if (S.off) W.k = 0; // (made anew: not a trace of it)
     const seen = on || W.k > 0.02;
     W.dis.value = on ? 1 - ramp(S.born, 0, 0.55) : 1 - ramp(W.k, 0.02, 0.5);
     W.g.visible = seen && W.dis.value < 0.99;
@@ -297,6 +298,7 @@ export function makeEvolution(B) {
   function stepSuit(dt, S) {
     const Q = suit2, on = S.on;
     Q.k += ((on ? 1 : 0) - Q.k) * damp(on ? 6 : 5, dt);
+    if (S.off) Q.k = 0;
     const seen = on || Q.k > 0.02;
     // (out of noise, once: from then on it is there, as solid as the rest of it)
     Q.dis.value = Math.max(on ? 1 - ramp(S.born, 0.1, 1.7) : 1 - ramp(Q.k, 0.02, 0.6), S.melt || 0);

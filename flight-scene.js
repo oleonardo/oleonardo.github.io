@@ -23,6 +23,7 @@ import { createShots } from './flight-shots.js';
 import { createFar } from './flight-far.js';
 import { createRelics } from './flight-relics.js';
 import { createWeather, BLOCK_FS } from './flight-weather.js';
+import { createArena } from './flight-arena.js';
 import { createPassage } from './flight-gate.js';
 import { createNova } from './flight-nova.js';
 import { createTrack } from './flight-track.js';
@@ -939,6 +940,8 @@ uniform vec4 uAir;     // the air of the weather one is in: its light, how much 
 uniform float uDim;
 uniform vec4 uShock;   // the guide's core, let go of: where that is, how far out its front is, how hard it bends what is behind it
 uniform vec2 uWell;    // and while it is loaded: how much is drawn in to it; how dark it gets round that
+uniform vec4 uHurt;    // the guide, hit: from which side of the screen, how hard; and how little is left of it
+uniform float uFight;  // in among those out of control: how far into that
 float h31(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 float puff(vec3 p) {
   vec3 i = floor(p), f = fract(p);
@@ -1034,6 +1037,21 @@ void main() {
     vec2 q = (vP - uHead) * vec2(uAspect, 1.0);
     float r = length(q), n = puff(vec3(q / (r + 0.25) * 1.6, log2(r + 0.2) * 1.1 - uTime * 0.35)) * 0.6 + puff(vec3(q * 1.7 + 3.0, uTime * 0.12)) * 0.4;
     c = c * (1.0 - 0.42 * uAir.a) + uAir.rgb * uAir.a * (0.35 + 1.0 * n) * (0.55 + 0.45 * smoothstep(0.0, 1.1, r));
+  }
+  if (uHurt.z + uHurt.w + uFight > 0.003) {
+    // (the colours come apart, the side it came from burns; low, all the edge of it beats)
+    float r = length(vP * vec2(0.94, 1.0)), edge = pow(smoothstep(0.62, 1.55, r), 1.5);
+    vec2 n = vP / max(length(vP), 1e-3);
+    if (uHurt.z > 0.02) {
+      // (only what is different a little to either side: all the light laid over it stays as it is)
+      vec2 o = n * 0.007 * uHurt.z * uHurt.z;
+      vec3 here = min(texture2D(uT, uv).rgb, 4.0);
+      c.r = max(0.0, c.r + 0.7 * (min(texture2D(uT, uv + o).r, 4.0) - here.r));
+      c.b = max(0.0, c.b + 0.7 * (min(texture2D(uT, uv - o).b, 4.0) - here.b));
+    }
+    c = mix(c, c * vec3(1.10, 0.84, 0.88), uFight);
+    float side = 0.10 + 0.90 * pow(max(0.0, dot(n, uHurt.xy)), 2.0), beat = max(0.0, uHurt.w - 1.0) * 2.6 + 0.15;
+    c = c * (1.0 - 0.7 * edge * (0.8 * uHurt.w + side * uHurt.z)) + vec3(1.0, 0.035, 0.07) * edge * (side * uHurt.z * 0.62 + uHurt.w * (0.10 + 0.26 * beat));
   }
   c *= 1.0 - well;
   c = mix(c, uFlash.rgb, uFlash.a);
@@ -1434,6 +1452,8 @@ export function createSpace(canvas, { low = false } = {}) {
   const nova = createNova({ scene, time, low, field, shots, bodies });
   const track = createTrack({ scene, time, low, kit, relics });
   const weather = createWeather({ scene, time, sun, low, kit, relics, noise: billows, tri, dice });
+  const arena = createArena({ scene, time, low, kit, shots });
+  shots.foes = arena;
 
   // ---------- dust ----------
   const dustU = { uEye: { value: new V3() }, uSlip: { value: new V3() }, uVel: { value: new V3() }, uBox: { value: 150 }, uThin: { value: 0.001 }, uAspect: { value: 1 }, uGain: { value: 0.6 } };
@@ -1461,7 +1481,7 @@ export function createSpace(canvas, { low = false } = {}) {
     uT: { value: null }, uBloom: { value: null }, uAspect: { value: 1 }, uTime: time, uRush: { value: 0 }, uHead: { value: new THREE.Vector2() },
     uFlare: { value: new THREE.Vector4() }, uHeat: { value: 0 }, uFlash: { value: new THREE.Vector4(0.95, 0.56, 0.25, 0) }, uDim: { value: 1 },
     uCloud: { value: new THREE.Vector4() }, uShade: { value: new THREE.Vector4() }, uRun: { value: 0 }, uGrain: { value: 0 }, uAir: { value: new THREE.Vector4() },
-    uShock: { value: new THREE.Vector4() }, uWell: { value: new THREE.Vector2() },
+    uShock: { value: new THREE.Vector4() }, uWell: { value: new THREE.Vector2() }, uHurt: { value: new THREE.Vector4() }, uFight: { value: 0 },
   });
   // what each world's are like: in the light, and in the shade
   const CLOUDS = [[[0.50, 0.44, 0.38], [0.010, 0.040, 0.062]], [[0.95, 0.44, 0.12], [0.075, 0.022, 0.008]], [[0.66, 0.43, 0.24], [0.045, 0.024, 0.018]], [[0.62, 0.55, 0.48], [0.018, 0.045, 0.085]]];
@@ -1557,6 +1577,35 @@ export function createSpace(canvas, { low = false } = {}) {
     draw(over, null);
   }
 
+  // The interface of a fight (flight-duel.js), over all of it: what is light on it as it is, and
+  // its things of metal each on a sheet of its own, drawn again only when something on it is not
+  // as it was.  I: { scene, cam, w, h (px of the canvas), x, y (from its top left), fresh, rt }
+  function inlay(I) {
+    const w = Math.max(2, Math.round(I.w)), h = Math.max(2, Math.round(I.h));
+    if (!I.rt || I.rt.width !== w || I.rt.height !== h) {
+      if (I.rt) I.rt.dispose();
+      I.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.UnsignedByteType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false, depthBuffer: true, samples: 4 });
+      I.fresh = true;
+    }
+    if (I.fresh) {
+      I.fresh = false;
+      kit.deck.value = 1;
+      renderer.setRenderTarget(I.rt);
+      renderer.setClearColor(0x000000, 0);
+      renderer.clear();
+      renderer.setClearColor(0x000000, 1);
+      renderer.render(I.scene, I.cam);
+    }
+    over.uniforms.uT.value = I.rt.texture;
+    renderer.setRenderTarget(null);
+    renderer.setViewport(Math.round(I.x), size.h - Math.round(I.y) - h, w, h);
+    draw(over, null);
+    renderer.setViewport(0, 0, size.w, size.h);
+  }
+  function overlay(what, eye) {
+    renderer.setRenderTarget(null);
+    renderer.render(what, eye);
+  }
   function draw(mat, target) {
     flat.material = mat;
     renderer.setRenderTarget(target);
@@ -1640,6 +1689,7 @@ export function createSpace(canvas, { low = false } = {}) {
     if (S.track) track.step(dt, Object.assign(S.track, { eye: camera.position, aspect: camera.aspect, h: size.h }));
     if (S.relics) relics.step(dt, Object.assign(S.relics, { eye: camera.position, aspect: camera.aspect, h: size.h }));
     if (S.nova) nova.step(dt, S.nova, camera, size.h);
+    if (S.arena) arena.step(dt, Object.assign(S.arena, { eye: camera.position, aspect: camera.aspect, h: size.h }));
     shots.step(dt, { aspect: camera.aspect, h: size.h });
 
     dustU.uEye.value.copy(camera.position);
@@ -1706,6 +1756,10 @@ export function createSpace(canvas, { low = false } = {}) {
     L.uGrain.value = S.grain || 0;
     const air = weather.air;
     L.uAir.value.set(air.x, air.y, air.z, passage.all ? 0 : air.w);
+    const Z = S.arena;
+    L.uFight.value = Z ? Z.air : 0;
+    if (Z) L.uHurt.value.copy(Z.hurt); else L.uHurt.value.set(0, 0, 0, 0);
+    if (Z && Z.air > 0.004 && air.w < 0.01) L.uAir.value.set(0.075, 0.006, 0.012, 0.30 * Z.air);
     // (the flash of the guide's core is the colour of that: near white, a little teal)
     const V = S.nova, own = V && V.flash > (S.flash || 0);
     if (own) L.uFlash.value.set(0.70, 1.0, 0.95, V.flash); else L.uFlash.value.set(0.95, 0.56, 0.25, S.flash || 0);
@@ -1738,7 +1792,7 @@ export function createSpace(canvas, { low = false } = {}) {
   const whole = ready.then(() => make(0));
 
   return {
-    renderer, scene, deck, showDeck, strip, seal, camera, worlds, bodies, places, kit, rocks, field, shots, far, relics, nova, track, weather, passage, ready, whole, resize, render, clearRoad, clearView, layHoops, lightHoop, showRoad,
+    renderer, scene, deck, showDeck, strip, seal, camera, worlds, bodies, places, kit, rocks, field, shots, far, relics, nova, track, weather, arena, inlay, overlay, passage, ready, whole, resize, render, clearRoad, clearView, layHoops, lightHoop, showRoad,
     sun, clock: time,
     get time() { return time.value; },
     get left() { return left; },

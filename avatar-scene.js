@@ -21,6 +21,7 @@ import { makeRepulse } from './avatar-repulse.js';
 import { makeEvolution, castOf } from './avatar-evo.js';
 import { makeBoots } from './avatar-boots.js';
 import { makeNova } from './avatar-nova.js';
+import { makeHit, makeSwirl } from './avatar-hit.js';
 
 const MODEL = {
   url: 'assets/avatar/placeholder-robot.glb',
@@ -344,6 +345,8 @@ export async function start({ reduced = false } = {}) {
     uRim: { value: TEAL.clone() },
     uEdge: { value: new THREE.Color(0x9ff3e6) }, // soft sea-glow on the dissolving edge
     uNeu: { value: new THREE.Vector4(0, 2, 0, 0) }, // the net of light in it (avatar-evo.js): how much; how far up it has got; how hard it is driven; and light from outside, all over its edges
+    uBlow: { value: Array.from({ length: 3 }, () => new THREE.Vector4(0, 0, 0, -1)) }, // where it was shot last (avatar-hit.js), in its own frame, and how long ago (s; before: never)
+    uHurt: { value: new THREE.Vector4(0, 0, 1, 0) }, // and the light of that on it: from where (as it is seen), how much
     uStrip: { value: new THREE.Vector2(0, 2) }, // the ring of light that takes off it what it has found (aboard the ship): how much, how far up
     uCardRect: { value: new THREE.Vector4() }, // the contact card (or a story card), in drawing-buffer pixels
     uCardOn: { value: 0 },
@@ -1409,6 +1412,31 @@ export async function start({ reduced = false } = {}) {
         return { g, body: body1, glow: face1.children[0], eyes: face1.children[1], fire: fire1, arms: [armL, armR], spark, looks, turn: 0, turnV: 0, up: 0, next: 0, till: 0, T };
       });
     };
+    // And those that are after it (flight-arena.js), out in the space itself: of its own make too,
+    // whole, boots and all. Told as plain shapes, in its own heights: { body: [[shape, look]..],
+    // arm: the same, hanging from its shoulder (which is where), eyes: its face }
+    if (parts.length === 4 && shoulder && tb && jet.boots && legs.length === 2) {
+      const limbs = legs.flatMap((leg) => { const l = []; leg.upper.traverse((o) => { if (o.isMesh && !o.isSkinnedMesh) l.push([o.geometry, o.material.name, new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld)]); }); return l; });
+      for (const o of jet.boots.solid()) limbs.push([o.geometry, o.material.name, new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld)]);
+      visor.rival = () => {
+        const solid = /^(Suit|Gold|Steel|Under|Line|Black|Pad)$/, m0 = new THREE.Matrix4(), m1 = new THREE.Matrix4(), body = [], seen = new Set();
+        const cx = (tb.min.x + tb.max.x) / 2, cz = (tb.min.z + tb.max.z) / 2, home = new THREE.Matrix4().makeScale(1 / T, 1 / T, 1 / T).multiply(new THREE.Matrix4().makeTranslation(-cx, -0.57 * T, -cz));
+        const lay = (to, geo, name, M, at = home) => {
+          if (!solid.test(name)) return;
+          const g = geo.index ? geo.toNonIndexed() : geo.clone();
+          for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+          to.push([g.applyMatrix4(m1.multiplyMatrices(at, M)), name]);
+        };
+        parts.forEach(([o, M], i) => {
+          if (i < 2) { for (const [geo, name, A] of visor.stock[i]) lay(body, geo, name, new THREE.Matrix4().multiplyMatrices(M, A)); return; }
+          m0.copy(o.matrixWorld).invert();
+          o.traverse((q) => { if (q.isMesh && !jet.pips.some((p) => p.m === q)) lay(body, q.geometry, q.material.name, new THREE.Matrix4().multiplyMatrices(m0, q.matrixWorld).premultiply(M)); });
+        });
+        for (const [geo, name, M] of limbs) if (!seen.has(geo.uuid + M.elements[12])) { seen.add(geo.uuid + M.elements[12]); lay(body, geo, name, M); }
+        const eyes = visor.eyes.map((e) => { const g = e.geometry.index ? e.geometry.toNonIndexed() : e.geometry.clone(); for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k); return g.applyMatrix4(m1.multiplyMatrices(home, parts[0][1])); });
+        return { body, eyes, shoulder: [(Math.abs(shoulder.x - cx) * 1.02) / T, shoulder.y / T - 0.57, (shoulder.z - cz) / T], y0: tb.min.y / T - 0.57 };
+      };
+    }
     // What the weather makes of it (avatar-evo.js), built of the same as all this.
     if (jet.group) visor.evolve = () => makeEvolution({
       T, plate, ball, turned, fuse, frames, back: jet.group, root, occ: shared.uOcc.value, low: view.dock,
@@ -2305,7 +2333,7 @@ export async function start({ reduced = false } = {}) {
     ride.px = to * ride.k;
     const up1 = view.dock && !view.full && ride.px > 0.2 ? `0px ${(-ride.px).toFixed(1)}px` : '';
     if (up1 !== ride.was) { ride.was = up1; canvas.style.translate = up1; }
-    const o = view.dock && ride.out * ride.k > 0.01 ? (1 - ride.out * ride.k).toFixed(2) : '';
+    const o = view.dock && !roaming() && ride.out * ride.k > 0.01 ? (1 - ride.out * ride.k).toFixed(2) : ''; // (out flying, it is not up there on the console)
     if (canvas.style.opacity !== o) canvas.style.opacity = o;
   }
 
@@ -2900,6 +2928,8 @@ export async function start({ reduced = false } = {}) {
     // (in the middle of something it cannot be flown out of: a message going out, a case)
     tied: () => !!trans && trans.kind !== 'hop',
     away: () => gameOn() && !view.dock && section !== 'projetos' || !!trans || scrub.mid, // (not out there yet)
+    // (what those that hunt it are made of: flight-arena.js)
+    rival: () => (visor.rival ? visor.rival() : null),
     perchPoke,
     // (the show goes on to the open case: its video is the guide's to start, see perchBlast)
     perching: () => !!(trans && trans.kind === 'case'),
@@ -7381,7 +7411,7 @@ export async function start({ reduced = false } = {}) {
     // the light going up it: with whatever it is given; of the storm, it stays
     const scan = now1 > E.HIT ? clamp01((now1 - E.HIT) / 1.5) : -1;
     evo.scan += ((scan >= 0 && scan < 1 ? 1 : 0) - evo.scan) * damp(scan >= 0 && scan < 1 ? 16 : 2.4, dt);
-    evo.net += ((E.has[0] ? (pilot.on ? 1 : 0.34) : 0) - evo.net) * damp(E.i === 0 ? 14 : 3, dt);
+    evo.net += ((E.has[0] ? (pilot.on ? 1 : 0.34) : 0) - evo.net) * damp(E.off ? 60 : E.i === 0 ? 14 : 3, dt);
     evo.zap = Math.max(evo.zap * (1 - damp(4.5, dt)), G.zap || 0, E.i === 0 && now1 > E.HIT ? 1 - ramp1(now1 - E.HIT, 0.6, 2.2) : 0, now1 > 0.4 && now1 < E.HIT ? 0.55 * E.k : 0);
     evo.flash = Math.max(evo.flash * (1 - damp(10, dt)), pilot.on ? Math.min(1.2, G.sky || 0) : 0);
     const N = shared.uNeu.value;
@@ -7399,7 +7429,7 @@ export async function start({ reduced = false } = {}) {
     if (nova.k + nova.flash > 0.02) { const q = Math.max(0.5 * nova.k, nova.flash); rimLight.intensity += 7 * q; rimLight.color.lerp(sun.teal, Math.min(0.9, 2 * q)); }
     stepStrip(dt, out ? G.strip : -1);
     const X = evo.parts, kick = G.aim ? G.aim.kick * (G.aim.k > 0.5 ? 1 : 0) : 0;
-    const S = { G, time, dash: jet.dash, kick, fast: clamp01((G.thrust - 1.05) / 0.3) * clamp01(G.fly), H: modelH, zap: evo.zap, net: out ? Math.max(E.has[0] ? 1 : 0, now1 > 0.4 && now1 < E.HIT + 0.3 ? 0.8 : 0) : 0, on: 0, born: 0 };
+    const S = { G, time, dash: jet.dash, kick, fast: clamp01((G.thrust - 1.05) / 0.3) * clamp01(G.fly), H: modelH, off: !!E.off, zap: evo.zap, net: out ? Math.max(E.has[0] ? 1 : 0, now1 > 0.4 && now1 < E.HIT + 0.3 ? 0.8 : 0) : 0, on: 0, born: 0 };
     X.stepWings(dt, Object.assign(S, { on: E.has[1] && !tun.hidden && shared.uDissolve.value < 0.5 ? 1 : 0, born: evo.age[1], rest: out ? 0 : 1 }));
     X.stepSuit(dt, Object.assign(S, { on: E.has[2] && !tun.hidden && shared.uDissolve.value < 0.98 ? 1 : 0, born: evo.age[2], melt: shared.uDissolve.value, boots: jet.boots ? jet.boots.st.open : 0, lead: aimed.lead, thrust: aimed.thrust }));
     X.stepArcs(dt, S);
@@ -7444,6 +7474,47 @@ export async function start({ reduced = false } = {}) {
   }
   evo.pale = new THREE.Color(0xbcd4ff);
   evo.warm = new THREE.Color(0xffa24a);
+
+  // Shot at, in the last fight (flight.js says so: guide.blow), and what that does to it.
+  const shot1 = { parts: null, n: 0, k: 0, dir: new THREE.Vector3(), back: new THREE.Vector3(), q: new THREE.Quaternion() };
+  function stepHit(dt) {
+    const F = gameOn() && window.abissalFlight ? window.abissalFlight : null, B = F && F.guide.blow;
+    if (!B || (!B.on && !shot1.parts)) return;
+    if (!shot1.parts) {
+      // (made as the fight opens, and shown to the renderer: no hitch at the first shot)
+      shot1.parts = makeHit({ root, H: modelH, occ: shared.uOcc.value, mark: shared.uBlow.value, low: view.dock });
+      shot1.swirl = makeSwirl({ scene, low: view.dock });
+      shot1.from = MODEL.palms.map((c) => bonesByName[bare(c[1])]).filter(Boolean);
+      shot1.at = Array.from({ length: 4 }, () => new THREE.Vector3());
+      shot1.run = new THREE.Vector3();
+      shot1.parts.m.visible = shot1.swirl.m.visible = true;
+      renderer.compile(scene, camera);
+      shot1.parts.m.visible = shot1.swirl.m.visible = false;
+      shot1.n = B.n;
+    }
+    shot1.q.copy(root.getWorldQuaternion(shot1.q)).invert();
+    shot1.back.set(0, 0, 1).applyQuaternion(camera.quaternion).applyQuaternion(shot1.q);
+    if (B.n !== shot1.n) {
+      shot1.n = B.n;
+      shot1.k = 1.1 + 0.5 * B.k;
+      shared.uHurt.value.set(B.x, B.y, Math.max(B.z, 0.25), 0);
+      shot1.dir.set(B.x, B.y, B.z).applyQuaternion(camera.quaternion).applyQuaternion(shot1.q);
+      shot1.parts.blow(shot1.dir, shot1.back, B.k);
+    }
+    shot1.k = Math.max(0, shot1.k - dt / 0.42);
+    // (while a mark of it is still hot the shader has it to do; after, nothing)
+    shared.uHurt.value.w = Math.max(Math.min(1.2, shot1.k), shared.uBlow.value.some((M) => M.w >= 0) ? 0.02 : 0);
+    shot1.parts.step(dt, B.on ? B.worn : 0, shot1.back);
+    // (rolling over: what its hands and boots leave in the air)
+    const w1 = Math.abs(F.guide.whirl || 0);
+    if (w1 > 0.02 || shot1.swirl.m.visible) {
+      const from = [...shot1.from, ...jet.nozzles];
+      shot1.at.forEach((p, i) => { const o = from[i % from.length]; if (o) o.getWorldPosition(p); });
+      tilt.getWorldQuaternion(shot1.q);
+      const tall = modelH * root.getWorldScale(shot1.run).y;
+      shot1.swirl.step(dt, w1, shot1.at, shot1.run.set(0, -4.6 * tall, 0).applyQuaternion(shot1.q), tall * 0.046);
+    }
+  }
 
   let raf = 0, running = false, last = 0, tick = 0, driven = -1e9;
   let begun = false; // (nothing is drawn before the guide comes in: see Go)
@@ -7698,6 +7769,7 @@ export async function start({ reduced = false } = {}) {
     stepJet(dt);
     stepMates(dt);
     stepEvo(dt);
+    stepHit(dt);
     stepDust(dt);
     stepMotes(dt, Math.max(air, level), level);
     points.visible = !gameOn();
@@ -7801,7 +7873,7 @@ function abyssalize(source, shared) {
         varying float vWear;
         varying vec3 vObj;
         uniform float uEnvK; uniform float uEnvTop; uniform vec3 uWear; uniform float uWearK;
-        uniform vec4 uNeu; uniform float uNeuK; uniform vec2 uStrip;
+        uniform vec4 uNeu; uniform float uNeuK; uniform vec2 uStrip; uniform vec4 uBlow[3]; uniform vec4 uHurt;
         uniform vec4 uOcc[${N_OCC}];
         uniform float uDissolve; uniform float uTime; uniform float uNoiseScale; uniform float uHeight;
         uniform vec3 uRim; uniform vec3 uEdge; uniform float uRimK;
@@ -7894,6 +7966,16 @@ function abyssalize(source, shared) {
           #ifdef USE_CLEARCOAT
           clearcoatSpecularIndirect = min(clearcoatSpecularIndirect * spec * uEnvK, vec3(uEnvTop));
           #endif
+          if (uHurt.w > 0.05) {
+            // (lit red, it mirrors less of its own light: teal and red together would only be grey)
+            float off = 1.0 - 0.80 * min(uHurt.w, 1.0) * min(uHurt.w, 1.0);
+            reflectedLight.indirectSpecular *= vec3(1.0, off, off);
+            reflectedLight.directSpecular *= vec3(1.0, off, off);
+            #ifdef USE_CLEARCOAT
+            clearcoatSpecularIndirect *= vec3(1.0, off, off);
+            clearcoatSpecularDirect *= vec3(1.0, off, off);
+            #endif
+          }
         }
         #endif`
       )
@@ -7904,6 +7986,26 @@ function abyssalize(source, shared) {
         float aRim = pow(1.0 - saturate(dot(normalize(normal), normalize(vViewPosition))), 2.6);
         totalEmissiveRadiance += uRim * aRim * RIM_STRENGTH * uRimK + uEdge * aEdge * 1.6;
         #ifdef STANDARD
+        if (uHurt.w > 0.003) {
+          // Shot at: its edges, on that side, are lit by it; and where it landed the plate is burnt
+          // through, bright at first, a crack or two running out from there, and cools down slowly.
+          float lit = saturate(dot(normalize(normal), uHurt.xyz));
+          float flash1 = min(uHurt.w, 1.0) * min(uHurt.w, 1.0);
+          totalEmissiveRadiance += vec3(1.0, 0.09, 0.07) * flash1 * (0.16 * lit * lit + 1.1 * aRim * (0.35 + 0.65 * lit));
+          for (int i = 0; i < 3; i++) {
+            float t = uBlow[i].w;
+            if (t < 0.0) continue;
+            float d = distance(vDPos, uBlow[i].xyz) / uHeight;
+            if (d > 0.34) continue;
+            float n = aNoise(vDPos * uNoiseScale * 5.0), cool = exp(-t * 1.7);
+            float e = d + (n - 0.5) * 0.030;
+            float crack = 1.0 - smoothstep(0.006, 0.030, abs(aNoise(vDPos * uNoiseScale * 2.6 + 3.0) - 0.5));
+            float hole = smoothstep(0.050, 0.018, e), lip = exp(-pow((e - 0.040) * 70.0, 2.0)), run = exp(-pow((d - t * 1.1) * 26.0, 2.0)) * exp(-t * 5.0);
+            totalEmissiveRadiance *= 1.0 - 0.85 * hole * smoothstep(0.0, 0.5, t);
+            diffuseColor.rgb *= 1.0 - 0.75 * smoothstep(0.095, 0.035, e) * smoothstep(3.0, 2.0, t);
+            totalEmissiveRadiance += (mix(vec3(1.0, 0.14, 0.03), vec3(1.0, 0.72, 0.40), cool) * (lip * 2.6 + hole * 2.2 * exp(-t * 3.2) + crack * smoothstep(0.14, 0.03, d) * 1.3) * cool + vec3(1.0, 0.30, 0.16) * run * 0.9) * smoothstep(3.0, 2.2, t);
+          }
+        }
         if (uStrip.x > 0.003) {
           // (lit by it all round as it goes by; under it, the seams cool down again)
           float gone = uStrip.y - vDPos.y / uHeight;

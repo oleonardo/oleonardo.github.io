@@ -8,9 +8,10 @@
         // the sound switch has its place in the top bar from the first paint (sound.js shows it)
         if ((window.AudioContext || window.webkitAudioContext) && !c.saveData && !/(^|-)2g$/.test(c.effectiveType || "")) {
           d.classList.add("snd");
-          // the sound gate: once per visit, before the guide comes in (sound.js runs it)
+          // the sound gate: once per visit, before the guide comes in (sound.js runs it); whoever has
+          // answered it is not asked again that day, whichever way they come back to the start
           var seen = null;
-          try { seen = sessionStorage.getItem("abissal_gate"); } catch (e) { /* private mode */ }
+          try { seen = sessionStorage.getItem("abissal_gate") || Date.now() - +localStorage.getItem("abissal_gate") < 864e5; } catch (e) { /* private mode */ }
           if (!seen) d.classList.add("gate");
         }
         // the page flies through a space of its own (app.js: startFlight), where that can be:
@@ -73,7 +74,7 @@
           if (rel === "preload") { l.as = "fetch"; l.crossOrigin = "anonymous"; }
           d.head.append(l);
         }
-        ["assets/vendor/three/three.module.min.js", "flight.js", "flight-scene.js", "flight-objects.js", "flight-kit.js", "flight-map.js", "flight-places.js", "flight-free.js", "flight-hud.js", "flight-rocks.js", "flight-shots.js", "flight-far.js", "flight-relics.js", "flight-weather.js", "flight-aid.js", "flight-gate.js", "flight-ship.js", "flight-nova.js", "flight-track.js", "avatar-scene.js", "avatar-evo.js", "avatar-boots.js", "avatar-nova.js"].forEach(function (f) { ahead("modulepreload", f); });
+        ["assets/vendor/three/three.module.min.js", "flight.js", "flight-scene.js", "flight-objects.js", "flight-kit.js", "flight-map.js", "flight-places.js", "flight-free.js", "flight-hud.js", "flight-rocks.js", "flight-shots.js", "flight-far.js", "flight-relics.js", "flight-weather.js", "flight-aid.js", "flight-gate.js", "flight-ship.js", "flight-nova.js", "flight-track.js", "flight-arena.js", "flight-rivals.js", "flight-ranks.js", "flight-zero.js", "flight-duel.js", "avatar-scene.js", "avatar-evo.js", "avatar-boots.js", "avatar-nova.js", "avatar-hit.js"].forEach(function (f) { ahead("modulepreload", f); });
         ["slate", "key", "bits"].forEach(function (f) { ahead("preload", "assets/objects/" + f + ".bin"); });
       })(document);
     </script>
