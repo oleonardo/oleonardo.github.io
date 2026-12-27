@@ -1,14 +1,16 @@
-// What there is to be found out there, by whoever flies: five signals, each an idea of how AI
-// is put to work, sealed in a core that hangs in the open. Come near one and it comes to the
-// guide by itself, opens, and what is in it is the guide's from then on: it does something it
-// could not do before. (What each does is flight.js's to say; here is what is seen of it: the
-// cores and their light, the two agents, the shield, the lance, the rings.)
+// What there is to be found out there, by whoever flies: five steps of a career (flight-career.js),
+// each sealed in a core that hangs in the open. Come near one and it comes to the guide by
+// itself, into its hand, opens there, and what is in it is a part of its body from then on: it
+// does something it could not do before. (What each does is flight.js's to say, and how it is
+// taken avatar-gain.js's; here is what else is seen of it: the cores and their light, the two
+// agents, the shield, the lance, the rings.)
 //
 // All of it is teal: that is the colour of the agents, and of the guide's own core.
 import * as THREE from 'three';
 import { STREAK } from './flight-shots.js';
 import { GATE, TRACK, out } from './flight-map.js';
 import { CORE, coreGeometry } from './flight-nova.js';
+import { stage } from './flight-career.js';
 
 const V3 = THREE.Vector3;
 const TAU = Math.PI * 2;
@@ -18,15 +20,8 @@ const ramp = (x, a, b) => smooth((x - a) / (b - a));
 const damp = (k, dt) => 1 - Math.exp(-k * dt);
 const mix = (a, b, k) => a + (b - a) * k;
 
-// key: what it is called in flight.js; say: what it does, with a keyboard and by touch
-export const RELICS = [
-  { key: 'thrust', name: 'Inferência acelerada', say: ['Respostas mais rápidas. Aperte Q e ele dispara à frente.', 'Respostas mais rápidas. Toque no botão novo e ele dispara à frente.'] },
-  { key: 'search', name: 'Busca semântica', say: ['Encontra pelo sentido: os tiros seguem o alvo e os outros sinais aparecem.'] },
-  { key: 'agents', name: 'Enxame de agentes', say: ['Dois agentes voam em volta dele e atiram junto. Você decide, eles executam.'] },
-  { key: 'chain', name: 'Cadeia de raciocínio', say: ['Um passo leva ao outro: o disparo salta de rocha em rocha.'] },
-  { key: 'guard', name: 'Guardrails', say: ['Limites que protegem: o escudo abre caminho entre as rochas.'] },
-];
-export const ALL_FIVE = { name: 'Autonomia com controle', say: ['As cinco melhorias trabalham juntas. Quem decide é você.'] };
+// key: what it is called in flight.js; h: which of the model's hearts is in it
+export const RELICS = [['guard', 4], ['thrust', 0], ['chain', 3], ['search', 1], ['agents', 2]].map(([key, h]) => ({ ...stage(key), h }));
 
 // Where they are: one by each area, off its road, clear of the zones of the places. (By the
 // voyage's own cameras: what is ahead of us at the start is not the same on a tall screen.)
@@ -153,7 +148,7 @@ export function createRelics({ scene, time, low, kit, shots }) {
   }
 
   // (the last of them is the core for its chest: no signal, but found and taken the same way)
-  const cores = [...RELICS, CORE].map((R, i) => ({ ...R, i, c: new V3(), got: false, hid: false, d: 1e9, on: 0, core: true })); // (hid: it is not there yet)
+  const cores = [...RELICS, { ...CORE, ...stage('core'), h: 5 }].map((R, i) => ({ ...R, i, c: new V3(), got: false, hid: false, d: 1e9, on: 0, core: true })); // (hid: it is not there yet)
   function lay(list) { list.forEach((p, i) => cores[i].c.copy(p)); }
 
   // ---------- the cores ----------
@@ -183,10 +178,12 @@ export function createRelics({ scene, time, low, kit, shots }) {
   const glow = (i, p, k, size, px, calls) => { glows.A.aAt.setXYZW(i, p.x, p.y, p.z, k); glows.A.aHow.setXYZW(i, 0.23 + i * 0.19, size, px, calls); };
 
   // One that is come to: it goes with the guide a moment, opens, and gives what it has.
-  const T = { i: -1, t: 0, rel: new V3(), at: new V3(), heart: new V3(), from: new V3(), told: false };
+  // (hand: into its hands, and from there onto its body: all of that is drawn with it, by
+  // avatar-gain.js, and here is only where it was. HIT: when it is the guide's; END: and all of it over)
+  const T = { i: -1, t: 0, hand: false, HIT: 1, END: 1.2, rel: new V3(), at: new V3(), heart: new V3(), from: new V3(), told: false };
   const on = { got: null };
-  function take(i, ship) {
-    T.i = i;
+  function take(i, ship, hand = false) {
+    Object.assign(T, { i, hand, HIT: hand ? 2.02 : 1, END: hand ? 3.9 : 1.2 });
     T.t = 0;
     T.told = false;
     T.rel.subVectors(cores[i].c, ship.p);
@@ -290,7 +287,7 @@ export function createRelics({ scene, time, low, kit, shots }) {
       glow(C.i, C.c, C.on, C.special ? 44 : 26, C.special ? 42 : 30, 1);
     }
     if (S.on && !asked && near) bring();
-    if (rig) { if (T.i >= 0) opening(dt, S); else hang(near, S, t); } else if (T.i >= 0) { T.t += dt; if (T.t > 0.5) { const i = T.i; T.i = -1; cores[i].got = true; if (on.got) on.got(i); } }
+    if (T.i >= 0 && T.hand) handed(dt, S); else if (rig) { if (T.i >= 0) opening(dt, S); else hang(near, S, t); } else if (T.i >= 0) { T.t += dt; if (T.t > 0.5) { const i = T.i; T.i = -1; cores[i].got = true; if (on.got) on.got(i); } }
 
     // the agents: out of its back, and round it, over its head behind and by its feet in
     // front, quicker as they cross than at its sides; with something to shoot at they are
@@ -362,16 +359,35 @@ export function createRelics({ scene, time, low, kit, shots }) {
     n.ringb.rotation.set(0.6, 0, t * 0.38);
     n.ringa.scale.setScalar(1);
     n.ringb.scale.setScalar(1);
-    only(C.i);
-    const h = n[`h${C.i}`];
+    only(C.h);
+    const h = n[`h${C.h}`];
     h.position.set(0, 0, 0);
     h.scale.setScalar(0.95);
     h.rotation.set(0, t * 0.9, 0);
-    ghost(['capa', 'capb', 'ringa', 'ringb', `h${C.i}`], 1 - C.on);
+    ghost(['capa', 'capb', 'ringa', 'ringb', `h${C.h}`], 1 - C.on);
     // (it is in no case: its rings are what holds it, and it is seen from afar for what it is)
     if (C.special) { n.capa.visible = n.capb.visible = false; h.scale.setScalar(1.12); h.rotation.set(0.25 * Math.sin(t * 0.6), 0.9 * Math.sin(t * 0.5), t * 0.35); }
     h.userData.U.uHot.value = 0.9 + 0.4 * Math.sin(t * 2.2);
     light(rig.group.position, S, C.special ? HUGE : BIG, 0.8 + 0.2 * Math.sin(t * 2.2));
+  }
+  function handed(dt, S) {
+    const ship = S.ship, i = T.i, t = (T.t += dt);
+    if (rig) rig.group.visible = false;
+    T.rel.addScaledVector(ship.v, -dt * (1 - ramp(t, 0, 0.35)));
+    T.at.copy(ship.p).add(T.rel);
+    glow(6, T.at, 0.9 * (1 - ramp(t, 0.05, 0.4)), 14, 12, 0);
+    if (!T.told && t >= T.HIT) given(S, i);
+    if (t > T.END) { T.i = -1; glow(6, T.at, 0, 1, 1, 0); }
+  }
+  // it is the guide's: a ring out from it either way
+  function given(S, i) {
+    const ship = S.ship;
+    T.told = true;
+    cores[i].got = true;
+    ring(ship.p, S.F, ship.v, 0.6, 7.5, 0.7);
+    ring(ship.p, S.U, ship.v, 0.5, 5.5, 0.9);
+    shots.lamp(ship.p, 1.2, 40, 3);
+    if (on.got) on.got(i);
   }
   // come to: over its shoulder, shut; open; and in
   function opening(dt, S) {
@@ -391,12 +407,12 @@ export function createRelics({ scene, time, low, kit, shots }) {
     n.ringb.rotation.z += dt * (1 + 11 * open);
     n.ringa.scale.setScalar(1 + 0.35 * open + 0.5 * out);
     n.ringb.scale.setScalar(1 + 0.45 * open + 0.7 * out);
-    only(i);
+    only(cores[i].h);
     ghost(['capa', 'capb'], out);
     if (big) n.capa.visible = n.capb.visible = false;
     ghost(['ringa', 'ringb'], ramp(t, 0.66, 1.15));
     // (what is in it, round and down to the guide)
-    const go = ramp(t, 0.60, 1.0), h = n[`h${i}`], turn = go * 4.2;
+    const go = ramp(t, 0.60, 1.0), h = n[`h${cores[i].h}`], turn = go * 4.2;
     b.copy(T.rel).multiplyScalar(1 - go).addScaledVector(S.R, 1.9 * Math.sin(Math.PI * go) * Math.cos(turn)).addScaledVector(S.U, 1.4 * Math.sin(Math.PI * go) * Math.sin(turn));
     T.heart.copy(ship.p).add(b);
     h.position.copy(b.subVectors(T.heart, T.at)).applyQuaternion(qa.copy(rig.group.quaternion).invert()).divideScalar(size);
@@ -407,16 +423,9 @@ export function createRelics({ scene, time, low, kit, shots }) {
     h.userData.U.uHot.value = 1.2 + 1.6 * go;
     light(T.heart, S, size, 1 + 1.4 * open);
     glow(6, T.heart, ramp(t, 0.3, 0.6) * (1 - ramp(t, 1.0, 1.2)), 2.2 + 1.5 * go, 6, 0);
-    if (!T.told && t >= 1.0) {
-      T.told = true;
-      cores[i].got = true;
-      ring(ship.p, S.F, ship.v, 0.6, 7.5, 0.7);
-      ring(ship.p, S.U, ship.v, 0.5, 5.5, 0.9);
-      shots.lamp(ship.p, 1.2, 40, 3);
-      if (on.got) on.got(i);
-    }
+    if (!T.told && t >= 1.0) given(S, i);
     if (t > 1.2) { T.i = -1; rig.group.visible = false; glow(6, T.heart, 0, 1, 1, 0); }
   }
 
-  return { cores, lay, take, step, on, link, ring, guard, burst, drones, mates, get taking() { return T.i >= 0; }, get opened() { return T.t; }, dbg: { T, shell, get rig() { return rig; }, round } };
+  return { get proto() { return kit.load('relic'); }, cores, lay, take, step, on, link, ring, guard, burst, drones, mates, get taking() { return T.i >= 0; }, get opened() { return T.t; }, get t() { return T.i >= 0 ? T.t : 0; }, get HIT() { return T.HIT; }, get END() { return T.END; }, get which() { return T.i; }, get at() { return T.at; }, get handed() { return T.hand; }, dbg: { T, shell, get rig() { return rig; }, round } };
 }

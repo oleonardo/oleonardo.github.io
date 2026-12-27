@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { DECK_TONE } from './flight-kit.js';
 import { createVessel } from './flight-ship.js';
 import { coreGeometry } from './flight-nova.js';
+import { heartGeometry } from './flight-hearts.js';
 
 const V3 = THREE.Vector3;
 const TAU = Math.PI * 2;
@@ -1032,11 +1033,11 @@ export function createObjects({ space, voyage, view, low }) {
           space.deck.add(m);
           return m;
         });
-        // (and what the weather had in its middle: the case of it, in four pieces)
-        gifts.core = ['capa', 'capb', 'ringa', 'ringb'].map((n) => {
-          const m = new THREE.Mesh(proto.nodes.find((q) => q.name === n).geo, kit.hull(proto.k, {}, { DECKED: 1 }));
+        // (and what the weather had in its middle: flight-hearts.js)
+        gifts.core = ['neural', 'wings', 'gen'].map((n) => {
+          const m = new THREE.Mesh(heartGeometry(n, low), kit.hull(1, {}, { DECKED: 1 }));
           m.frustumCulled = m.visible = false;
-          m.userData.k = proto.k;
+          m.userData.k = 1;
           space.deck.add(m);
           return m;
         });
@@ -1047,8 +1048,8 @@ export function createObjects({ space, voyage, view, low }) {
         gifts.heart = m;
       }).catch((e) => console.warn('[space] gift', e));
     }
-    // (all five of them: one after the other)
-    if (C.gift >= 0) gifts.was = C.gift === 4.5 ? Math.floor(clock.value / 0.9) % 5 : C.gift;
+    // (all nine of them, in their order: one after the other)
+    if (C.gift >= 0) gifts.was = C.gift === 4.5 ? [4, 0, 3, 7, 6, 1, 2, 5, 10][Math.floor(clock.value / 0.8) % 9] : C.gift;
     gifts.all.forEach((m, i) => {
       m.visible = i === gifts.was && S.group.visible;
       if (!m.visible) return;
@@ -1062,13 +1063,12 @@ export function createObjects({ space, voyage, view, low }) {
       lampOf(U, 1, va, vb.copy(WORK).multiplyScalar(2.0), 6 * size);
     });
     gifts.core.forEach((m, i) => {
-      m.visible = gifts.was >= 5 && gifts.was < 10 && S.group.visible;
+      m.visible = gifts.was === 5 + i && S.group.visible;
       if (!m.visible) return;
-      const u = S.px, t = clock.value, size = 21 * u, U = m.material.uniforms, s = i ? -1 : 1;
+      const u = S.px, t = clock.value, size = 21 * u, U = m.material.uniforms;
       m.position.set((-S.w / 2 + (view.tall ? 49 : 58)) * u, 0, 0.55 * size).applyQuaternion(S.q).add(S.p);
-      m.quaternion.copy(S.q).multiply(qa.setFromEuler(i < 2 ? eul.set(0.35, t * 0.7, 0.22, 'XYZ') : i === 2 ? eul.set(t * 1.1, 0, 0.5, 'XYZ') : eul.set(0.6, 0, t * 0.8, 'XYZ')));
-      if (i < 2) m.position.add(va.set(0, s * size * 0.42, 0).applyQuaternion(m.quaternion));
-      m.scale.setScalar(size * m.userData.k * (i < 2 ? 0.72 : i === 2 ? 0.95 : 1.05) * (0.6 + 0.4 * S.on));
+      m.quaternion.copy(S.q).multiply(qa.setFromEuler(i === 1 ? eul.set(0.18, 0.6 * Math.sin(t * 1.1) + 1.1 * (1 - S.on), 0, 'XYZ') : eul.set(0.42, t * 0.7, 0.12, 'XYZ')));
+      m.scale.setScalar(size * (i === 1 ? 1.12 : i === 2 ? 1.0 : 1.02) * (0.6 + 0.4 * S.on));
       U.uGhost.value = 1 - S.on;
       U.uHot.value = 0.12 + 0.12 * Math.sin(t * 2.4);
       va.set(-1.6, 2.2, 2.6).multiplyScalar(size).applyQuaternion(S.q).add(m.position);

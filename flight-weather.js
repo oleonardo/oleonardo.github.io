@@ -11,6 +11,8 @@
 // the screen, and laid back into the scene at the depth they are at (see draw, and lay).
 import * as THREE from 'three';
 import { TRACK } from './flight-map.js';
+import { stage } from './flight-career.js';
+import { LINES, heartLines } from './flight-hearts.js';
 
 const V3 = THREE.Vector3;
 const TAU = Math.PI * 2;
@@ -20,17 +22,17 @@ const ramp = (x, a, b) => smooth((x - a) / (b - a));
 const damp = (k, dt) => 1 - Math.exp(-k * dt);
 const mix = (a, b, k) => a + (b - a) * k;
 
-// key: what it gives; where: what the place is called; say: what it does, in the card's words.
+// what each of them gives is a step of the career too (flight-career.js); where: what the place
+// is called.
 // c, r: where, how far out; up: the way it stands (the storm's axle; the wind's is where it
 // blows to); eye: the still of its middle, of r
 // (none of them is on the way from one place to the next: each is a turn off it, seen from there
 // and flown to on purpose, twice as far from the road as it is wide)
 export const SKIES = [
-  { key: 'neural', where: 'Tempestade de íons', name: 'Rede neural', say: 'Os raios viram sinapses: ele sente as rochas por perto e reage sozinho.', c: new V3(2300, 430, -2150), r: 760, up: new V3(-0.10, 0.87, 0.48).normalize(), eye: 0.2 },
-  { key: 'wings', where: 'Vento solar', name: 'Aprendizado por reforço', say: 'Cada rajada ensinou algo: nascem asas, mais rápidas e firmes nas curvas.', c: new V3(2250, 400, -5050), r: 720, up: new V3(-0.62, 0.10, 0.78).normalize(), eye: 0.16 },
-  { key: 'gen', where: 'Névoa de ruído', name: 'IA generativa', say: 'Do ruído nasce a forma: cada disparo gera mais dois.', c: new V3(1950, 400, 2000), r: 640, up: new V3(0, 1, 0), eye: 0.24 },
+  { ...stage('neural'), where: 'Tempestade de íons', c: new V3(2300, 430, -2150), r: 760, up: new V3(-0.10, 0.87, 0.48).normalize(), eye: 0.2 },
+  { ...stage('wings'), where: 'Vento solar', c: new V3(2250, 400, -5050), r: 720, up: new V3(-0.62, 0.10, 0.78).normalize(), eye: 0.16 },
+  { ...stage('gen'), where: 'Névoa de ruído', c: new V3(1950, 400, 2000), r: 640, up: new V3(0, 1, 0), eye: 0.24 },
 ];
-export const ALL_THREE = { name: 'Inteligência integrada', say: 'Percebe, aprende e cria: três climas, um robô novo. Quem decide é você.' };
 
 // ---------------------------------------------------------------------------
 // What clouds are made of: a block of noise that goes on for ever, read in all three ways.
@@ -668,29 +670,10 @@ export function createWeather({ scene, time, sun, low, kit, relics, noise, tri, 
   // ---------- the cores ----------
   // The case is the others' own (flight-relics.js), larger; what is in it is drawn in light: a
   // net, a pair of wings, a figure that never quite settles.
-  const BIG = 5.6, HEART = 96;
+  const BIG = 5.6, HEART = LINES;
   const HU = { uW: { value: new THREE.Matrix4() }, uJig: { value: 0 }, uTime: time, uLeast: BU.uLeast };
   const heart = lines(HEART, HU, { LOCAL: 1, SLOTS: 1 }, 15);
-  const hearts = (() => {
-    const out = [], P1 = new THREE.IcosahedronGeometry(1, 0).attributes.position, dots = [];
-    for (let i = 0; i < P1.count; i++) { const v = new V3().fromBufferAttribute(P1, i); if (!dots.some((q) => q.distanceTo(v) < 0.1)) dots.push(v); }
-    const net = [];
-    dots.forEach((p, i) => { net.push([p, p, 0.075, i / 12]); dots.forEach((q, j) => { if (j > i && p.distanceTo(q) < 1.2) net.push([p, q, 0.016, (i + j) / 24]); }); });
-    dots.slice(0, 12).forEach((p, i) => net.push([p, new V3(), 0.011, 0.5 + i / 24]));
-    net.push([new V3(), new V3(), 0.13, 0.4]);
-    out.push(net);
-    const wings = [];
-    for (const s of [-1, 1]) for (let f = 0; f < 5; f++) {
-      const ang = 0.95 - 0.44 * f, len = 1.25 - 0.13 * f - (f === 0 ? 0.12 : 0), at = (k) => new V3(s * (0.10 + len * k * Math.cos(ang) + 0.10 * Math.sin(k * 3)), len * k * Math.sin(ang) + 0.12 - 0.20 * k * k, -0.22 * k * k);
-      for (let i = 0; i < 6; i++) wings.push([at(i / 6), at((i + 1) / 6), 0.032 * (1.2 - i / 6), 0.1 * f + i / 9]);
-    }
-    out.push(wings);
-    const orb = [];
-    for (let r = 0; r < 3; r++) for (let i = 0; i < 24; i++) { const at = (q) => { const t = (q / 24) * TAU; return r === 0 ? new V3(Math.cos(t), Math.sin(t), 0) : r === 1 ? new V3(Math.cos(t), 0, Math.sin(t)) : new V3(0, Math.cos(t), Math.sin(t)); }; if (i % 4 !== 3) orb.push([at(i), at(i + 1), 0.022, i / 24 + r / 3]); }
-    orb.push([new V3(), new V3(), 0.16, 0]);
-    out.push(orb);
-    return out;
-  })();
+  const hearts = zones.map((Z) => heartLines(Z.key));
   let heartOf = -1;
   function wear(i) {
     heartOf = i;
@@ -721,10 +704,12 @@ export function createWeather({ scene, time, sun, low, kit, relics, noise, tri, 
   //   0..HIT   the core over before him, opening; what it has goes into him
   //   HIT      into him, all of it: the sky is swept back
   //   ..END    he is what he has become, and is seen to be
-  const HIT = 1.55, END = 4.8;
-  const T = { i: -1, t: 0, told: false, rel: new V3(), at: new V3(), arc: 0 };
+  const HIT = 2.02, END = 5.2;
+  const T = { i: -1, t: 0, hand: false, told: false, // (hand: it goes there by its hands, drawn with it: avatar-gain.js)
+    rel: new V3(), at: new V3(), arc: 0 };
   const on = { got: null, thunder: null, hit: null };
-  function take(i, ship) {
+  function take(i, ship, hand = false) {
+    T.hand = hand;
     Object.assign(T, { i, t: 0, told: false, arc: 0 });
     T.rel.subVectors(zones[i].c, ship.p);
   }
@@ -888,9 +873,12 @@ export function createWeather({ scene, time, sun, low, kit, relics, noise, tri, 
     if (heartOf !== i) wear(i);
     T.rel.addScaledVector(ship.v, -dt * (1 - ramp(t, 0, 0.3)));
     a.copy(S.F).multiplyScalar(7.5).addScaledVector(S.U, 3.6);
-    T.rel.lerp(a, damp(mix(2.5, 9, ramp(t, 0, 0.6)), dt));
+    if (T.hand) T.at.copy(ship.p).add(T.rel); else T.rel.lerp(a, damp(mix(2.5, 9, ramp(t, 0, 0.6)), dt));
     const go = ramp(t, 0.85, HIT);
-    if (rig) {
+    if (T.hand) {
+      heart.m.visible = false;
+      if (rig) rig.group.visible = false;
+    } else if (rig) {
       const n = rig.nodes, open = ramp(t, 0.45, 0.9), out = ramp(t, 1.05, 1.7), size = mix(BIG, 1.5, ramp(t, 0, 0.6));
       T.at.copy(ship.p).add(T.rel);
       caseAt(T.at, size, S, TINT[i], 1 + 1.6 * open);
@@ -911,6 +899,7 @@ export function createWeather({ scene, time, sun, low, kit, relics, noise, tri, 
     if (t < HIT && t > 0.35 && (T.arc -= dt) < 0) {
       T.arc = mix(0.16, 0.055, ramp(t, 0.4, HIT));
       b.copy(ship.p).add(T.rel);
+      if (T.hand && t > 0.6) any1(b).multiplyScalar(2.4).add(ship.p); // (it is in its hands by then: all about it)
       any1(c).multiplyScalar(0.8).add(ship.p);
       bolt(b, c.clone(), { wide: 0.05, rough: 0.24, his: 1, life: 0.2, k: 0.9, forks: 2 });
       if (i === 0 && Math.random() < 0.4) { any1(c).multiplyScalar(110).add(ship.p); c.addScaledVector(S.U, 50); const from = c.clone(); bolt(from, ship.p.clone(), { wide: 0.5, k: 1.1, life: 0.34, forks: 4 }); flash(Z, from, 2.4); feel.flash = 1; if (on.thunder) on.thunder(60, true); }
@@ -932,7 +921,7 @@ export function createWeather({ scene, time, sun, low, kit, relics, noise, tri, 
 
   return {
     zones, feel, air, take, step, draw, resize, bolt, on, HIT, END,
-    get taking() { return T.i >= 0; }, get t() { return T.i >= 0 ? T.t : 0; }, get which() { return T.i; },
+    get taking() { return T.i >= 0; }, get t() { return T.i >= 0 ? T.t : 0; }, get which() { return T.i; }, get at() { return T.at; }, get handed() { return T.hand; },
     dbg: { T, FU, GU, BU, slots, sheet, form, bolts, heart, sky, evenScene, get rig() { return rig; }, get rt() { return rt; } },
   };
 }

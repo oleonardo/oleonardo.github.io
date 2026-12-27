@@ -424,7 +424,8 @@ export function createArena({ scene, time, low, kit, shots }) {
   // him it goes on to where he was going, and turns no more. So flying on is no way out of it, and
   // over to a side is: thrown there (leap) he shakes off all that is after him, at once. Later than
   // SHARP it is worth more. CUE: when he is told that it is time.
-  const LET = 0.20, SHARP = 0.45, CUE = 0.62, turned = new V3(), sWas = new V3(), rel = new V3();
+  // (LEARNT: both of those, once he has what the storm teaches: flight-career.js)
+  const LET = 0.20, SHARP = 0.45, CUE = 0.62, LEARNT = [0.60, 0.80], turned = new V3(), sWas = new V3(), rel = new V3();
   function throwAt(f, from, T, hard, wide, off = null, how = {}) {
     rel.subVectors(S.p, from);
     const pace = rel.length() / T;
@@ -447,21 +448,22 @@ export function createArena({ scene, time, low, kit, shots }) {
   const v1 = new V3();
   // (over to a side: what was after him no longer is)
   function leapt() {
-    let best = 1e9, from = null;
-    const off = (o, p) => { if (o.let === undefined || o.due < -0.03) return; if (!o.let) { o.let = true; o.v.copy(S.v).add(o.rel); } if (o.lost) return; o.lost = true; if (o.due < best) { best = o.due; from = p; } };
-    for (const B of bolts) off(B, B.p);
-    for (const f of foes) if (!f.gone && f.blow) off(f.blow, f.p);
-    if (G.boss && G.boss.flock) for (const W of G.boss.flock) if (W.out === 3) off(W, W.p);
-    if (blast.on && !blast.met && blast.hard) { const t = blastDue(); if (t < best) { best = t; from = blast.c; } }
-    if (from) evade(from, best < SHARP);
+    let best = 1e9, from = null, by = null;
+    const off = (o, p, f) => { if (o.let === undefined || o.due < -0.03) return; if (!o.let) { o.let = true; o.v.copy(S.v).add(o.rel); } if (o.lost) return; o.lost = true; if (o.due < best) { best = o.due; from = p; by = f; } };
+    for (const B of bolts) off(B, B.p, B.by);
+    for (const f of foes) if (!f.gone && f.blow) off(f.blow, f.p, f);
+    if (G.boss && G.boss.flock) for (const W of G.boss.flock) if (W.out === 3) off(W, W.p, G.boss);
+    if (blast.on && !blast.met && blast.hard) { const t = blastDue(); if (t < best) { best = t; from = blast.c; by = G.boss; } }
+    if (from) evade(from, best < G.sharp, by);
   }
-  function evade(from, sharp) {
+  // (by: whose that was. Just in time, his shield is there again the sooner for it)
+  function evade(from, sharp, by = null) {
     if (G.clock - G.slid < 0.7) return;
     G.slid = G.clock;
     G.keen = sharp ? 2.4 : Math.max(G.keen, 1.0);
-    if (sharp) G.flow = Math.min(5, G.flow + 1);
+    if (sharp) { G.flow = Math.min(5, G.flow + 1); G.shield = Math.max(0, G.shield - 4); }
     if (sharp && G.life < G.max) gain(4); // (and it has some of its own back for that)
-    say('evade', from, sharp);
+    say('evade', from, sharp, by && !by.gone ? by : null);
   }
   const blastDue = () => { a.subVectors(S.p, blast.c); const l = Math.max(1, a.length()); return (l - blast.R) / Math.max(50, 200 - a.dot(S.v) / l); };
   // What is on its way to him, one for each that sent it, the soonest of what it sent.
@@ -476,7 +478,7 @@ export function createArena({ scene, time, low, kit, shots }) {
       if (blast.on && !blast.met && blast.hard) add(blast, blastDue(), 1.3, blast.c);
     }
     // (told once for each; what comes right on its heels is the same)
-    for (const o of L) if (o.due < CUE && o.due > 0.1 && !S.slip && G.clock - G.cued > 0.42) { G.cued = G.clock; say('now', o); break; }
+    for (const o of L) if (o.due < G.cue && o.due > 0.1 && !S.slip && G.clock - G.cued > 0.42) { G.cued = G.clock; say('now', o); break; }
   }
   const HEARTR = ARENA.core * 0.82, KEEP = 385; // (the heart itself, once its plates are off it; and how far out all that turns about it goes)
   const ax = new V3(), nx = new V3(), lx = new V3(), qx = new THREE.Quaternion();
@@ -547,7 +549,8 @@ export function createArena({ scene, time, low, kit, shots }) {
   // ---------- the fight ----------
   const on = { tell: null, shot: null, hit: null, kill: null, hurt: null, near: null, wave: null, clear: null, boss: null, gain: null, guard: null, won: null, lost: null, start: null, beam: null, core: null };
   const say = (what, ...x) => { if (on[what]) on[what](...x); };
-  const G = { on: false, state: 'none', t: 0, clock: 0, life: LIFE, max: LIFE, tough: 1, bite: 1, more: 0, wave: -1, waves: WAVES(low), left: 0, safe: 0, shield: 0, keen: 0, next: [], also: 0, gap: 0, held: false, fired: 0, struck: 0, kills: 0, boss: null, back: 0, phase: 0, turn: 0, slid: -9, cued: -9, flow: 0, threats: [] };
+  const GUARD = 9; // (how long his shield is away once it has held one, s: a dodge just in time brings it back by almost half of that)
+  const G = { on: false, state: 'none', t: 0, clock: 0, life: LIFE, max: LIFE, tough: 1, bite: 1, more: 0, wave: -1, waves: WAVES(low), left: 0, safe: 0, shield: 0, sharp: 0.45, cue: 0.62, keen: 0, next: [], also: 0, gap: 0, held: false, fired: 0, struck: 0, kills: 0, boss: null, back: 0, phase: 0, turn: 0, slid: -9, cued: -9, flow: 0, threats: [] };
   const S = { p: new V3(), v: new V3(), F: new V3(0, 0, -1), Rt: new V3(1, 0, 0), Up: new V3(0, 1, 0), aim: new V3(0, 0, -1), was: new V3(), guard: false, armour: false, soft: false, dash: false, slip: false };
   // n: how much of what there is to be found he has come with. They have learnt from that: it is
   // still worth having, but it is no walk
@@ -555,9 +558,9 @@ export function createArena({ scene, time, low, kit, shots }) {
   function begin(n = 0, falls = 0) {
     clear();
     const ease = Math.min(3, falls);
-    G.tough = (1 + 0.24 * n) * (1 - 0.06 * ease);
+    G.tough = (1 + 0.29 * n) * (1 - 0.06 * ease);
     G.head = 1 + 0.045 * n; // (and the last of them most of all)
-    G.bite = (1.55 + 0.16 * n) * (1 - 0.10 * ease);
+    G.bite = (1.55 + 0.20 * n) * (1 - 0.10 * ease);
     G.held = false;
     Object.assign(G, { turn: 0, slid: -9, cued: -9, flow: 0 });
     G.keen = 0;
@@ -636,7 +639,7 @@ export function createArena({ scene, time, low, kit, shots }) {
     if (!G.on || G.state === 'lost' || G.state === 'won' || G.safe > 0) return false;
     // (out from under it, just as it came)
     if (S.slip && kind !== 'wall') { if (kind !== 'ram') evade(from, true); return false; }
-    if (S.guard && G.shield <= 0 && kind !== 'beam') { G.shield = 5; G.safe = 0.3; say('guard', from); return false; }
+    if (S.guard && G.shield <= 0 && kind !== 'beam') { G.shield = GUARD; G.safe = 0.3; say('guard', from); return false; }
     let n = hard * (kind === 'wall' ? 1 : G.bite) * (S.armour ? 0.72 : 1) * (S.soft ? 0.86 : 1);
     // (the less there is left of him the less each takes: near the end it is long, not sudden)
     if (kind !== 'wall') n *= mix(0.5, 1, clamp01(G.life / 45));
@@ -657,6 +660,7 @@ export function createArena({ scene, time, low, kit, shots }) {
     if (f.blade) return chip(f, n, way);
     if (f.gone || f.mode === 'rise' || (f.mode === 'in' && f.t < 0.35)) return false;
     if (G.keen > 0 && kind === 'shot') n *= 1.5;
+    if (S.spec === f && kind === 'shot') n *= 1.35; // (held in his sight till it is known: flight.js, seek)
     if (f.mode === 'spent') n *= 1.7;
     let kept = false;
     if (f.kind === 'boss' && G.link > 0) { f.shield = 1; f.wards = f.wards || []; ward(f, p); say('hit', f, p, 0, 'wall'); return true; }
@@ -1708,7 +1712,9 @@ export function createArena({ scene, time, low, kit, shots }) {
     S.was.copy(S.p);
     S.p.copy(I.p); S.v.copy(I.v); S.F.copy(I.F); S.Rt.copy(I.R); S.Up.copy(I.U); S.aim.copy(I.aim);
     if (dt > 1e-4) { v1.subVectors(S.v, sWas).divideScalar(dt).clampLength(0, 320); turned.lerp(v1, damp(9, dt)); sWas.copy(S.v); }
-    Object.assign(S, { guard: I.guard, armour: I.armour, soft: I.soft, dash: I.dash, slip: I.slip });
+    Object.assign(S, { guard: I.guard, armour: I.armour, soft: I.soft, dash: I.dash, slip: I.slip, spec: I.spec });
+    G.sharp = I.learn ? LEARNT[0] : SHARP;
+    G.cue = I.learn ? LEARNT[1] : CUE;
     if (S.was.distanceTo(S.p) > 400) S.was.copy(S.p);
     if (I.leap !== S.leap) { if (S.leap !== undefined && G.on) leapt(); S.leap = I.leap; }
     eye1.copy(I.eye);

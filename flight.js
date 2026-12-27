@@ -27,8 +27,8 @@ import { createChart, createControls, wholeRoad, ringsOf, upThere, behind, SOLID
 import { createObjects } from './flight-objects.js';
 import { createAid } from './flight-aid.js';
 import { VESSEL, BULK, ROOM, hullAt } from './flight-ship.js';
-import { RELICS, ALL_FIVE, relicSpots } from './flight-relics.js';
-import { ALL_THREE } from './flight-weather.js';
+import { relicSpots } from './flight-relics.js';
+import { CAREER, WHOLE, PHASES } from './flight-career.js';
 import { HOOP } from './flight-gate.js';
 import { createPanel, createPlay, createRec, createThumb, createFire } from './flight-hud.js';
 import { createDuel } from './flight-duel.js';
@@ -574,7 +574,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // has got to (hop); the nearest of those still to be found, and till that is next heard (near,
   // ping); what its card says, and for how long yet (card: { i, k }); told: what there is to
   // look for has been said
-  const relics = space.relics, gifts = { has: new Set(), dash: 9, rest: 0, charge: 0, hop: null, near: null, ping: 0, card: null, told: 0, guard: 9 };
+  const relics = space.relics, gifts = { has: new Set(), dash: 9, rest: 0, charge: 0, hop: null, near: null, ping: 0, card: null, told: 0, guard: 9, two: 0, whole: false };
   try { (sessionStorage.getItem('abissal_relics') || '').split(',').forEach((k) => { const C = relics.cores.find((o) => o.key === k && !o.special); if (C) { C.got = true; gifts.has.add(k); } }); } catch (e) { /* private mode */ }
   // The core for its chest (flight-nova.js; none of the five): has; by: who is holding it, held:
   // for how long (s); k: how far it is loaded, 0..1, full: for how long it has been all of it;
@@ -583,7 +583,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // off: how far it has been pushed from us by that (loading it, and as it goes off), off0: as the
   // camera last had it, u: how fast it is being thrown; back, hold: how much of its pose is
   // that, and then its catching itself on its boots
-  const nova = { off: 0, off0: 0, u: 0, back: 0, hold: 0, has: false, by: new Set(), held: 0, k: 0, full: 0, go: 99, rest: 0, stop: 0, face: 0, near: 0, wide: 0, v: { face: 0, near: 0, wide: 0, back: 0, hold: 0 }, side: 1, no: 0, ready: 0, asked: false, still: false, let: -9, ear: 0, seen: 0, c: new V3(), x: 0, y: 0 };
+  const nova = { off: 0, off0: 0, u: 0, back: 0, hold: 0, has: false, by: new Set(), held: 0, k: 0, full: 0, go: 99, rest: 0, stop: 0, face: 0, near: 0, wide: 0, v: { face: 0, near: 0, wide: 0, back: 0, hold: 0 }, side: 1, phase: -1, no: 0, ready: 0, asked: false, still: false, let: -9, ear: 0, seen: 0, c: new V3(), x: 0, y: 0 };
   try { nova.has = sessionStorage.getItem('abissal_core') === '1'; } catch (e) { /* private mode */ }
   // (and that is not out there to be found till all the rings of the training track have been
   // flown through: flight-track.js. As far as that has been got with is kept, for the visit)
@@ -598,9 +598,14 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // it next reaches out by itself; turn: how far round to its front the view has gone, to see
   // it change (side: which way; cut: sent back); wind: what it is carried along by; jolt: till
   // it is next shaken; booms: the thunder still on its way; said: the regions told of
-  const weather = space.weather, evo = { has: new Set(), arc: 0, turn: 0, v: { turn: 0 }, side: 1, cut: false, wind: new V3(), jolt: 0, booms: [], said: new Set(), ping: 0, grain: 0, whole: false };
+  const weather = space.weather, evo = { has: new Set(), arc: 0, turn: 0, v: { turn: 0 }, side: 1, cut: false, wind: new V3(), jolt: 0, booms: [], said: new Set(), ping: 0, grain: 0 };
   try { (sessionStorage.getItem('abissal_evo') || '').split(',').forEach((k) => { const Z = weather.zones.find((o) => o.key === k); if (Z) { Z.got = true; evo.has.add(k); evo.said.add(k); } }); } catch (e) { /* private mode */ }
   const grown = (k) => evo.has.has(k);
+  // What it has come to, on its way into its hands and onto its body: of all nine the same way, and
+  // drawn with it (avatar-gain.js); here it is flown, and looked at from in front, meanwhile.
+  //   sees: whether that can be drawn; it: the one there is under way, or nothing
+  const VIEW = { guard: 1, thrust: 1, chain: -1, search: -1, agents: 1, gen: 1, wings: 1, neural: -1, core: 1 }; // (from which side)
+  const fetch1 = { get it() { return relics.taking ? relics : weather.taking ? weather : null; }, get busy() { const o = this.it; return !!o && o.t < o.HIT; } };
   // Off, from wherever the page is: the view as it is, and the guide where it stands in it.
   function takeOff() {
     if (mode === 'hand') return true;
@@ -1275,7 +1280,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (soft && !course) want *= mix(1, out.face >= 0 ? 0.9 : 0.5, hard) * (glides ? 0.8 : 1) * mix(0.75, 1, ramp(clear, 20, 180));
     // (thrown: less of it right by a place, that is not to be gone past, or into, unmeant)
     if (thrown && !key.brake) want = Math.max(want, mix(want, G.boost * (soft ? 1.9 : 1.75) * mix(1, 1.5, ramp(clear, 190, 620)), ramp(clear, 20, 150)));
-    if (relics.taking) want *= mix(1, 0.42, ramp(relics.opened, 0, 0.25)); // (time to see it open)
+    if (relics.taking) want *= relics.handed ? mix(1, 0.22, ramp(relics.t, 0, 0.3) * (1 - ramp(relics.t, relics.END - 0.9, relics.END - 0.2)) * (evo.cut ? 0 : 1)) : mix(1, 0.42, ramp(relics.opened, 0, 0.25)); // (time to see it)
     // (it has a weight: down it goes faster than up; hard over it loses some, and comes out of
     // a long turn with a push)
     if (!soft && !course) {
@@ -1595,9 +1600,9 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // (braking, from its side and nearer: its hands, and what they do, are ahead of it)
     const stop = clamp01(brk.k) * (1 - by1), round2 = brk.s * stop;
     // (changed by what it has found, it is seen from in front: steered on, it is left at that)
-    const W = weather;
-    if (W.taking && W.t > W.HIT && (hard > 0.3 || key.brake || thrown || by1)) evo.cut = true;
-    pull(evo, 'turn', evo.v, W.taking && !evo.cut ? evo.side * (W.which === 1 ? 2.9 : 2.5) * ramp(W.t, W.HIT - 0.75, W.HIT + 0.55) * (1 - ramp(W.t, W.END - 1.15, W.END - 0.1)) : 0, evo.cut ? 5.5 : 7.5, 1, dt);
+    const W = relics.taking && relics.handed ? relics : weather, wings1 = W === weather && W.which === 1;
+    if (W.taking && W.t > W.HIT + 0.15 && (hard > 0.3 || key.brake || thrown || by1)) evo.cut = true;
+    pull(evo, 'turn', evo.v, W.taking && !evo.cut ? evo.side * (wings1 ? 2.9 : 2.45) * (W.handed ? mix(ramp(W.t, 0, 0.72), 1, ramp(W.t, W.HIT, W.HIT + 0.5)) * (wings1 ? mix(0.84, 1, ramp(W.t, W.HIT, W.HIT + 0.6)) : 1) : ramp(W.t, W.HIT - 0.75, W.HIT + 0.55)) * (1 - ramp(W.t, W.END - 1.15, W.END - 0.1)) : 0, evo.cut ? 5.5 : W.handed && W.t < W.HIT ? 11 : 7.5, 1, dt);
     const face1 = clamp01(Math.abs(evo.turn) / 2.5), near1 = W.taking && !evo.cut ? ramp(W.t, 0.1, 0.8) * (1 - ramp(W.t, W.END - 1.15, W.END - 0.1)) : 0;
     pan(ship.yaw + round2 * mix(0.42, 0.82, brk.load) + evo.turn + gaze.cy * (1 - face1), mix(ship.pitch - 0.04 * stop + gaze.cp, -0.05, face1), mix(mix(3.3, 3.9, stop), 5, face1), dt);
     // (loading its core it is come a little nearer to, and then pushed off by what is in there; let
@@ -1605,7 +1610,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // itself: how far off it is, is that, and no spring's)
     const in1 = nova.near, back1 = nova.go < 1.9 ? ramp(nova.go, 0, 0.10) * (1 - ramp(nova.go, 0.5, 1.9)) : 0;
     cam.D -= nova.off0;
-    ease(mix(mix(mix(mix(12, 15.5, k), 8.6 - 0.8 * brk.load, stop) - (relics.taking ? 1.8 : 0) + clamp(ship.push * 0.011, -1.6, 2.6) * (1 - 0.7 * stop), mix(view.tall ? 9 : 8, view.tall ? 8.2 : 6.6, face1), near1), view.tall ? 8.2 : 7.4, in1), (clamp(ship.yawV * 0.15, -0.22, 0.22) + (view.tall ? 0.10 : 0.13) * round2 - (view.tall ? 0.17 : 0.10) * by1) * (1 - face1) * (1 - in1), mix(mix((view.tall ? -0.06 : -0.12) - (view.tall ? 0.17 : 0.23) * by1 + clamp(ship.pitchV * 0.13, -0.14, 0.14), view.tall ? mix(0.04, -0.20, face1) : -0.02, near1), -0.03, in1), nova.go < 1.6 ? 2.2 : Math.max(e0 * (1 - in1), 3.4 * in1), dt); // (tall: under the card with its name)
+    ease(mix(mix(mix(mix(12, 15.5, k), 8.6 - 0.8 * brk.load, stop) - (relics.taking && !relics.handed ? 1.8 : 0) + clamp(ship.push * 0.011, -1.6, 2.6) * (1 - 0.7 * stop), mix(view.tall ? 9 : 8, view.tall ? 8.2 : wings1 || !W.handed ? 6.6 : mix(5.3, 6.4, W === weather ? ramp(W.t, W.HIT - 0.1, W.HIT + 0.7) : 0), face1), near1), view.tall ? 8.2 : 7.4, in1), (clamp(ship.yawV * 0.15, -0.22, 0.22) + (view.tall ? 0.10 : 0.13) * round2 - (view.tall ? 0.17 : 0.10) * by1) * (1 - face1) * (1 - in1), mix(mix((view.tall ? -0.06 : -0.12) - (view.tall ? 0.17 : 0.23) * by1 + clamp(ship.pitchV * 0.13, -0.14, 0.14), view.tall ? mix(0.04, -0.20, face1) : -0.02, near1), -0.03, in1), nova.go < 1.6 ? 2.2 : Math.max(e0 * (1 - in1), 3.4 * in1), dt); // (tall: under the card with its name)
     nova.off0 = nova.off;
     cam.D += nova.off;
     // (a narrow screen sees more to its sides then)
@@ -1758,7 +1763,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   //   every  from one shot to the next (s)   cone  how far off the nose is still meant (rad;
   //   [by hand, by touch])   far  as far as it sees one   up  how long the palm stays out (s)
   const GUN = { every: 0.13, cone: [0.075, 0.16], far: 880, up: 1.2 };
-  const gun = { by: new Set(), owed: 0, next: 0, arm: 0, idle: 99, lock: null, point: null, off: { x: 0, y: 0 }, fit: 0, still: false, finger: null };
+  const gun = { by: new Set(), owed: 0, next: 0, arm: 0, idle: 99, lock: null, spec: 0, point: null, off: { x: 0, y: 0 }, fit: 0, still: false, finger: null };
   guide.aim = { k: 0, x: 0, y: 0, kick: 0 };
   const aimed = new V3(), muzzle = new V3(), way1 = new V3(), u1 = new V3();
   // who: a key, the mouse, a finger, the key on the screen
@@ -1779,7 +1784,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   const into = (x, y, z, o) => { const t = tanV(lens.fov); return o.set(((x / view.w) * 2 - 1) * t * (view.w / view.h) * z, (1 - (y / view.h) * 2) * t * z, -z).applyQuaternion(lens.q).add(lens.p); };
   // (where it would fire: ahead of its nose; or, looking round, at what it looks at)
   const heading = (o) => { aim(ship.yaw, ship.pitch, o); const k = Math.max(gaze.k, yoke.k); return k > 1e-3 ? o.lerp(yoke.k > gaze.k ? into(hold ? hold.x : yoke.x, hold ? hold.y : yoke.y, 700, u1).sub(ship.p).normalize() : into(gaze.x, gaze.y, 700, u1).sub(ship.p).normalize(), clamp01(k)).normalize() : o; };
-  function seek() {
+  function seek(dt) {
     if (gun.point) into(gun.point.x, gun.point.y, 700, way1).sub(ship.p).normalize(); else heading(way1);
     // (the search: it knows what is meant from farther off)
     const found = got('search'), cone = fight.on ? (soft ? 0.27 : 0.19) * (found ? 1.35 : 1) : GUN.cone[soft ? 1 : 0] * (found ? 2.3 : 1), least = found || fight.on ? 0.82 : 0.94; // (in the fight its arm goes to whoever is about ahead)
@@ -1799,6 +1804,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       best = k;
       n = o;
     }
+    // (held in the sight for a moment, it is known: from then on what hits it is worth more)
+    gun.spec = n && n === gun.lock && n.foe && got('search') ? Math.min(1, gun.spec + dt / 0.9) : 0;
     gun.lock = n;
     if (n) { aimed.copy(n.p); if (n.v) aimed.addScaledVector(n.v, n.p.distanceTo(ship.p) / space.shots.SHOT.v); } else aimed.copy(ship.p).addScaledVector(way1, 620);
   }
@@ -1807,7 +1814,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (!on && mode !== 'home') { gun.by.clear(); gun.owed = 0; gun.lock = gun.point = null; gun.idle = 99; }
     // (its hands are taken)
     if (loading()) { gun.owed = 0; gun.idle = Math.max(gun.idle, GUN.up); }
-    const wants = on && !loading() && (gun.by.size > 0 || gun.owed > 0);
+    const wants = on && !loading() && !fetch1.busy && (gun.by.size > 0 || gun.owed > 0);
     gun.next -= dt;
     gun.idle = wants ? 0 : gun.idle + dt;
     A.kick *= 1 - damp(12, dt);
@@ -1816,7 +1823,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (A.k < 2e-3) A.k = 0;
     if (!on) return;
     if (gun.point && gun.idle > 0.5) gun.point = null;
-    seek();
+    seek(dt);
     project(aimed, a);
     if (a.z > 0) {
       const x = (a.x * 0.5 + 0.5) * view.w, y = (0.5 - a.y * 0.5) * view.h, k = A.k < 0.05 ? 1 : damp(20, dt);
@@ -1850,7 +1857,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // Of one shot, two more: each of them off to something else there is to hit, or beside it.
   const said2 = new V3();
   function variants() {
-    let o1 = null;
+    let o1 = null, own = 0;
     for (const side of [-1, 1]) {
       let n = null, best = 1e9;
       for (const o of prey()) {
@@ -1861,9 +1868,11 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
         if (k < best) { best = k; n = o; }
       }
       o1 = n;
+      if (n && n.foe) own++;
       if (n) said2.subVectors(n.p, muzzle).normalize().lerp(way1, 0.35); else said2.copy(way1).addScaledVector(R0.R, 0.055 * side).addScaledVector(R0.U, 0.018);
       space.shots.fire(muzzle, said2.normalize(), ship.v, { to: n, agent: true });
     }
+    if (own > 1) credit('gen', '<b>Microfrontends</b> um tiro para cada alvo');
   }
   // ---------- what it can do for having found it ----------
   const dashes = () => got('thrust') || (fight.on && !fight.free);
@@ -1893,17 +1902,20 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // follows from the other (rolled: how much of both is done, at u of the way), fast out of the first
   // instant and slower and slower into the last, so there is no edge to it anywhere.
   // T: how long that takes; d, far: how far over (with the power found)
-  const SLIP = { t: 0.50, rest: 0.95, soon: 0.72, T: 0.80, d: 62, far: 80, k: 3.0 };
+  // rest, soon: till the next; and with the power found there are two of them, one right after the
+  // other (next), and the second is there again two later
+  const SLIP = { t: 0.50, rest: 0.95, soon: 0.72, next: 0.42, two: 1.9, T: 0.80, d: 62, far: 80, k: 3.0 };
   const rolled = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : 1 - Math.pow(1 - u, SLIP.k) * (1 + SLIP.k * u));
-  const vault = { t: 9, side: 1, spin: 0, k: 0, out: 0 }; // (k: how much it is a roll, 0..1; out: how far off ahead of whoever looks)
+  const vault = { t: 9, side: 1, spin: 0, k: 0, out: 0, spin0: 0, out0: 0 }; // (k: how much it is a roll, 0..1; out: how far off ahead of whoever looks)
   // (on every frame of a fight: over, by what of it is new)
   function stepSlide(dt) {
     if (vault.t > 2) { vault.k = vault.out = vault.spin = 0; return; }
     const u0 = vault.t / SLIP.T, u1 = (vault.t += dt) / SLIP.T, s = rolled(u1);
     ship.p.addScaledVector(fight.over, s - rolled(u0));
-    vault.spin = vault.side * TAU * rolled(u1 * 0.94);
+    const u2 = 1 - smooth(u1 / 0.5); // (what there was left of the one before it, still to be done)
+    vault.spin = vault.side * TAU * rolled(u1 * 0.94) + vault.spin0 * u2;
     vault.k = smooth(u1 / 0.24) * (1 - smooth((u1 - 0.62) / 0.62));
-    vault.out = s * (1 - smooth((u1 - 0.42) / 1.1));
+    vault.out = s * (1 - smooth((u1 - 0.42) / 1.1)) + vault.out0 * u2;
   }
   function sidestep(side) {
     if (!fight.on || gifts.rest > 0 || pass || loading() || fight.down || (mode !== 'hand' && !takeOff())) return;
@@ -1915,8 +1927,13 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     fight.leaps++;
     fight.taught = 9;
     fight.over.copy(R0.R).multiplyScalar((more ? SLIP.far : SLIP.d) * side);
-    Object.assign(vault, { t: 0, side });
-    gifts.rest = more ? SLIP.soon : SLIP.rest;
+    const on = vault.t < 1.6;
+    Object.assign(vault, { spin0: on ? vault.spin - Math.round(vault.spin / TAU) * TAU : 0, out0: on ? vault.out * vault.side * side : 0, t: 0, side });
+    const pair = more && gifts.two <= 0;
+    if (more && !pair && gifts.rest <= 0 && gifts.two > SLIP.two - 1) credit('thrust', '<b>Da ideia ao ar</b> duas esquivas seguidas');
+    gifts.rest = pair ? SLIP.next : more ? SLIP.soon : SLIP.rest;
+    if (pair) gifts.two = SLIP.two;
+    if (grown('wings')) { fight.reap.t = 0; fight.reap.been.clear(); guide.slash = 1; }
     out.moved = true;
     out.idle = 0;
     guide.dash = 1;
@@ -1932,10 +1949,12 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     relics.guard(u1.subVectors(o.p, ship.p).normalize());
     if (gifts.guard > 0.35) sfx('shield', { rate: 1.12 });
     gifts.guard = 0;
+    guide.ward = 1;
   }
   // The lance: to that rock, and from there to the next, each a step from the last.
   function lance(o) {
     gifts.charge = 0;
+    if (o.foe) credit('chain', '<b>Automação</b> o raio salta de alvo em alvo');
     gifts.hop = { from: muzzle.clone(), o, t: 0, left: soft ? 4 : 5, been: new Set() }; // (from: where it is to go on from)
     sfx('chain');
   }
@@ -1982,6 +2001,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       M.at = clamp(Math.atan2(a.dot(R0.R), a.dot(F)), -0.8, 0.8);
       space.shots.fire(b.copy(D.p).addScaledVector(F, 0.5).addScaledVector(R0.R, 0.32 * D.seen.arm), a.normalize(), ship.v, { to: M.o, agent: true });
       D.kick = 1;
+      if (M.o.foe) credit('agents', '<b>Supervisão humana</b> os agentes atiram com você');
       sfx('shot', { rate: 1.55, gain: 0.4 });
     });
   }
@@ -2064,7 +2084,10 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       if (N.k < 0.01) { N.side = Math.abs(ship.lean) > 0.1 ? Math.sign(ship.lean) : ship.yawV < 0 ? -1 : 1; gun.by.clear(); if (!N.seen) N.seen = 1; }
       // (hard at first, and harder the more there is in it already)
       N.k = Math.min(1, N.k + (dt / NOVA.T) * mix(1.25, 0.8, N.k));
+      const i1 = Math.min(2, Math.floor(N.k * 3));
+      if (i1 !== N.phase) { N.phase = i1; if (i1) sfx('signal', { rate: 0.8 + 0.22 * i1, gain: 0.7 }); if (fight.on) fight.duel.tip(`<b>${PHASES[i1]}</b> fase ${i1 + 1} de 3`, 1.6); }
       if (N.k >= 1) {
+        if (!N.full && fight.on) fight.duel.tip('<b>Tudo pronto</b> solte quando decidir', 2.4);
         if (!N.full) { sfx('nova-full'); N.ready = Math.max(N.ready, 0.6); }
         N.full += dt;
         if (N.full > NOVA.keep) burst();
@@ -2074,6 +2097,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       if (N.k > 0.2 && N.full === 0 && !N.by.size && N.sunk !== true) { N.sunk = true; sfx('nova-no', { gain: 0.7 }); }
       N.k = Math.max(0, N.k - dt * 2.6);
       N.full = 0;
+      N.phase = -1;
       if (!N.k) N.sunk = false;
     }
     if (mode !== 'hand' && N.stop <= 0) { N.k = N.full = 0; N.by.size && N.held > NOVA.tap && N.by.clear(); }
@@ -2137,6 +2161,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   function stepGifts(dt) {
     const by = mode === 'hand' && !pass, g = gifts;
     g.rest = Math.max(0, g.rest - dt);
+    g.two = Math.max(0, g.two - dt);
     g.dash += dt;
     g.guard += dt;
     if (got('chain')) g.charge += dt;
@@ -2146,12 +2171,15 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     g.near = null;
     for (const C of relics.cores) if (!C.got && !C.hid && (!g.near || C.d < g.near.d)) g.near = C;
     const N1 = g.near;
-    if (by && N1 && !relics.taking) {
+    if (by && N1 && !relics.taking && !weather.taking) {
       // (not with its core loaded, or going off: that comes first)
       if (N1.d < 66 + ship.speed * 0.05 && !(nova.k > 0.01 || nova.stop > 0 || nova.go < 1.6)) {
-        relics.take(N1.i, ship);
+        relics.take(N1.i, ship, guide.gain.ready);
+        evo.side = VIEW[N1.key];
+        evo.cut = false;
+        if (guide.gain.ready) note = null;
         sfx('relic');
-        controls.live.textContent = `${N1.special ? 'Núcleo encontrado' : 'Sinal de IA encontrado'}: ${N1.name}`;
+        controls.live.textContent = `Melhoria encontrada: ${N1.name}`;
       } else if (N1.d < 900 && (g.ping -= dt) < 0) {
         // (the nearer the sooner again)
         const k = clamp01(N1.d / 900);
@@ -2160,28 +2188,75 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       }
     }
     // (once in a visit, a moment after it is off)
-    if (by && !g.told && track.near > 1100 && out.t > 3.2 && !course && N1 && N1.d > 420) { g.told = 1; note = { t: coarse.matches ? 'Procure os 5 sinais de IA' : 'Procure os 5 sinais de IA pela galáxia', till: clock + 5 }; }
+    if (by && !g.told && !carried() && !fetch1.it && track.near > 1100 && out.t > 3.2 && !course && N1 && N1.d > 420) { g.told = 1; note = { t: coarse.matches ? 'Procure as 9 melhorias da carreira' : 'Procure pela galáxia as 9 melhorias, uma para cada etapa da carreira', till: clock + 5.5, hunt: true }; }
     if (g.card) {
       // (after the card of a world, never over it)
       g.clear = near >= 0 || g.way > 0 ? 0 : (g.clear || 0) + dt;
-      const up = by && g.clear > 0.7 && !relics.taking && !(weather.taking && weather.t < weather.HIT + 0.6);
-      if (up && (g.card.k -= dt) < 0) { g.card = g.card.i >= 5 ? stepOn(g.card.i) : g.card.i === 4.5 || g.has.size < 5 || g.closed ? null : { i: 4.5, k: 6.5 }; if (g.card && g.card.i > 5) { /* (the weather's: stepOn) */ } else if (g.card) { g.closed = true; giftCard(null); } else if (g.has.size === 5 && !got('core') && !note) note = { t: 'Falta a última melhoria: ela está no Circuito de treino', till: clock + 5 }; else if (g.has.size < 5 && !note) { const n = 5 - g.has.size; g.told = 1; note = { t: `${n > 1 ? `Faltam ${n} sinais` : 'Falta 1 sinal'} de IA${coarse.matches ? '' : ' pela galáxia'}`, till: clock + 5 }; } }
+      const up = by && g.clear > 0.7 && !(relics.taking && relics.t < relics.HIT + 0.45) && !(weather.taking && weather.t < weather.HIT + 0.6);
+      if (up && (g.card.k -= dt) < 0) g.card = stepOn(g.card.key);
       controls.showGift(up && !!g.card);
     } else controls.showGift(false);
     stage.classList.toggle('has-gift', controls.given);
     if (by) stepHop(dt); else g.hop = null;
     stepBay(dt);
   }
-  // ---------- the weather ----------
-  // Into the middle of it, and what comes of that. (Of all three: one more card, for the whole.)
-  const evoCard = (Z) => { const o = Z || ALL_THREE; controls.give({ count: Z ? `Evolução · ${evo.has.size} de 3` : 'Evolução · 3 de 3', name: o.name, say: o.say }); };
-  function stepOn(i) {
-    if (i === 10) { note = { t: coarse.matches ? 'Segure o botão do núcleo para carregar e solte' : 'Segure o botão direito para carregar e solte', till: clock + 6 }; return null; }
-    if (i < 8 && evo.has.size === 3 && !evo.whole) { evo.whole = true; evoCard(null); controls.live.textContent = `${ALL_THREE.name}. ${ALL_THREE.say}`; return { i: 8, k: 7 }; }
-    const n = 3 - evo.has.size;
-    if (n) note = { t: n > 1 ? `Faltam ${n} climas na galáxia` : `Falta 1 clima: ${weather.zones.find((Z) => !Z.got).where}`, till: clock + 5 };
+  // Its card: which step of the career it was, when and where; what that is, and what the guide can do
+  // for it. (none: of all nine)
+  function giftCard(C) {
+    const o = C || WHOLE, t = o.say[coarse.matches ? 1 : 0] || o.say[0], when = o.at ? `${o.when} · ${o.at}` : o.when;
+    controls.give({ count: `${when} · ${carried()} de ${CAREER.length}`, name: o.name, say: t });
+    controls.live.textContent = `${o.name}, ${when}. ${t}`;
+  }
+  // Read, and gone: after the core, how that is let go of; after the last of them, the whole; and
+  // else where the nearest of the rest is.
+  function stepOn(key) {
+    const n = CAREER.length - carried();
+    if (!n && !gifts.whole) { gifts.whole = true; giftCard(null); return { i: 4.5, k: 7.5, key: 'whole' }; }
+    if (key === 'core') { note = { t: coarse.matches ? 'Segure o botão do núcleo para carregar e solte' : 'Segure o botão direito para carregar e solte', till: clock + 6 }; return null; }
+    if (!n || (note && !note.hunt)) return null;
+    gifts.told = 1;
+    const far = (o) => (o.special ? track.near : o.c.distanceTo(ship.p)), o1 = [...relics.cores, ...weather.zones].filter((o) => !o.got).reduce((p, o) => (far(o) < far(p) ? o : p));
+    note = { t: coarse.matches ? (n > 1 ? `Faltam ${n} melhorias` : `Falta uma, ${o1.near}`) : n > 1 ? `Faltam ${n} melhorias. A mais próxima está ${o1.near}` : `Falta uma melhoria, ${o1.near}`, till: clock + 5.5, hunt: true };
     return null;
   }
+  // ---------- into its hands ----------
+  // gain: what avatar-gain.js is told. key, t, HIT, END: which of them, and how far that is; k: how much
+  // of the guide is at it, 0..1; x, y, d, r: where it hung, as it is seen (px), how far off (in the
+  // guide's own distance) and how large (px: one of its units); size: that, in units. has: those it wears;
+  // and how each of them stands: two (dodges left), ward (the shield, how nearly there again; held:
+  // it has just held one), spec (how well the one in its sight is known), load (the lance's)
+  guide.gain = { ready: false, ask: () => relics.proto, on: false, key: '', n: 0, t: 0, HIT: 1.75, END: 3.5, k: 0, x: 0, y: 0, d: 1, r: 10, has: {}, two: 1, ward: 1, held: 0, spec: 0, load: 1, live: 0 };
+  function stepFetch(dt) {
+    const E = guide.gain, o = fetch1.it, on = !!o && o.handed;
+    if (on && !E.on) E.n++;
+    E.on = on;
+    if (on) {
+      E.key = (o === relics ? relics.cores : weather.zones)[o.which].key;
+      E.t = o.t; E.HIT = o.HIT; E.END = o.END;
+      project(o.at, a);
+      if (a.z > 1.5) {
+        project(ship.p, b);
+        const f = view.h / 2 / tanV(lens.fov);
+        E.x = (a.x * 0.5 + 0.5) * view.w; E.y = (0.5 - a.y * 0.5) * view.h;
+        E.d = a.z / Math.max(1, b.z);
+        E.r = ((o === relics ? (E.key === 'core' ? 6.4 : 4.2) : 5.6) * f) / a.z;
+      }
+    }
+    const to = on && !(evo.cut && o.t > o.HIT) ? ramp(E.t, 0, 0.42) * (1 - ramp(E.t, E.END - 0.85, E.END - 0.1)) : 0;
+    E.k += (to - E.k) * damp(on && !evo.cut ? 40 : 8, dt);
+    if (E.k < 1e-3) E.k = 0;
+    for (const C of relics.cores) E.has[C.key] = got(C.key);
+    for (const Z of weather.zones) E.has[Z.key] = grown(Z.key);
+    E.live = roams() ? 1 : 0;
+    E.two = gifts.two > 0 ? 1 - gifts.two / SLIP.two : 1;
+    E.ward = fight.on ? 1 - G9.shield / 9 : clamp01(gifts.guard / 0.6);
+    E.held = Math.max(0, (E.held || 0) - dt * 1.9);
+    if (guide.ward) { E.held = 1; guide.ward = 0; }
+    E.spec = gun.spec;
+    E.load = clamp01(gifts.charge / 1.5);
+  }
+  // ---------- the weather ----------
+  // Into the middle of it, and what comes of that.
   function stepWeather(dt) {
     const by = mode === 'hand' && !course && !pass, F1 = weather.feel;
     if (mode !== 'hand') evo.turn = evo.v.turn = 0;
@@ -2193,6 +2268,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     E1.out = roams() ? 1 : 0;
     E1.off = fight.dark && fight.back !== null;
     E1.k = weather.taking && !evo.cut ? ramp(weather.t, 0.15, 0.7) * (1 - ramp(weather.t, weather.END - 0.9, weather.END - 0.1)) : 0;
+    stepFetch(dt);
     evo.grain += ((F1.i === 2 && mode === 'hand' ? 0.9 * F1.k * (1 - 0.55 * F1.eye) * (weather.taking ? 1 - ramp(weather.t, 0.6, weather.HIT) : 1) : 0) - evo.grain) * damp(3, dt);
     for (let i = evo.booms.length - 1; i >= 0; i--) if ((evo.booms[i].t -= dt) < 0) { const B = evo.booms.splice(i, 1)[0]; sfx('thunder', B); shake = Math.max(shake, 0.32 * B.gain); }
     // (heard from inside, and less of it in the middle, where it is still)
@@ -2206,12 +2282,12 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     }
     if (N1 && !weather.taking && !relics.taking) {
       if (N1.d < 50 + ship.speed * 0.1) {
-        weather.take(N1.i, ship);
-        evo.side = swing.yaw > 0 ? -1 : 1;
+        weather.take(N1.i, ship, guide.gain.ready);
+        evo.side = guide.gain.ready ? VIEW[N1.key] : swing.yaw > 0 ? -1 : 1;
         evo.cut = false;
         note = null;
         sfx('relic', { rate: 0.8 });
-        controls.live.textContent = `Núcleo encontrado: ${N1.name}`;
+        controls.live.textContent = `Melhoria encontrada: ${N1.name}`;
       } else if (N1.d < N1.r * 1.2 && (evo.ping -= dt) < 0) {
         const k = clamp01(N1.d / N1.r);
         evo.ping = mix(0.5, 2.2, k);
@@ -2253,7 +2329,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       : bay.done ? ['Robô original', 'As melhorias estão de volta na galáxia, cada uma no seu lugar.']
         : !n ? ['Robô original', 'Ainda não há nada para zerar. Encontre melhorias pela galáxia e volte aqui se quiser recomeçar.']
           : sure ? [many ? `Zerar as ${n} melhorias?` : 'Zerar a melhoria?', 'O robô volta ao original. Para ter tudo de novo, será preciso voar até cada uma.']
-            : ['Voltar ao original', many ? `O robô tem ${n} melhorias de IA. Aqui ele pode devolver todas e recomeçar a busca.` : 'O robô tem 1 melhoria de IA. Aqui ele pode devolver e recomeçar a busca.'];
+            : ['Voltar ao original', many ? `O robô leva ${n} das 9 etapas da carreira. Aqui ele pode devolver todas e recomeçar a busca.` : 'O robô leva 1 das 9 etapas da carreira. Aqui ele pode devolver e recomeçar a busca.'];
     controls.berth({ name: t[0], say: t[1], key: busy ? 'Zerando' : sure ? 'Confirmar' : 'Zerar melhorias', has: busy || n > 0, busy });
   }
   // one of them, off it
@@ -2272,8 +2348,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     while (bay.n < bay.list.length) shed(bay.list[bay.n++]);
     bay.t = -1;
     bay.done = true;
-    Object.assign(evo, { whole: false, arc: 0 });
-    Object.assign(gifts, { rest: 0, charge: 0, hop: null, card: null, closed: false, told: 1 });
+    evo.arc = 0;
+    Object.assign(gifts, { rest: 0, charge: 0, two: 0, hop: null, card: null, whole: false, told: 1 });
     try { sessionStorage.removeItem('abissal_relics'); sessionStorage.removeItem('abissal_evo'); sessionStorage.removeItem('abissal_core'); } catch (e) { /* private mode */ }
     controls.live.textContent = 'Melhorias zeradas. O robô voltou ao original.';
   }
@@ -2283,8 +2359,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     bay.sure = 0;
     bay.t = 0;
     bay.n = 0;
-    // (from its feet up: what it runs on, what goes round it, what it wears, what it thinks with)
-    const from = ['thrust', 'agents', 'chain', 'guard', 'search', 'gen', 'core', 'wings', 'neural'], at1 = (k) => { const i = from.indexOf(k); return i < 0 ? 3 : i; };
+    // (from its feet up, each as the ring gets to where on him it is: avatar-gain.js)
+    const from = ['thrust', 'guard', 'chain', 'gen', 'core', 'wings', 'agents', 'neural', 'search'], at1 = (k) => { const i = from.indexOf(k); return i < 0 ? 3 : i; };
     bay.list = [...gifts.has, ...evo.has, ...(nova.has ? ['core'] : [])].sort((p, q) => at1(p) - at1(q));
     sfx('boots', { rate: 0.7, gain: 0.8 });
     bayCard();
@@ -2345,13 +2421,11 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     },
     got(i) {
       const Z = weather.zones[i];
-      gifts.card = { i: 5 + i, k: 9 };
+      gifts.card = { i: 5 + i, k: 9, key: Z.key };
       gifts.clear = 1; // (at once)
-      evoCard(Z);
-      controls.live.textContent = `${Z.name}. ${Z.say}`;
+      giftCard(Z);
     },
   });
-  const giftCard = (C) => { const o = C || ALL_FIVE; controls.give({ count: C && C.special ? 'Melhoria do núcleo' : C ? `Melhoria de IA · ${gifts.has.size} de 5` : 'Melhorias de IA · 5 de 5', name: o.name, say: o.say[coarse.matches ? 1 : 0] || o.say[0] }); };
   guide.mates = relics.mates; // (its agents are drawn with it: avatar-scene.js)
   relics.on.got = (i) => {
     const C = relics.cores[i];
@@ -2366,17 +2440,18 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       if (note && /Treino/.test(String(note.t))) note = null;
     } else gifts.has.add(C.key);
     try { sessionStorage.setItem('abissal_relics', [...gifts.has].join(',')); } catch (e) { /* private mode */ }
-    gifts.card = { i: C.special ? 10 : i, k: C.special ? 8.5 : 7 };
+    gifts.card = { i: C.special ? 10 : C.h, k: C.special ? 8.5 : 7.5, key: C.key };
     gifts.charge = 2;
-    if (note && /sina(l|is) de IA/.test(note.t)) note = null;
+    gifts.two = 0;
+    if (note && note.hunt) note = null;
     giftCard(C);
     controls.dashes(got('thrust'));
-    controls.live.textContent = `${C.name}. ${C.say[coarse.matches ? 1 : 0] || C.say[0]}`;
     guide.gift = 1;
     flash = Math.max(flash, 0.10);
     shake = Math.max(shake, 0.3);
     body.v.give += 3;
-    whirl(0);
+    buzz([16, 30, 34]);
+    if (!relics.handed) whirl(0);
   };
 
   // (heard as far off as it is)
@@ -3242,10 +3317,11 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
         guide.y += guide.h * 0.014 * Math.sin(clock * 2.1) * calm;
       }
       // (what it has found goes into it upright, its arms open to that)
-      if (guide.evo.k > 1e-3) {
-        guide.tilt = mix(guide.tilt, -0.10 + 0.03 * Math.sin(clock * 1.9), guide.evo.k);
-        guide.fly *= 1 - guide.evo.k;
-        guide.roll *= 1 - guide.evo.k;
+      const up1 = Math.max(guide.evo.k, guide.gain.k);
+      if (up1 > 1e-3) {
+        guide.tilt = mix(guide.tilt, -0.10 + 0.03 * Math.sin(clock * 1.9), up1);
+        guide.fly *= 1 - up1;
+        guide.roll *= 1 - up1;
       }
       // (loading its core: its chest to us, bent in over it, shaking with it; and off it goes, thrown
       // open and back)
@@ -3346,7 +3422,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (fireKey) fireKey.step(dt, gun.by.has('key') ? 1 : 0, gun.idle < 0.25 ? 1 : 0);
     if (!dashKey && coarse.matches && dashes()) dashKey = createFire({ space, button: controls.dash, thrust: true });
     // (dark till it can again)
-    if (dashKey) dashKey.step(dt, gifts.dash < 0.16 || fight.slip > 0.34 ? 1 : 0, gifts.dash < 0.4 || fight.slip > 0.1 ? 1 : gifts.rest > 0 ? 0 : fight.on && G9.threats.some((o) => o.due < 0.62 && o.due > 0) ? 0.9 + 0.5 * Math.sin(clock * 34) : 0.45);
+    if (dashKey) dashKey.step(dt, gifts.dash < 0.16 || fight.slip > 0.34 ? 1 : 0, gifts.dash < 0.4 || fight.slip > 0.1 ? 1 : gifts.rest > 0 ? 0 : fight.on && G9.threats.some((o) => o.due < G9.cue && o.due > 0) ? 0.9 + 0.5 * Math.sin(clock * 34) : 0.45);
     // (its own light says how much of it there is: gone dark, coming back, ready)
     if (!novaKey && coarse.matches && got('core')) novaKey = createFire({ space, button: controls.nova, nova: true });
     if (novaKey) novaKey.step(dt, nova.by.has('key') ? 1 : 0, nova.k > 0.01 ? 0.4 + 0.6 * nova.k : nova.rest > 0 ? 0 : 0.42 + 0.58 * nova.ready, nova.k > 0.01 ? 2 + 14 * nova.k : nova.rest > 0 ? 0 : 0.5, nova.rest > 0 ? 0.42 * (1 - nova.rest / NOVA.gap) : 1);
@@ -3535,7 +3611,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // (i: the world it is, -1 the gate; -2 a place of another area, which only who flies by hand
   // is shown)
   const AREAS = ['inicio', 'historia', 'projetos', 'ai-governada', 'contato'], AREA = { historia: 'Linha do tempo', projetos: 'Projetos', 'ai-governada': 'AI Governada' };
-  const marked = [...WORLDS.map((w, i) => ({ c: w.c, r: w.r, i, n: String(i + 1).padStart(2, '0'), name: shorts[i], place: chart.world(i) })), { c: GATE.c, r: GATE.r * 1.1, i: -1, n: '', name: 'AI Governada', place: null }, ...relics.cores.map((C) => ({ c: C.special ? track.point : C.c, r: 5, i: -3, n: '', name: C.special ? track.name : 'Sinal de IA', place: null, relic: C })), ...weather.zones.map((Z) => ({ c: Z.c, r: 11, i: -3, n: '', name: Z.where, place: null, relic: Z, reach: 2700 })), { c: ARENA.c, r: ARENA.r, i: -3, n: '', name: ARENA.name, place: null, zone: true }, ...[...chart.places.filter((o) => !o.world), VESSEL].map((o) => ({ c: o.c, r: o.r, i: -2, n: '', name: o.name, place: o }))].map((o) => {
+  const marked = [...WORLDS.map((w, i) => ({ c: w.c, r: w.r, i, n: String(i + 1).padStart(2, '0'), name: shorts[i], place: chart.world(i) })), { c: GATE.c, r: GATE.r * 1.1, i: -1, n: '', name: 'AI Governada', place: null }, ...relics.cores.map((C) => ({ c: C.special ? track.point : C.c, r: 5, i: -3, n: '', name: C.special ? track.name : `Melhoria · ${C.when.slice(0, 4)}`, place: null, relic: C })), ...weather.zones.map((Z) => ({ c: Z.c, r: 11, i: -3, n: '', name: Z.where, place: null, relic: Z, reach: 2700 })), { c: ARENA.c, r: ARENA.r, i: -3, n: '', name: ARENA.name, place: null, zone: true }, ...[...chart.places.filter((o) => !o.world), VESSEL].map((o) => ({ c: o.c, r: o.r, i: -2, n: '', name: o.name, place: o }))].map((o) => {
     o.el = make('button', `mark${o.i === -1 ? ' is-gate' : ''}`, `<i class="mark-box"></i><span class="mark-tag mono"><b>${o.n ? `<em>${o.n}</em> ` : ''}${o.name}</b><small></small><i class="mark-key">E</i></span><svg class="mark-arrow" viewBox="0 0 16 16"><path d="M4 2l8 6-8 6z"/></svg>`, { type: 'button', tabindex: '-1' });
     o.word = o.el.querySelector('b');
     o.off = o.i <= -2;
@@ -3689,7 +3765,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       }
       return [[steer, fire, fast, ...more, down, last], [steer, fire, fast, ...more, down], [steer, fire, fast, down], [steer, fire, down], [steer1, fire, down], [steer1, down], [how[1]], [how[2]]].map((q) => q.join(' · '));
     };
-    const line = fight.on ? '' : nova.k > 0.03 && mode === 'hand' ? (nova.full ? 'Solte!' : 'Segure: o núcleo está carregando') : note ? note.t : mode === 'hand'
+    const line = fight.on ? '' : nova.k > 0.03 && mode === 'hand' ? (nova.full ? 'Tudo pronto: solte quando decidir' : `${PHASES[Math.max(0, nova.phase)]}: fase ${Math.max(0, nova.phase) + 1} de 3, continue segurando`) : note ? note.t : mode === 'hand'
       ? lost ? 'Longe demais: voltando para a rota'
         : course ? `Rota: ${course.to.name} · ${touch ? 'arraste para pilotar' : 'role para acelerar'}`
           : touch ? (near >= 0 && !(out.face === near) ? 'Solte e ele para aqui' : 'Arraste para guiar · solte para parar') : byHand(`role ${game ? 'para a próxima parada' : 'a página para pousar'}`)
@@ -3795,7 +3871,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       o.y = (0.5 - a.y * 0.5) * view.h;
       o.R = (o.r * f) / Math.max(1, a.z);
     }
-    const shown = by && (fight.on || !!pass || nova.k > 0.08 || nova.stop > 0 || nova.go < 1.5 || (guide.evo && guide.evo.k > 0.2) || (out.deck && out.t < 1)); // (what he has just become is all there is to look at; and off the ship, not over her card as that goes)
+    const shown = by && (fight.on || !!pass || nova.k > 0.08 || nova.stop > 0 || nova.go < 1.5 || (guide.evo && Math.max(guide.evo.k, guide.gain.k) > 0.2) || (out.deck && out.t < 1)); // (what he has just become is all there is to look at; and off the ship, not over her card as that goes)
     for (const o of marked) {
       if (o.off) { if (!o.hide) { o.hide = true; o.el.classList.add('is-hidden'); } continue; }
       let x = o.x, y = o.y, ang = 0, under = false;
@@ -3879,7 +3955,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   //   dark: on the way back to the start    left: just out of there: till he is clear of it
   const arena = space.arena, G9 = arena.G;
   const fight = {
-    on: false, down: false, free: false, dark: false, left: false, won: false, k: 0, t: 0, u: 0, side: 1, slow: 0, rate: 1, slip: 0, side1: 1, leapt: -9, leaps: 0, taught: 0, sharp: 0, over: new V3(), falls: 0, run: 0, ran: -99, booms: [], hurt: new THREE.Vector4(), low: 0, beat: 0, best: 0, back: null, lost: 0,
+    on: false, down: false, free: false, dark: false, left: false, won: false, k: 0, t: 0, u: 0, side: 1, slow: 0, rate: 1, slip: 0, side1: 1, leapt: -9, leaps: 0, taught: 0, sharp: 0, over: new V3(), reap: { t: 9, been: new Set() }, cred: new Set(), falls: 0, run: 0, ran: -99, booms: [], hurt: new THREE.Vector4(), low: 0, beat: 0, best: 0, back: null, lost: 0,
     warn: () => { const n = carried(); return fight.won ? 'Entre para lutar de novo' : n ? [`Zona sem controle: se o robô cair, perde ${n > 1 ? `as ${n} melhorias` : 'a melhoria'}. Entre para lutar`, `Se cair lá dentro, perde ${n > 1 ? 'as melhorias' : 'a melhoria'}`] : ['Zona sem controle: entre para lutar', 'Entre para lutar']; },
     duel: createDuel({ space, host: document.body, hear, on: { exit: () => quit(), back: () => quit(), again: () => { if (fight.free) enterFight(); } } }),
   };
@@ -3965,7 +4041,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       if (o < -70) { arena.hurt(5, c.copy(ship.p).addScaledVector(a, -3), 'wall'); ship.speed *= 0.6; pace1.speed = 0; body.v.give += 3; sfx('land'); }
     }
   }
-  const A1 = { on: false, p: ship.p, v: ship.v, F: R0.F, R: new V3(), U: new V3(), aim: way1, guard: false, armour: false, soft: false, dash: false, slip: false, leap: 0, nova: space.nova, air: 0, hurt: fight.hurt };
+  const A1 = { on: false, p: ship.p, v: ship.v, F: R0.F, R: new V3(), U: new V3(), aim: way1, spec: null, learn: false, guard: false, armour: false, soft: false, dash: false, slip: false, leap: 0, nova: space.nova, air: 0, hurt: fight.hurt };
   function arena1() {
     A1.on = roams() || (s > 9.6 && !abroad());
     if (mode !== 'hand') A1.p = lens.p; else A1.p = ship.p;
@@ -3976,6 +4052,9 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     A1.soft = soft;
     A1.dash = gifts.dash < 0.7 || (fight.slip > 0 && got('thrust'));
     A1.slip = fight.slip > 0;
+    A1.spec = gun.spec >= 1 ? gun.lock : null;
+    A1.learn = grown('neural');
+    if (A1.spec && fight.on) credit('search', '<b>Especificação pronta</b> alvo definido, mais dano');
     A1.leap = fight.leaps;
     A1.air = fight.k;
     return A1;
@@ -4047,17 +4126,56 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   }
   // On the screen: what the fight says of itself.
   const on4 = new V3();
+  // What each step of the career does in there is said once a fight, as it does it for the first time
+  // (but never over what he has to be told to stay alive).
+  function credit(key, html) {
+    if (!fight.on || fight.down || fight.cred.has(key) || (key !== 'guard' && (fight.duel.busy() || G9.threats.length))) return;
+    fight.cred.add(key);
+    fight.duel.tip(html, 2.6);
+  }
+  // What the storm taught: who sent the blow he has just got out of has it back.
+  function answer(f) {
+    if (!f || f.gone) return;
+    const way = on4.subVectors(f.p, ship.p), far = way.length();
+    if (far > 620) return;
+    way.divideScalar(far || 1);
+    weather.bolt(ship.p, f.p.clone(), { wide: 0.12, rough: 0.12, his: 1, life: 0.42, k: 1.2, forks: low ? 1 : 3, tie: ship.p });
+    guide.zap = 1;
+    sfx('zap', { rate: 0.82 });
+    arena.wound(f, 30 * Math.sqrt(G9.tough), f.p.clone(), way.clone(), 'arc');
+    credit('neural', '<b>Mentoria</b> golpe lido, raio de volta');
+  }
+  // Its wings, thrown open as it rolls: a ring of them goes out from it, and whoever that
+  // reaches is cut, once.
+  const REAP = { T: 0.34, r: 130, hard: 30 };
+  function stepReap(dt) {
+    const Q = fight.reap;
+    guide.slash = (guide.slash || 0) * (1 - damp(3.6, dt));
+    if (Q.t > REAP.T) return;
+    if (Q.t === 0) relics.ring(ship.p, aim(ship.yaw, ship.pitch, on4).clone(), ship.v, 5, REAP.r, 0.42);
+    Q.t += dt;
+    const R = REAP.r * (1 - Math.pow(1 - clamp01(Q.t / REAP.T), 2.4));
+    for (const f of arena.foes) {
+      if (f.gone || Q.been.has(f) || (f.kind === 'boss' && G9.link > 0) || f.p.distanceTo(ship.p) > R + f.r) continue;
+      Q.been.add(f);
+      const way = on4.subVectors(f.p, ship.p).normalize().clone();
+      if (arena.wound(f, REAP.hard * Math.sqrt(G9.tough), f.p.clone().addScaledVector(way, -f.r * 0.6), way, 'cut') !== undefined) { sfx('foe-crit', { rate: 1.25 }); credit('wings', '<b>Reescrita em Flutter</b> as asas cortaram quem estava perto'); }
+    }
+  }
   const D9 = { on: false, G: G9, foes: arena.foes, pods: arena.pods, at: ship.p, R: A1.R, U: A1.U, w: 0, h: 0, tan: 1, project, lock: null, sight: null, touch: false };
   function showFight(dt) {
     guide.blow.on = fight.on && !fight.down;
     guide.blow.worn = guide.blow.on && !fight.free ? clamp01((30 - G9.life) / 25) : 0;
-    Object.assign(D9, { on: fight.on || fight.dark, slip: fight.slip > 0, keys: fight.leaps < 6, w: view.w, h: view.h, tan: tanV(lens.fov), lock: gun.lock, sight: sight.k ? sight.at : null, touch: coarse.matches });
+    Object.assign(D9, { on: fight.on || fight.dark, slip: fight.slip > 0, keys: fight.leaps < 6, w: view.w, h: view.h, tan: tanV(lens.fov), lock: gun.lock, spec: gun.spec, sight: sight.k ? sight.at : null, touch: coarse.matches });
+    if (fight.on) stepReap(dt); else guide.slash = 0;
     fight.duel.step(dt, D9);
   }
   const tips = () => (coarse.matches ? ['Arraste para voar', 'botões para atirar e esquivar', ...(got('core') ? ['segure o núcleo'] : [])] : ['<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> voa', '<kbd>Espaço</kbd> atira', '<kbd>Shift</kbd> turbo', '<kbd>Q</kbd><kbd>E</kbd> esquiva', ...(got('core') ? ['segure <kbd>Botão direito</kbd> super ataque'] : [])]).join(' · ');
   Object.assign(arena.on, {
     start() {
       const n = carried();
+      fight.cred.clear();
+      Object.assign(gifts, { two: 0, charge: 2 });
       fight.duel.call('Zona sem controle', fight.won ? 'Eles voltaram. Derrube todos de novo.' : `Agentes de IA que ninguém governa. ${n ? `Se o robô cair, perde ${n > 1 ? `as ${n} melhorias` : 'a melhoria'} e volta ao início.` : 'Se o robô cair, volta ao início.'}`, 4.2, 'foe');
       fight.duel.tip(tips(), 13);
       sfx('duel-in');
@@ -4118,10 +4236,12 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     },
     // (just in time: all of it slows for a moment, and what he fires then is worth more)
     // (and it can go again at once; before that, it only gets by, and is there again a little sooner)
-    evade(from, sharp) {
+    evade(from, sharp, by) {
       if (!sharp) { fight.sharp = 0; gifts.rest = Math.min(gifts.rest, 0.62); return; }
       fight.sharp++;
       gifts.rest = Math.min(gifts.rest, 0.5);
+      if (got('chain')) gifts.charge = 2; // (and what he has that has to load is loaded)
+      if (grown('neural')) answer(by || arena.foes.reduce((p, o) => (o.gone || o.kind === 'relay' || (p && p.p.distanceTo(from) < o.p.distanceTo(from)) ? p : o), null));
       slowly(0.36, 0.46);
       fight.duel.tip(fight.sharp > 1 ? `<b>Esquiva perfeita ×${fight.sharp}</b> tiros mais fortes` : '<b>Esquiva perfeita</b> tiros mais fortes', 1.5);
       sfx('duel-dodge', { rate: 0.7 * (1 + 0.06 * Math.min(6, fight.sharp - 1)) });
@@ -4140,7 +4260,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     spent(f) { from1('duel-bare', f.p, 0.8, 1.15); if (!fight.spents) { fight.spents = true; fight.duel.tip('<b>Ele passou direto</b> atire enquanto está aberto', 2.4); } },
     held() { slowly(0.35, 0.7); fight.duel.tip(coarse.matches ? '<b>Vida crítica</b> voe até uma doca de reparo' : '<b>Vida crítica</b> siga a marca verde até uma doca de reparo', 4.5); shake = 1.3; sfx('low-life'); },
     mend(o) { from1('duel-mend', o.c, 1); shake = Math.max(shake, 0.25); },
-    guard(from) { relics.guard(on4.subVectors(from, ship.p).normalize()); sfx('shield', { rate: 1.12 }); gifts.guard = 0; },
+    guard(from) { relics.guard(on4.subVectors(from, ship.p).normalize()); sfx('shield', { rate: 1.12 }); gifts.guard = 0; guide.ward = 1; body.v.give += 2.6; credit('guard', '<b>Governança técnica</b> o escudo segurou o golpe'); },
     near(B) { from1('foe-by', B.p, 0.8, 0.9 + 0.25 * Math.random()); },
     knock(f, w) { ship.v.addScaledVector(w, f.kind === 'boss' ? 150 : 60); },
     gain(n) { if (n > 0) { fight.duel.gained(); guide.gift = Math.max(guide.gift || 0, 0.6); sfx('duel-life'); } },

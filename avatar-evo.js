@@ -141,7 +141,8 @@ export function makeEvolution(B) {
     W.dis.value = on ? 1 - ramp(S.born, 0, 0.55) : 1 - ramp(W.k, 0.02, 0.5);
     W.g.visible = seen && W.dis.value < 0.99;
     if (!seen) return;
-    const G = S.G, t = S.time, brake = G.brake ? clamp01(G.brake.k) : 0, turn = clamp(G.turn || 0, -1, 1), fast = S.fast, still = 1 - ramp(G.fly || 0, 0.1, 0.8);
+    const G = S.G, t = S.time, brake = Math.max(G.brake ? clamp01(G.brake.k) : 0, clamp01(1.3 * (G.slash || 0))), turn = clamp(G.turn || 0, -1, 1), fast = S.fast, // (thrown open: to brake, or to cut with)
+      still = 1 - ramp(G.fly || 0, 0.1, 0.8);
     // (it beats them: slowly, held where it is; hard, once, as it is thrown forward)
     W.beat += dt * mix(2.2, 5.0, still);
     spring(W, 'flap', 'flapV', S.dash > 0.35 ? -0.9 * S.dash : 0, 13, 0.42, dt);
@@ -304,7 +305,8 @@ export function makeEvolution(B) {
     Q.dis.value = Math.max(on ? 1 - ramp(S.born, 0.1, 1.7) : 1 - ramp(Q.k, 0.02, 0.6), S.melt || 0);
     for (const m of Q.meshes) m.visible = seen && Q.dis.value < 0.99;
     if (!seen) return;
-    const G = S.G, t = S.time, brake = G.brake ? clamp01(G.brake.k) : 0, turn = clamp(G.turn || 0, -1, 1), fast = S.fast, rest = S.rest ? 1 : 0, still = (1 - ramp(G.fly || 0, 0.1, 0.8)) * (1 - rest);
+    const G = S.G, t = S.time, brake = Math.max(G.brake ? clamp01(G.brake.k) : 0, clamp01(1.3 * (G.slash || 0))), turn = clamp(G.turn || 0, -1, 1), fast = S.fast, // (thrown open: to brake, or to cut with)
+      rest = S.rest ? 1 : 0, still = (1 - ramp(G.fly || 0, 0.1, 0.8)) * (1 - rest);
     // (thrown forward: all of it open, and shut again)
     spring(Q.open, 'a', 'v', S.dash > 0.35 ? S.dash : 0, 12, 0.5, dt);
     const burst = Q.open.a, fire = Math.max(S.lead[0], S.lead[1]) * (S.thrust || 0);

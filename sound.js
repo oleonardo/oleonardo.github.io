@@ -88,6 +88,10 @@
       'nova-full': { file: 'shield', gain: 0.36, cool: 0.5, rate: 0.72, with: [{ id: 'zap', gain: 0.18, rate: 0.7 }] },
       'nova-ready': { file: 'relic', gain: 0.2, cool: 1, rate: 1.25, with: [{ id: 'wings', gain: 0.16, rate: 1.2 }] },
       // the training track (flight-track.js): each ring a step up from the last; and the cradle, open
+      // what it finds, taken (avatar-gain.js): into its palm; the case, apart; and home, on its own armour
+      'gain-catch': { file: 'land', gain: 0.4, cool: 0.3, rate: 1.25, with: [{ id: 'rock-hit', gain: 0.10, rate: 1.7 }] },
+      'gain-open': { file: 'wings', gain: 0.26, cool: 0.3, rate: 1.5, with: [{ id: 'signal', gain: 0.18, rate: 1.4, late: 0.08 }] },
+      'gain-home': { file: 'shield', gain: 0.42, cool: 0.3, rate: 0.9, with: [{ id: 'stunt-impact', gain: 0.34, rate: 1.05 }, { id: 'land', gain: 0.3, rate: 0.8 }, { id: 'boots', gain: 0.5, rate: 1.15, late: 0.10 }, { id: 'relic', gain: 0.24, rate: 1.1, late: 0.16 }] },
       ring: { file: 'signal', gain: 0.34, cool: 0.15, with: [{ id: 'jet-burst', gain: 0.16, rate: 1.15 }, { id: 'relic', gain: 0.10, rate: 0.9, late: 0.03 }] },
       cradle: { file: 'evolve', gain: 0.42, cool: 1, rate: 0.72, with: [{ id: 'wings', gain: 0.34, rate: 0.55, late: 0.5 }, { id: 'portal-out', gain: 0.26, rate: 0.7, late: 0.62 }, { id: 'relic', gain: 0.3, rate: 0.75, late: 1.1 }] },
       'nova-no': { file: 'jet-off', gain: 0.26, cool: 0.4, rate: 0.8 },
@@ -119,10 +123,10 @@
       'phones-gather': { gain: 0.3, cool: 0.5, edge: true },
       'phones-clamp': { gain: 0.3, cool: 0.5, edge: true },
       'phones-away': { gain: 0.3, cool: 0.5, edge: true },
-      // The voice: grown up, about 80 to 160 Hz, and no words in it. All six come from the
-      // tone of one take, so it is the same robot in every mood: wave, two syllables going
-      // up; yes, one, short; thumbs, a low one and a higher; no, sinking; jump, one that
-      // climbs; dance, four on a beat
+      // The voice: halfway between a man's and a toy's, about 170 to 330 Hz, one clear note
+      // with a light buzz in it, and no words. All six come from the calls of one take, so it
+      // is the same robot in every mood: wave, two syllables going up; yes, one, short;
+      // thumbs, a low one and a higher; no, sinking; jump, one that climbs; dance, four on a beat
       'chirp-wave': { file: 'voice-wave', gain: 0.42, cool: 0.4, voice: true },
       'chirp-yes': { file: 'voice-yes', gain: 0.42, cool: 0.4, voice: true },
       'chirp-thumbs': { file: 'voice-thumbs', gain: 0.42, cool: 0.4, voice: true },

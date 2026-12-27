@@ -22,6 +22,7 @@ import { makeEvolution, castOf } from './avatar-evo.js';
 import { makeBoots } from './avatar-boots.js';
 import { makeNova } from './avatar-nova.js';
 import { makeHit, makeSwirl } from './avatar-hit.js';
+import { makeGain, WHEN, PLACES } from './avatar-gain.js';
 
 const MODEL = {
   url: 'assets/avatar/placeholder-robot.glb',
@@ -45,7 +46,7 @@ const MODEL = {
   //          and at the wrist; pad: a pauldron's reach
   //   reach  the model's forearms are as long as its legs: the suit's are this much of
   //          them; hand: and its hands, which shrink with them, this much bigger again
-  suit: { head: { w: 0.46, d: 0.47, chin: 0.548 }, body: [0.22, 0.2, 0.78], chest: 0.06, core: [0.56, 0.15], thigh: [0.04, 0.046], boot: [0.047, 0.056, 0.08], arm: 0.037, fore: [0.031, 0.049], pad: 0.068, reach: 0.6, hand: 1.62 },
+  suit: { head: { w: 0.46, d: 0.47, chin: 0.548 }, body: [0.22, 0.2, 0.78], chest: 0.06, core: [0.71, 0.15], thigh: [0.04, 0.046], boot: [0.047, 0.056, 0.08], arm: 0.037, fore: [0.031, 0.049], pad: 0.068, reach: 0.6, hand: 1.62 },
   // Abissal palette: trench-blue shell, steel-blue joints, softly glowing teal eyes.
   palette: {
     // (what is left of the model's own shell, its hands, and what was built to match it,
@@ -67,6 +68,8 @@ const MODEL = {
     Steel: { color: 0x8296ab, metal: 0.95, rough: 0.32, rim: 0.12, wear: [0xdfe8f0, 0.4], neu: 0.4 }, // soles
     Under: { color: 0x070b12, metal: 0.1, rough: 0.78, rim: 0, env: 0.35, neu: 2 }, // the under-suit: the dark between the plates, the joints
     Eye: { color: 0x050810, emissive: 0x63e6d2, glow: 1.15 }, // the eyes in it (brightness set by the face)
+    Case: { color: 0xd6dde2, metal: 0.25, rough: 0.34, rim: 0.10 }, // (what it finds comes in: the ship's white shell, and its lamps: avatar-gain.js)
+    Lamp: { color: 0x120a04, emissive: 0xffab4a, glow: 1.6, rim: 0 },
     Line: { color: 0x050810, emissive: 0x63e6d2, glow: 1.5, rim: 0 }, // the hairlines of light let into it: ankles, cuffs, temples
   },
   // Headphones: a cup on each side of the helmet, cut to it and built of the suit's own
@@ -347,6 +350,8 @@ export async function start({ reduced = false } = {}) {
     uNeu: { value: new THREE.Vector4(0, 2, 0, 0) }, // the net of light in it (avatar-evo.js): how much; how far up it has got; how hard it is driven; and light from outside, all over its edges
     uBlow: { value: Array.from({ length: 3 }, () => new THREE.Vector4(0, 0, 0, -1)) }, // where it was shot last (avatar-hit.js), in its own frame, and how long ago (s; before: never)
     uHurt: { value: new THREE.Vector4(0, 0, 1, 0) }, // and the light of that on it: from where (as it is seen), how much
+    uGain: { value: new THREE.Vector4(0, 0, 0, 9) }, // what has just been put on it (avatar-gain.js): from where, in its own frame, and how far out over it the light of that has got (body heights)
+    uGainK: { value: 0 }, // ...and how much of it
     uStrip: { value: new THREE.Vector2(0, 2) }, // the ring of light that takes off it what it has found (aboard the ship): how much, how far up
     uCardRect: { value: new THREE.Vector4() }, // the contact card (or a story card), in drawing-buffer pixels
     uCardOn: { value: 0 },
@@ -613,11 +618,13 @@ export async function start({ reduced = false } = {}) {
       g.add(jet.light);
       // The core in its chest: what all of it runs on, and what the port in its palm
       // draws from. Not a drawing of one: a thing with depth, down in a well of the
-      // breastplate (the suit sinks the well and sets this on its floor, see "The
-      // armor"). On the dark floor, a ring of light, and over the light a ring of gold
-      // coils, blocks with a gap between each that the light comes up through; in the
-      // middle a steel collar and in it the emitter, a low dome of light, near white;
-      // over all of it a lens of glass, domed, which shows only as what it reflects;
+      // breastplate (the suit sinks the well, sets this on its floor and shuts a bezel
+      // round it, see "The armor"). On the dark floor, a ring of light; over it a rotor
+      // of five vanes, that turns and cuts it; over that a funnel of ten gold coils,
+      // each bound round its middle, with a gap between each that the light comes up through; in
+      // the middle a stepped steel collar and in it the emitter, a low dome of light
+      // with an iris in it, held by three claws; over all of it a lens of glass, domed,
+      // which shows only as what it reflects;
       // a soft glow past the housing, and a light of its own, teal, that falls on the
       // chin over it and the plates round it. It breathes slowly, burns up with the
       // jets and flares when the palm fires (see stepChest). Built in model space from
@@ -629,14 +636,33 @@ export async function start({ reduced = false } = {}) {
       midM.emissive.setHex(0xeafffb);
       const put = (mesh, z = 0) => { mesh.position.z = z; c.add(mesh); return mesh; };
       put(new THREE.Mesh(new THREE.CircleGeometry(R * 0.89, 40), look('Pad')));
-      put(new THREE.Mesh(new THREE.RingGeometry(R * 0.44, R * 0.87, 48), ringM), R * 0.012);
-      const COILS = 10, half = (TAU / COILS) * 0.36, coil = new THREE.Shape();
-      coil.absarc(0, 0, R * 0.84, -half, half, false);
-      coil.absarc(0, 0, R * 0.5, half, -half, true);
-      const coilG = new THREE.ExtrudeGeometry(coil, { depth: R * 0.07, bevelEnabled: true, bevelThickness: R * 0.03, bevelSize: R * 0.025, bevelSegments: 1, curveSegments: 5 });
-      put(new THREE.Mesh(mergeGeometries(Array.from({ length: COILS }, (_, i) => coilG.clone().rotateZ((i / COILS) * TAU))), look('Gold')), R * 0.04);
-      put(new THREE.Mesh(new THREE.LatheGeometry([[0.3, 0], [0.43, 0], [0.43, 0.1], [0.39, 0.15], [0.31, 0.15], [0.3, 0.1]].map(([r, y]) => new THREE.Vector2(r * R, y * R)), 36).rotateX(Math.PI / 2), look('Steel')), R * 0.012);
-      put(new THREE.Mesh(new THREE.SphereGeometry(R * 0.3, 28, 10, 0, TAU, 0, Math.PI / 2).rotateX(Math.PI / 2).scale(1, 1, 0.55), midM), R * 0.06);
+      put(new THREE.Mesh(new THREE.RingGeometry(R * 0.44, R * 0.87, 48), ringM), R * 0.006);
+      const arcOf = (r0, r1, half1, seg = 5) => { const s = new THREE.Shape(); s.absarc(0, 0, R * r1, -half1, half1, false); s.absarc(0, 0, R * r0, half1, -half1, true); return { s, seg }; };
+      const block = ({ s, seg }, depth, bevel = 0) => new THREE.ExtrudeGeometry(s, { depth: R * depth, bevelEnabled: bevel > 0, bevelThickness: R * bevel, bevelSize: R * bevel * 0.85, bevelSegments: 2, curveSegments: seg });
+      const round = (g1, n) => mergeGeometries(Array.from({ length: n }, (_, i) => g1.clone().rotateZ((i / n) * TAU)));
+      // (its floor rises outward, as a funnel does)
+      const funnel = (g1, lift) => { const p = g1.attributes.position; for (let i = 0; i < p.count; i++) p.setZ(i, p.getZ(i) + Math.max(0, Math.hypot(p.getX(i), p.getY(i)) - R * 0.5) * lift); return toCreasedNormals(g1.scale(1e3, 1e3, 1e3), 0.6).scale(1e-3, 1e-3, 1e-3); };
+      const rotor = put(new THREE.Mesh(round(block(arcOf(0.45, 0.88, (TAU / 5) * 0.23, 8), 0.012), 5), look('Under')), R * 0.016);
+      const COILS = 10, half = (TAU / COILS) * 0.34;
+      put(new THREE.Mesh(round(funnel(block(arcOf(0.51, 0.85, half), 0.07, 0.035), 0.55), COILS), look('Gold')), R * 0.05);
+      put(new THREE.Mesh(round(funnel(block(arcOf(0.655, 0.700, half * 1.10), 0.125), 0.55), COILS), look('Under')), R * 0.05);
+      put(new THREE.Mesh(new THREE.LatheGeometry([[0.29, 0], [0.46, 0], [0.46, 0.07], [0.43, 0.10], [0.40, 0.10], [0.40, 0.19], [0.37, 0.22], [0.32, 0.22], [0.29, 0.17]].map(([r, y]) => new THREE.Vector2(r * R, y * R)), 36).rotateX(Math.PI / 2), look('Steel')), R * 0.012);
+      // (the emitter: white in the middle of it, then the blades of its iris, and a rim of light)
+      const iris = document.createElement('canvas'), ix = iris.getContext('2d');
+      iris.width = 192; iris.height = 64;
+      const ig = ix.createLinearGradient(0, 0, 0, 64);
+      for (const [q, col] of [[0, '#ffffff'], [0.26, '#ffffff'], [0.36, '#7df5e4'], [0.44, '#1c8f80'], [0.70, '#0f5f55'], [0.78, '#49e0cb'], [0.86, '#c9fff6'], [0.94, '#2aa796'], [1, '#04201c']]) ig.addColorStop(q, col);
+      ix.fillStyle = ig;
+      ix.fillRect(0, 0, 192, 64);
+      ix.strokeStyle = '#021512';
+      ix.lineWidth = 5;
+      for (let i = -1; i < 7; i++) { ix.beginPath(); ix.moveTo(i * 32, 50); ix.lineTo(i * 32 + 30, 25); ix.stroke(); }
+      midM.emissiveMap = new THREE.CanvasTexture(iris);
+      midM.emissiveMap.colorSpace = THREE.SRGBColorSpace;
+      midM.emissiveMap.anisotropy = 4;
+      const eye = put(new THREE.Mesh(new THREE.SphereGeometry(R * 0.31, 36, 12, 0, TAU, 0, Math.PI / 2).rotateX(Math.PI / 2).scale(1, 1, 0.62), midM), R * 0.05);
+      const claw = new THREE.CapsuleGeometry(R * 0.034, R * 0.17, 4, 10).rotateZ(Math.PI / 2).rotateY(0.42).translate(R * 0.31, 0, R * 0.245);
+      put(new THREE.Mesh(round(claw, 3).rotateZ(Math.PI / 2), look('Gold')));
       // (the lens: black glass, added to what is behind it, so that all there is of it
       // is the room and the lights it mirrors. Its rim at this group's z: the suit sets
       // it on the seat of the well)
@@ -651,14 +677,14 @@ export async function start({ reduced = false } = {}) {
       const halo = put(new THREE.Mesh(new THREE.PlaneGeometry(R * 5.2, R * 5.2), haloM), R * 0.3);
       halo.renderOrder = 2;
       const light = new THREE.PointLight(0x63e6d2, 0, 1, 2);
-      light.position.z = R * 1.3;
+      light.position.z = R * 2.5; // (far enough out to leave the gold of its own coils gold)
       c.add(light);
       Object.assign(c.userData, { halo, lens });
       c.position.set((tb.min.x + tb.max.x) / 2, tb.min.y + th * MODEL.suit.core[0], tb.max.z + (tb.max.z - tb.min.z) * MODEL.suit.chest);
       model.add(c);
       torsoBone.attach(c);
       c.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
-      Object.assign(chest, { group: c, ring: ringM, mid: midM, halo: haloM, light, z0: R * 1.3, zFar: R * 3 });
+      Object.assign(chest, { group: c, ring: ringM, mid: midM, halo: haloM, light, rotor, eye, z0: R * 2.5, zFar: R * 1.8 });
     }
   }
 
@@ -1147,6 +1173,31 @@ export async function start({ reduced = false } = {}) {
         c.userData.lens.position.z = seat - floor;
         c.userData.halo.position.z = 0.003 * T - floor;
         c.userData.face = -floor; // (how far over its floor the plate is: avatar-nova.js)
+        // Its bezel: a stepped wall of steel down in the well, a lip of steel over the edge of
+        // it with a line of gold let in, and a shoulder of the suit's own from there down on to
+        // the plate; three clamps that hold it, a bolt through each; and between them three
+        // arcs of light. (What it finds for its chest later on is set over this, and hides it.)
+        const bz = new THREE.Group(), z1 = -floor / Rc, small = matchMedia('(pointer: coarse)').matches, arcs = look('Line');
+        const hoop = (pts, mat) => { const m = turned(pts.map(([r, y]) => [r * Rc, y * Rc]), mat, small ? 44 : 80); m.rotation.x = Math.PI / 2; bz.add(m); };
+        const sector = (r0, r1, half, depth, bevel, mat, at, z) => { const s = new THREE.Shape(); s.absarc(0, 0, Rc * r1, -half, half, false); s.absarc(0, 0, Rc * r0, half, -half, true); const m = new THREE.Mesh(crisp(new THREE.ExtrudeGeometry(s, { depth: depth * Rc, bevelEnabled: true, bevelThickness: bevel * Rc, bevelSize: bevel * Rc, bevelSegments: 2, curveSegments: small ? 6 : 14 })), mat); m.rotation.z = at; m.position.z = z * Rc; bz.add(m); };
+        const steel = look('Steel'), dark = look('Under'), gold1 = look('Gold');
+        hoop([[0.90, 0.02], [0.90, z1 - 0.16], [0.93, z1 - 0.13], [0.97, z1 - 0.13], [0.97, z1 - 0.03], [1.00, z1], [1.03, z1]], dark);
+        hoop([[1.02, z1 - 0.10], [1.02, z1 + 0.07], [1.06, z1 + 0.12], [1.14, z1 + 0.12], [1.17, z1 + 0.09], [1.17, z1 - 0.2]], steel);
+        hoop([[1.17, z1 - 0.2], [1.17, z1 + 0.105], [1.225, z1 + 0.105], [1.225, z1 - 0.2]], gold1);
+        hoop([[1.225, z1 - 0.2], [1.225, z1 + 0.02], [1.40, z1 + 0.02], [1.40, z1 + 0.07], [1.43, z1 + 0.10], [1.50, z1 + 0.08], [1.60, z1 - 0.03], [1.63, z1 - 0.7]], suit);
+        for (let i = 0; i < 3; i++) {
+          const a1 = Math.PI / 2 + (i / 3) * TAU;
+          sector(1.13, 1.54, 0.17, 0.12, 0.035, suit, a1, z1 - 0.01);
+          sector(1.18, 1.27, 0.12, 0.02, 0.012, gold1, a1, z1 + 0.145);
+          const nut = new THREE.Mesh(crisp(new THREE.CylinderGeometry(0.062 * Rc, 0.070 * Rc, 0.06 * Rc, 6).rotateX(Math.PI / 2)), steel);
+          nut.position.set(1.40 * Rc * Math.cos(a1), 1.40 * Rc * Math.sin(a1), (z1 + 0.165) * Rc);
+          bz.add(nut);
+          sector(1.275, 1.355, 0.68, 0.035, 0.012, arcs, a1 + Math.PI / 3, z1 + 0.012);
+        }
+        for (let i = 0; i < 20; i++) sector(0.88, 0.955, 0.055, 0.02, 0.01, steel, (i / 20) * TAU, z1 - 0.13); // (the teeth in its throat)
+        c.add(fuse(bz));
+        bz.traverse((o) => { o.frustumCulled = false; });
+        Object.assign(chest, { bezel: bz, arcs, over: 0 });
         body.attach(c);
       }
       if (visor.stock) visor.stock.push(stock(g));
@@ -1441,6 +1492,12 @@ export async function start({ reduced = false } = {}) {
     if (jet.group) visor.evolve = () => makeEvolution({
       T, plate, ball, turned, fuse, frames, back: jet.group, root, occ: shared.uOcc.value, low: view.dock,
       look: (name, dis, arm) => { const m = Object.assign(abyssalize(new THREE.MeshPhysicalMaterial({ name, clearcoat: name === 'Under' ? 0 : 1, clearcoatRoughness: 0.07 }), { ...shared, uDissolve: dis }), { side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }); if (arm) m.userData[arm > 0 ? 'uClip' : 'uArm'].value = 1; return m; },
+    });
+    // What it is given out there, step by step (avatar-gain.js).
+    visor.gain = () => makeGain({
+      T, plate, look: (name, dis, arm) => { const m = Object.assign(abyssalize(new THREE.MeshPhysicalMaterial({ name, clearcoat: name === 'Under' ? 0 : 1, clearcoatRoughness: 0.07 }), { ...shared, uDissolve: dis }), { side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }); if (arm) m.userData[arm > 0 ? 'uClip' : 'uArm'].value = 1; return m; },
+      lamp: (name, dis) => Object.assign(abyssalize(new THREE.MeshPhysicalMaterial({ name, clearcoat: name === 'Under' ? 0 : 1, clearcoatRoughness: 0.07 }), { ...shared, uDissolve: dis }), { side: THREE.DoubleSide }),
+      frames, root, low: view.dock,
     });
     // And the core it finds for its chest (avatar-nova.js).
     if (jet.group && chest.group && visor.trunk) visor.nova = () => makeNova({
@@ -4533,6 +4590,7 @@ export async function start({ reduced = false } = {}) {
     if (t) {
       headBone.getWorldPosition(headW);
       toWorld(t[0], t[1], 6, tgtW);
+      if (fetch1.see > 0.01) tgtW.lerp(fetch1.eye, fetch1.see); // (what it has in its hand, and then where that has gone)
       tgtW.sub(headW);
       // into the root's turned frame
       pivot.getWorldQuaternion(qRoot);
@@ -4551,11 +4609,12 @@ export async function start({ reduced = false } = {}) {
     // (stopped out there, it looks round after the mouse: flight.js, stepGaze. Its shoulders come
     // with it, a third as far: see update; and its head is held level, whatever its body leans)
     const Z = pilot.on ? pilot.gaze : null, zk = Z ? smooth(Z.k) : 0;
+    if (fetch1.see > 0.01) pitch += 0.8 * clamp01((tilt.rotation.x - TILT.hover) / (TILT.fly - TILT.hover)) * fetch1.see;
     if (zk > 0) {
       yaw += (-Z.yaw / 1.35 - yaw) * zk;
       pitch += (-Z.pitch - 0.85 * tilt.rotation.x - pitch) * zk;
     }
-    const k = reduced ? 1 : damp(3.2 + 13 * zk, dt);
+    const k = reduced ? 1 : damp(3.2 + 13 * zk + 6 * fetch1.see, dt);
     drag.look += ((drag.k ? -0.5 * drag.turn : 0) - drag.look) * damp(7, dt);
     look.yaw += (yaw - look.yaw) * k;
     look.pitch += (pitch - look.pitch) * k;
@@ -4680,6 +4739,8 @@ export async function start({ reduced = false } = {}) {
     // Down on its feet (stepGather): the knees take the weight, over soles flat on the floor. And
     // the same in the air, for a knock or before it springs off: the knees drawn up under it.
     land: { pitch: 0.30, thigh: [0.27, -0.50, 0.84], shin: [0.13, -0.90, -0.42], kick: 0, flat: 1, up: 0, back: 0.55, scull: 0, seat: 0, push: 0 },
+    // (its knees up, for what goes on its boots: gainArms)
+    fetch: { pitch: 0.16, thigh: [0.24, -0.42, 0.86], shin: [0.12, -0.95, -0.22], kick: 0, flat: 0, up: 0, back: 0, scull: 0, seat: 0, push: 0 },
     tuck: { pitch: 0.12, thigh: [0.20, -0.62, 0.72], shin: [0.10, -0.84, -0.52], kick: 0, flat: 0, up: 0, back: 0, scull: 0, seat: 0, push: 0 },
   };
   const POSE_KEYS = ['pitch', 'kick', 'loose', 'flat', 'up', 'back', 'lead', 'scull', 'seat', 'push', 'dangle'];
@@ -4890,7 +4951,7 @@ export async function start({ reduced = false } = {}) {
   }
   // Its arms wide, palms up and out, for what comes to it (flight-weather.js).
   function openArms() {
-    const E = pilot.on && window.abissalFlight ? window.abissalFlight.guide.evo : null, k = E ? clamp01(E.k) * jr.w : 0;
+    const E = pilot.on && window.abissalFlight ? window.abissalFlight.guide.evo : null, G = E ? window.abissalFlight.guide.gain : null, k = E ? clamp01(E.k) * jr.w * (G && G.on ? smooth(clamp01((E.t - E.HIT + 0.05) / 0.16)) : 1) : 0;
     if (k < 1e-3) return;
     const taut = smooth(clamp01((E.t - E.HIT + 0.12) / 0.2)) * (1 - smooth(clamp01((E.t - E.HIT - 0.3) / 1.1)));
     arms.forEach((arm, i) => {
@@ -4947,6 +5008,223 @@ export async function start({ reduced = false } = {}) {
       openHand(i, k);
     });
   }
+  // What it has come to, taken (flight.js, stepFetch; what is seen of it: avatar-gain.js): an arm out for
+  // it, palm up; it gives as that lands in it, and brings it in before its chest, where the case opens;
+  // its fingers shut; off to where it belongs, a little back first and then all at once; and pressed home.
+  // Then what that has made of it, tried: the arm it is on held up to be seen.
+  //   at, up    the middle of what holds it, and which way is off the palm    two  each hand, its own
+  //   place     where it goes, in the world    eye, see  what its eyes are on, and how much
+  const pt = () => ({ p: new THREE.Vector3(), n: new THREE.Vector3(0, 1, 0) });
+  const fetch1 = { fx: null, wait: 0, asked: false, at: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0), two: [pt(), pt()], place: new THREE.Vector3(), places: [], eye: new THREE.Vector3(), see: 0, wave: { t: 9, at: new THREE.Vector3() }, had: 0, lent: false, from: new THREE.Vector3(), size: 0.01, dash: 0, fire: 0 };
+  const fA = new THREE.Vector3(), fB = new THREE.Vector3(), fC = new THREE.Vector3(), fP = new THREE.Vector3(), fN = new THREE.Vector3(), fU = new THREE.Vector3(), fO = new THREE.Vector3(), fS = new THREE.Vector3(), fF = new THREE.Vector3();
+  const ease1 = (x, a, b) => smooth(clamp01((x - a) / (b - a)));
+  // (the fingers of a hand shut over what is in it, so far: 0 flat, 1 a fist)
+  function gripHand(i, w, c) {
+    const Hd = hands[i], P = blast.ports[i];
+    if (!Hd || !P || w < 0.001) return;
+    openHand(i, w);
+    if (c < 0.01) return;
+    P.updateWorldMatrix(true, false);
+    oN.set(0, 0, 1).transformDirection(P.matrixWorld);
+    for (const [wrist, f1, f2, tip] of Hd.fingers) {
+      fA.subVectors(f1.getWorldPosition(oA), wrist.getWorldPosition(oB)).normalize();
+      fB.crossVectors(fA, oN).normalize();
+      turnBone(f1, fB, 0.95 * c * w);
+      if (tip) turnBone(f2, fB, 1.05 * c * w);
+    }
+    const [t1, t2] = Hd.thumb, mid = Hd.fingers[1];
+    fA.subVectors(mid[1].getWorldPosition(oA), mid[0].getWorldPosition(oB)).normalize();
+    turnBone(t1, fA, (armSide[i] > 0 ? 1 : -1) * 0.35 * c * w);
+    if (t2) turnBone(t2, fA, (armSide[i] > 0 ? 1 : -1) * 0.35 * c * w);
+  }
+  const palmAt = (i, o) => { const P = blast.ports[i]; if (!P) return; P.updateWorldMatrix(true, false); P.getWorldPosition(o.p); o.n.set(0, 0, 1).transformDirection(P.matrixWorld); };
+  // (where one of its places is now, and which way is out from there)
+  const spot = (Q, p, n) => { Q.g.updateWorldMatrix(true, false); Q.g.localToWorld(p.copy(Q.p)); n.copy(Q.n).transformDirection(Q.g.matrixWorld); };
+  function gainArms() {
+    const G = pilot.on && window.abissalFlight ? window.abissalFlight.guide.gain : null, E = G && G.k > 1e-3 && (G.on || G.k > 0.01) ? G : null, X = fetch1.fx, k = E ? clamp01(E.k) * jr.w : 0, armR = 1 - armL;
+    fetch1.see = 0;
+    if (k < 1e-3 || !X || !chest.group || !PLACES[E.key]) return;
+    const how = PLACES[E.key], t = E.t, W = WHEN, HIT = E.HIT, H = at.h * view.wpp, both = how.hand === 0, carrier = how.hand > 0 ? armL : armR, S1 = 0.088 * H;
+    modelDir(0, 0, 1, fF);
+    chest.group.getWorldPosition(fC);
+    const mix1 = (a, b, q) => a + (b - a) * q, out = ease1(t, 0.04, 0.50), give = t > W.catch ? Math.exp(-(t - W.catch) * 8) * Math.sin(Math.min(Math.PI, (t - W.catch) * 13)) : 0, hold = ease1(t, W.catch - 0.02, W.open + 0.26);
+    const back = ease1(t, W.shut + 0.04, W.go) * (1 - ease1(t, W.go, W.go + 0.12)), go = clamp01((t - W.go) / (HIT - W.go)), into = Math.pow(go, 2.4), after = t - HIT, press = after > 0 ? Math.exp(-after * 9) : 0, leave = ease1(after, 0.16, 0.62), show = ease1(after, 0.18, 0.55) * (1 - ease1(t, E.END - 0.95, E.END - 0.35));
+    // the arm it is put on: brought across before it, its outer side to us; and then held up
+    if (how.on === 'arm') {
+      const i = 1 - carrier, arm = arms[i], w = k * ease1(t, 0.95, 1.36) * (1 - ease1(t, E.END - 0.9, E.END - 0.15));
+      modelDir(armSide[i], 0, 0, fS);
+      arm[0].getWorldPosition(fA);
+      const len = fA.distanceTo(arm[1].getWorldPosition(vS)) + vS.distanceTo(arm[2].getWorldPosition(vD));
+      const guard1 = E.key === 'guard';
+      fP.copy(fA).addScaledVector(fS, -0.30 * len).addScaledVector(fF, (0.66 - 0.10 * press) * len);
+      fP.y += (-0.10 - 0.16 * press) * len;
+      fB.copy(fA).addScaledVector(fS, (guard1 ? 0.30 : -0.16) * len).addScaledVector(fF, ((guard1 ? 0.60 : 0.74) + 0.05 * Math.sin(after * 3)) * len);
+      fB.y += (guard1 ? 0.24 : -0.10) * len; // (its shield, stood up before it)
+      fP.lerp(fB, show);
+      vPo.copy(fS).multiplyScalar(0.9).addScaledVector(fF, 0.1);
+      vPo.y -= 0.35 + (guard1 ? 1.1 : -0.2) * show;
+      reach(arm, fP, w, vPo);
+      // (palm to its chest, so that what is on the back of that arm is to us)
+      rTo.copy(fF).multiplyScalar(-1).addScaledVector(fS, -0.15);
+      rUp.subVectors(arm[2].getWorldPosition(vS), arm[1].getWorldPosition(vD)).normalize();
+      squarePalm(i, rTo.normalize(), w, rUp);
+      gripHand(i, w, 1.2);
+    }
+    // where it goes
+    const list = X.places[E.key];
+    let Q = null;
+    fetch1.places.length = 0;
+    if (how.on === 'chest' || !list) { fO.set(0, 0, 1).transformDirection(chest.group.matrixWorld); fetch1.place.copy(fC).addScaledVector(fO, 0.01 * H); } else {
+      Q = how.on === 'pad' ? list.find((q) => q.side > 0) || list[0] : list[0];
+      spot(Q, fetch1.place, fO);
+    }
+    if (how.on === 'boots') for (const s of [armSide[0], armSide[1]]) { const q = list.find((o) => o.side * s > 0) || list[0], p = new THREE.Vector3(); spot(q, p, fN); fetch1.places.push(p); }
+    // and what brings it there
+    arms.forEach((arm, i) => {
+      if (!both && i !== carrier) return;
+      modelDir(armSide[i], 0, 0, fS);
+      arm[0].getWorldPosition(fA);
+      const len = fA.distanceTo(arm[1].getWorldPosition(vS)) + vS.distanceTo(arm[2].getWorldPosition(vD)), w = k * out * (1 - leave * (both ? (how.on === 'chest' ? 1 : 0.9) : 1));
+      // out, to where that comes from
+      fB.subVectors(fetch1.from, fA).normalize();
+      fP.copy(fA).addScaledVector(fF, 0.60 * len).addScaledVector(fS, (both ? 0.02 : 0.24) * len).addScaledVector(fB, 0.16 * len);
+      fP.y += (0.12 - 0.26 * give) * len;
+      if (both) {
+        // (cradled between the two of them, before its chest)
+        fB.copy(fC).addScaledVector(fF, (0.66 + 0.06 * give) * len).addScaledVector(fS, (0.34 - 0.04 * ease1(t, W.shut, W.go)) * len);
+        fB.y += (0.04 - 0.22 * give) * len;
+        fP.lerp(fB, Math.max(out * 0.75, hold));
+      } else {
+        fB.copy(fC).addScaledVector(fF, 0.80 * len).addScaledVector(fS, 0.26 * len);
+        fB.y += (0.10 - 0.10 * give) * len;
+        fP.lerp(fB, hold);
+      }
+      let grip = 0.12 + 0.18 * hold + 0.42 * ease1(t, W.shut, W.shut + 0.2);
+      rTo.copy(UP1).addScaledVector(fF, 0.10).addScaledVector(fS, both ? -0.55 : -0.12);
+      rUp.copy(fF).multiplyScalar(0.8).addScaledVector(fS, both ? 0.3 : 0.35);
+      if (how.on === 'boots') {
+        // (one in each hand: down at its sides, and pushed off from there)
+        const split = ease1(t, W.shut - 0.12, W.go - 0.02);
+        fB.copy(fA).addScaledVector(fF, 0.52 * len).addScaledVector(fS, 0.34 * len);
+        fB.y += (-0.30 + 0.12 * back - 0.55 * into + 0.10 * press) * len;
+        fP.lerp(fB, split);
+        rTo.lerp(fB.copy(UP1).multiplyScalar(-1).addScaledVector(fF, 0.35), split);
+        rUp.lerp(fB.copy(fF).addScaledVector(fS, 0.35), split);
+        grip *= 1 - split;
+      } else if (go > 0 || back > 0) {
+        if (how.on === 'chest') {
+          fB.copy(fC).addScaledVector(fF, (0.36 - 0.10 * press) * len).addScaledVector(fS, (0.50 - 0.10 * press) * len);
+          fB.y -= 0.16 * len; // (either side of it: seen to go in)
+          fP.addScaledVector(fF, 0.10 * back * len);
+          rTo.lerp(vS.copy(fF).multiplyScalar(-0.45).addScaledVector(fS, -1), into);
+          rUp.lerp(vS.copy(fF).addScaledVector(UP1, 0.45), into);
+        } else {
+          // (its palm to the place, a hand's depth off it; pressed)
+          fB.copy(fetch1.place).addScaledVector(fO, (0.040 - 0.012 * press) * H);
+          vS.subVectors(arm[2].getWorldPosition(vT), blast.ports[i] ? blast.ports[i].getWorldPosition(vD) : vT);
+          fB.add(vS.multiplyScalar(0.9));
+          fP.addScaledVector(fO, 0.16 * back * len);
+          fP.y += 0.12 * back * len;
+          rTo.lerp(vS.copy(fO).multiplyScalar(-1), Math.min(1, go * 1.4));
+          rUp.lerp(vS.copy(how.on === 'head' ? UP1 : fF).addScaledVector(fS, how.on === 'head' ? 0 : -1).addScaledVector(UP1, 0.5), Math.min(1, go * 1.4));
+        }
+        fP.lerp(fB, into);
+        grip += (0.18 - grip) * into;
+      }
+      vPo.copy(fS).multiplyScalar(0.75).addScaledVector(fF, -0.25);
+      vPo.y -= 0.8;
+      reach(arm, fP, w, vPo);
+      squarePalm(i, rTo.normalize(), w, rUp);
+      gripHand(i, w, grip);
+    });
+    // where that leaves it
+    arms.forEach((arm, i) => palmAt(i, fetch1.two[i]));
+    if (both) {
+      fetch1.at.addVectors(fetch1.two[0].p, fetch1.two[1].p).multiplyScalar(0.5);
+      fetch1.at.y += (how.on === 'chest' ? mix1(-0.35, 0.42, hold) : -0.35) * S1;
+      fetch1.up.copy(UP1);
+    } else { fetch1.at.copy(fetch1.two[carrier].p); fetch1.up.copy(fetch1.two[carrier].n); }
+    // (its eyes on it; then, a moment, on where that has gone; and up, to us)
+    const see1 = ease1(t, 0, 0.25) * (1 - ease1(after, 0.55, 0.9));
+    fetch1.see = k * see1;
+    if (after < 0 || !fetch1.near) fetch1.eye.copy(t < W.catch ? fetch1.mid : fetch1.at); else if (how.on === 'head') fetch1.eye.copy(fC).addScaledVector(modelDir(armSide[armL], 0, 0, fA), 0.85 * H).addScaledVector(fF, 0.75 * H); else fetch1.eye.copy(fetch1.place);
+  }
+  const UP1 = new THREE.Vector3(0, 1, 0);
+  Object.assign(fetch1, { mid: new THREE.Vector3(), near: true });
+  // (what is seen of it, once the body is where it is to be this frame)
+  function stepGain(dt) {
+    const G = gameOn() && window.abissalFlight ? window.abissalFlight.guide : null, E = G && G.gain, X1 = fetch1;
+    if (!E) return;
+    const any = E.has.guard || E.has.thrust || E.has.chain || E.has.search || E.has.agents;
+    if (!X1.fx) {
+      // (made while nothing happens: see stepEvo)
+      if (reduced || !rigOK || !visor.gain || !blast.ports.some(Boolean) || !(any || roaming())) return;
+      if ((X1.wait += dt) < (any ? 0.3 : 1.0)) return;
+      const t0 = Date.now();
+      X1.fx = visor.gain();
+      scene.add(X1.fx.cargo);
+      X1.cost = Date.now() - t0;
+      E.ask().then((p) => { X1.proto = p; }).catch((e) => console.warn('[avatar] gain', e));
+      return;
+    }
+    const X = X1.fx;
+    if (!X.fitted) {
+      if (!X1.proto) return;
+      const t0 = Date.now();
+      X.fit(X1.proto);
+      X.heartOf('guard');
+      const all = X.all(), was = all.map((o) => o.visible);
+      for (const o of all) o.visible = true;
+      renderer.compile(scene, camera);
+      all.forEach((o, i) => { o.visible = was[i]; });
+      X1.cost += Date.now() - t0;
+      E.ready = true;
+    }
+    const H = at.h * view.wpp, out = !tun.hidden && shared.uDissolve.value < 0.98, live = pilot.on && E.live ? 1 : 0;
+    X1.dash += (Math.max(jet.dash, G.dash || 0) - X1.dash) * damp(9, dt);
+    X1.fire = Math.max(X1.fire * (1 - damp(6, dt)), G.mates && G.mates.some((m) => m.kick > 0.5) ? 1 : 0);
+    X.stepMods(dt, { on: E.on, key: E.key, has: E.has, live, time, melt: shared.uDissolve.value, seen: out, held: E.held, ward: E.ward, spec: E.spec, load: E.load, two: E.two, dash: X1.dash, fire: X1.fire });
+    // where it hung, in this picture: as far off as it is, by its own measure
+    const t = E.t;
+    if (E.on) {
+      const z = Math.max(-34, CAM_Z * (1 - Math.max(0.12, E.d))), q = (CAM_Z - z) / CAM_Z;
+      toWorld(E.x, E.y, z, X1.from);
+      X1.size = E.r * view.wpp * q;
+      if (X1.n !== E.n) { X1.n = E.n; X1.mid.copy(X1.from); X1.caught = X1.home = false; X.heartOf(E.key); }
+    }
+    const C = X.stepCargo(dt, { on: E.on && pilot.on, n: E.n, seen: out, t, HIT: E.HIT, key: E.key, H, from: X1.from, fromS: X1.size, hand: X1.at, up: X1.up, two: X1.two, place: X1.place, places: X1.places });
+    if (E.on) X1.mid.copy(C.at);
+    // caught: a knock, a few sparks off its palm
+    if (E.on && !X1.caught && t >= WHEN.catch) { X1.caught = true; sfx('gain-catch'); for (let i = 0; i < (view.dock ? 6 : 14); i++) jetSpark(X1.at, X1.up, H * (0.3 + 0.7 * Math.random()), H * 1.1, 0.25 + 0.3 * Math.random(), 0.9, 3 + 4 * Math.random(), 0.05, false); }
+    if (E.on && !X1.opened && t >= WHEN.open) { X1.opened = true; sfx('gain-open'); }
+    if (t < WHEN.open) X1.opened = false;
+    // home: all of it feels that
+    if (E.on && !X1.home && t >= E.HIT) {
+      X1.home = true;
+      X1.wave.t = 0;
+      nod.v += 2.2;
+      sfx('gain-home');
+      const spots = X1.places.length ? X1.places : [X1.place];
+      for (const p of spots) for (let i = 0; i < (view.dock ? 10 : 24) / spots.length; i++) { fA.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() * 0.9).normalize(); jetSpark(p, fA, H * (0.7 + 1.6 * Math.random()), H * 0.5, 0.25 + 0.45 * Math.random(), 1, 3 + 6 * Math.random(), 0.05 + 0.10 * Math.random(), false); }
+      (X1.spots = X1.spots || [new THREE.Vector3(), new THREE.Vector3()]).forEach((v, i) => v.copy(spots[i] || spots[0]));
+    }
+    const V = X1.wave;
+    if (V.t < 1.6) {
+      V.t += dt;
+      // (carried along with it: from where that is on it now)
+      fA.copy(X1.places.length ? fB.addVectors(X1.places[0], X1.places[1]).multiplyScalar(0.5) : X1.place).applyMatrix4(shared.uInvRoot.value);
+      shared.uGain.value.set(fA.x, fA.y, fA.z, 1.25 * (1 - Math.pow(1 - clamp01(V.t / 1.15), 1.8)));
+      shared.uGainK.value = 1.7 * smooth(V.t / 0.05) * (1 - smooth((V.t - 0.55) / 1.0));
+    } else shared.uGainK.value = 0;
+    // (what it has in its hand lights it: the lamp of its chest, lent for that)
+    if (E.on && C.glow > 0.01 && chest.light) {
+      const s = root.scale.x;
+      chest.light.position.copy(chest.group.worldToLocal(fA.copy(C.at).addScaledVector(fF, 0.02 * H).addScaledVector(UP1, 0.03 * H)));
+      chest.light.distance = 1.5 * modelH * s;
+      chest.light.intensity = Math.max(chest.light.intensity * (1 - C.glow), 1.35 * C.glow * s * s);
+      X1.lent = true;
+    } else if (X1.lent) { X1.lent = false; chest.light.position.set(0, 0, chest.z0); }
+  }
   // (what that is built of, and its light: once the body is where it is to be this frame)
   function stepNova(dt) {
     const C = gameOn() && window.abissalFlight ? window.abissalFlight.guide.core : null;
@@ -4965,6 +5243,9 @@ export async function start({ reduced = false } = {}) {
       nova.cost = Date.now() - t0;
     }
     const on = C.has && !tun.hidden && shared.uDissolve.value < 0.98, live = pilot.on && on;
+    // (over the bezel it had)
+    chest.over += ((C.has ? 1 : 0) - chest.over) * damp(C.has ? 1.6 : 6, dt);
+    if (chest.bezel) chest.bezel.visible = chest.over < 0.85;
     chest.group.updateWorldMatrix(true, false);
     chest.group.getWorldPosition(nova.at);
     nova.out.set(0, 0, 1).transformDirection(chest.group.matrixWorld);
@@ -5077,6 +5358,7 @@ export async function start({ reduced = false } = {}) {
       brakeArms();
       openArms();
       novaArms();
+      gainArms();
       aimArms();
     } else if (hov.on) { // (hovering at rest: its legs hang)
       applyPose(hoverPose(), 1);
@@ -5489,6 +5771,10 @@ export async function start({ reduced = false } = {}) {
     if (S.give) mixPose(P, P, POSE.tuck, clamp(S.give * 3.4, -0.16, 0.62));
     const stop = G && G.brake.k > 1e-3 ? G.brake : null;
     if (G && G.evo && G.evo.k > 1e-3) mixPose(P, P, POSE.awe, clamp01(G.evo.k));
+    if (G && G.gain && G.gain.k > 1e-3) {
+      const E1 = G.gain, legs1 = E1.key === 'thrust' ? smooth(clamp01((E1.t - 0.7) / 0.6)) * (1 - smooth(clamp01((E1.t - E1.HIT - 0.12) / 0.35))) : 0;
+      mixPose(P, P, legs1 > 1e-3 ? mixPose(braced, POSE.awe, POSE.fetch, legs1) : POSE.awe, clamp01(E1.k));
+    }
     if (stop) mixPose(P, P, mixPose(braced, POSE.aloft, POSE.brace, stop.load), Math.min(1, stop.k));
     if (G && G.core && G.core.face > 1e-3) { mixPose(braced, POSE.load, POSE.burst, clamp01(G.core.wide)); mixPose(braced, braced, POSE.thrown, clamp01(G.core.back)); mixPose(P, P, mixPose(braced, braced, POSE.caught, clamp01(G.core.hold)), clamp01(G.core.face)); }
     jr.on = true;
@@ -6846,9 +7132,13 @@ export async function start({ reduced = false } = {}) {
     chest.flare = Math.max(0, chest.flare - dt * 2.5);
     const beat = 0.85 + 0.15 * Math.sin(time * 2.6), k = beat + 1.6 * chest.flare + 0.5 * Math.min(1, jet.thrust);
     const s = root.scale.x;
-    chest.ring.emissiveIntensity = 1.5 * k;
-    chest.mid.emissiveIntensity = 2.2 * k;
-    chest.halo.opacity = 0.3 * beat + 0.5 * chest.flare;
+    chest.ring.emissiveIntensity = 1.35 * k;
+    chest.mid.emissiveIntensity = 1.9 * k;
+    chest.halo.opacity = 0.12 * beat + 0.5 * chest.flare;
+    if (chest.arcs) chest.arcs.emissiveIntensity = 1.0 + 0.45 * Math.sin(time * 2.6) + 2.2 * chest.flare + 0.7 * Math.min(1, jet.thrust);
+    // (it turns, faster the more is asked of it; its iris a little the other way)
+    chest.rotor.rotation.z = (chest.rotor.rotation.z - dt * (0.55 + 3.2 * Math.min(1, jet.thrust) + 7 * chest.flare)) % TAU;
+    chest.eye.rotation.z = (chest.eye.rotation.z + dt * (0.16 + 1.8 * chest.flare)) % TAU;
     // (its light on the plates round it: as far as the body is big, gone with the body)
     chest.light.distance = 2.2 * modelH * s;
     chest.light.intensity = 0.6 * k * s * s * (1 - shared.uDissolve.value);
@@ -7349,7 +7639,8 @@ export async function start({ reduced = false } = {}) {
       const n = Math.max(1, Math.ceil(dt * 120)), h = dt / n;
       for (let k = 0; k < n; k++) { m.turnV += (want - m.turn) * 58 * h; m.turnV *= 1 - 13 * h; m.turn += m.turnV * h; }
       const away = 0.5 + 0.5 * Math.cos(m.turn); // (its back to us: 1)
-      g.position.set(S.x * modelH, (BODY_C + S.y) * modelH, S.z * modelH);
+      const room = 1 + (G.gain && G.gain.on && G.gain.key !== 'agents' ? 1.2 * smooth(G.gain.k) : 0); // (room for what it is taking)
+      g.position.set(S.x * room * modelH, (BODY_C + S.y) * modelH, S.z * modelH);
       g.rotation.set(tiltA * away - 0.12 * (1 - away) + 0.05 * Math.sin(time * 1.9 + i * 2.4), pivot.rotation.y + m.turn, -0.7 * (G.roll || 0) - clamp(S.vx * 0.16, -0.5, 0.5) + 0.05 * Math.sin(time * 1.3 + i * 1.7));
       g.scale.setScalar(MATE * (0.55 + 0.45 * smooth(clamp01(S.k))));
       if (visor.eyes[0]) { m.eyes.scale.y = visor.eyes[0].scale.y; m.eyes.position.y = visor.eyes[0].position.y; }
@@ -7769,6 +8060,7 @@ export async function start({ reduced = false } = {}) {
     stepJet(dt);
     stepMates(dt);
     stepEvo(dt);
+    stepGain(dt);
     stepHit(dt);
     stepDust(dt);
     stepMotes(dt, Math.max(air, level), level);
@@ -7873,7 +8165,7 @@ function abyssalize(source, shared) {
         varying float vWear;
         varying vec3 vObj;
         uniform float uEnvK; uniform float uEnvTop; uniform vec3 uWear; uniform float uWearK;
-        uniform vec4 uNeu; uniform float uNeuK; uniform vec2 uStrip; uniform vec4 uBlow[3]; uniform vec4 uHurt;
+        uniform vec4 uNeu; uniform float uNeuK; uniform vec2 uStrip; uniform vec4 uGain; uniform float uGainK; uniform vec4 uBlow[3]; uniform vec4 uHurt;
         uniform vec4 uOcc[${N_OCC}];
         uniform float uDissolve; uniform float uTime; uniform float uNoiseScale; uniform float uHeight;
         uniform vec3 uRim; uniform vec3 uEdge; uniform float uRimK;
@@ -8005,6 +8297,15 @@ function abyssalize(source, shared) {
             diffuseColor.rgb *= 1.0 - 0.75 * smoothstep(0.095, 0.035, e) * smoothstep(3.0, 2.0, t);
             totalEmissiveRadiance += (mix(vec3(1.0, 0.14, 0.03), vec3(1.0, 0.72, 0.40), cool) * (lip * 2.6 + hole * 2.2 * exp(-t * 3.2) + crack * smoothstep(0.14, 0.03, d) * 1.3) * cool + vec3(1.0, 0.30, 0.16) * run * 0.9) * smoothstep(3.0, 2.2, t);
           }
+        }
+        if (uGainK > 0.003) {
+          // Something new on it, and all of it knows: a wave from there, out over every plate, along
+          // their edges first; behind it the paths it took cool down.
+          float d = distance(vDPos, uGain.xyz) / uHeight, w = d - uGain.w;
+          float front = exp(-pow(w * 24.0, 2.0)), wake = smoothstep(0.02, -0.02, w) * exp(w * 5.5);
+          vec3 q = vDPos * uNoiseScale * 0.9;
+          float path = smoothstep(0.075, 0.0, abs(aNoise(q * 1.15 + 5.0) - 0.5));
+          totalEmissiveRadiance += uGainK * (vec3(0.62, 1.0, 0.93) * front * (0.30 + 1.5 * vWear + 0.8 * aRim) + vec3(0.12, 0.90, 0.74) * wake * (0.95 * vWear + 0.55 * path + 0.30 * aRim));
         }
         if (uStrip.x > 0.003) {
           // (lit by it all round as it goes by; under it, the seams cool down again)

@@ -304,6 +304,7 @@ export function createDuel({ space, host, hear, on }) {
   // (how it is fought, at the foot of it, for so long)
   function tip(html, t) { tipEl.innerHTML = html; tipEl.classList.add('is-on'); H.tip = t; H.run = 0; }
   // (all that was being said: it no longer matters)
+  const busy = () => H.tip > 0 && !H.run;
   function hush() { callEl.classList.remove('is-on'); tipEl.classList.remove('is-on'); H.call = H.tip = 0; }
   const dark = (on1) => el.classList.toggle('is-dark', on1);
   const sidesEl = el.querySelector('.duel-sides'), sideKeys = [...sidesEl.children];
@@ -398,6 +399,8 @@ export function createDuel({ space, host, hear, on }) {
         if (f.kind === 'boss') { if (load > 0.01) put(5, x, y, r * 1.5 + 40, r * (1.35 - 0.35 * load), load, 0, RED, k * 0.9); continue; }
         const s = clamp(r, 15, 120), mine = f === I.lock, bare = f.mode === 'spent' ? 1 : 0;
         put(0, x, y, s + 4, s, Math.max(6, s * 0.34), mine || bare ? 1.0 : 0.75, bare ? HOT : RED, k * (mine || bare ? 1 : 0.72));
+        // (the one he holds in his sight: a second frame closes in on it till it is known, and stays)
+        if (mine && I.spec > 0.02) put(0, x, y, s * (2.1 - 0.88 * smooth(I.spec)) + 6, s * (2.1 - 0.88 * smooth(I.spec)), Math.max(4, s * (I.spec > 0.99 ? 0.62 : 0.24)), 1, TEAL, k * (I.spec > 0.99 ? 1 : 0.35 + 0.5 * I.spec));
         put(1, x, y + s + 9, Math.max(17, s * 0.7) + 4, Math.max(17, s * 0.7), share, T.trail, RED, k);
         if (load) put(5, x, y, s * 1.9 + 6, s * (1.55 - 0.4 * load), load, 0, RED, k * 0.8);
       } else {
@@ -451,9 +454,9 @@ export function createDuel({ space, host, hear, on }) {
         off3.subVectors(o.p, I.at);
         const q = off3.length() || 1, x = off3.dot(I.R) / q, y = off3.dot(I.U) / q, hid = p3.z < 1;
         const to = hid || Math.hypot(x, y) > 0.35 ? Math.atan2(-y + (hid ? 0.3 : 0), x) : Math.atan2((0.5 - p3.y * 0.5) * I.h - ry, (p3.x * 0.5 + 0.5) * I.w - rx);
-        const u = 1 - clamp01(o.due / Math.min(1.2, o.T)), hot = o.due < 0.62 ? 1 : 0, r = I.touch ? base * (2.75 - 0.5 * smooth(u)) : Math.max(base * 1.25 + 44, 168 + 30) + 58 * (1 - smooth(u)); // (outside of what says which way to go)
+        const u = 1 - clamp01(o.due / Math.min(1.2, o.T)), hot = o.due < G.cue ? 1 : 0, r = I.touch ? base * (2.75 - 0.5 * smooth(u)) : Math.max(base * 1.25 + 44, 168 + 30) + 58 * (1 - smooth(u)); // (outside of what says which way to go)
         put(8, rx, ry, r + 16, to, r, u, hot ? HOT : RED, seenK * clamp01(u * 5) * (hot ? 1 : 0.8));
-        if (hot && o.due > 0) now = Math.max(now, 1 - o.due / 0.62);
+        if (hot && o.due > 0) now = Math.max(now, 1 - o.due / G.cue);
       }
       if (now > 0) put(9, rx, ry, base * 1.25 + 60, base * 1.25, now, 0, HOT, seenK * (I.slip ? 0 : 1) * clamp01(now * 9) * (0.86 + 0.14 * Math.sin(clock.value * 40)));
     }
@@ -490,5 +493,5 @@ export function createDuel({ space, host, hear, on }) {
       space.inlay(P);
     }
   }
-  return { el, step, paint, call, hush, tip, streak, felled, dark, end, blow, landed, gained, get k() { return H.k; }, dbg: { H, life, boss, box } };
+  return { el, step, paint, call, hush, tip, busy, streak, felled, dark, end, blow, landed, gained, get k() { return H.k; }, dbg: { H, life, boss, box } };
 }

@@ -14,7 +14,7 @@ const smooth = (x) => { x = clamp01(x); return x * x * (3 - 2 * x); };
 const ramp = (x, a, b) => smooth((x - a) / (b - a));
 
 // (what its card says: with a mouse, and by touch)
-export const CORE = { key: 'core', name: 'Modelo de fundação', special: true, say: ['O núcleo do peito concentra tudo o que ele aprendeu. Segure o botão direito do mouse para carregar e solte.', 'O núcleo do peito concentra tudo o que ele aprendeu. Segure o botão novo para carregar e solte.'] };
+export const CORE = { key: 'core', special: true }; // (its name, and what it was: flight-career.js)
 // How far the wave goes, and how long that takes it (s): slowly off, so that what is near is
 // seen to go first, and then the rest, faster and faster.
 export const WAVE = { far: 1950, T: 1.5, bend: 1.32, stay: 0.7 };
