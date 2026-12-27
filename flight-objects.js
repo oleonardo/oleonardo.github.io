@@ -1410,7 +1410,7 @@ export function createObjects({ space, voyage, view, low }) {
     // (the last beat goes up with the page, as it is)
     const beat = (i) => (C) => (going || C.s > 5.5 && C.s < 11.2 ? (going ? 1 : 1 - ramp(Math.abs(C.b - i), 0.1, 0.6)) : 0);
     Object.assign(spots, { hero: (C) => ((going || C.s < 0.97) && !C.aside && !(door && door.D.open()) ? 1 : 0), vision: beat(0), seat: beat(4), contact: (C) => (!typing && (going || C.s > 10.05) ? 1 : 0), story: (C) => (C.s > 0.02 && C.s < 4.9 ? 1 : 0), years: (C) => (going && !C.aside ? 1 : 0), orbit: (C) => (C.s > 5.55 && C.s < 11.2 ? 1 : 0) });
-    spots.work = (C) => (C.s > 4.6 && C.s < 5.36 && groups.work.matches('.is-live.is-pinned:not(.is-away)') && !(C.free && view.tall) ? 1 - ramp(C.s - 5, 0.02, 0.34) : 0); // (on a phone their row is the help's, in the air)
+    spots.work = (C) => (C.s > 4.6 && C.s < 5.36 && groups.work.matches('.is-live.is-pinned:not(.is-away)') && !(C.free && (view.tall || view.w <= 1024)) ? 1 - ramp(C.s - 5, 0.02, 0.34) : 0); // (in a narrow window their row is the help's, in the air: see style.css, .is-flying .flight-bar)
     groups.work = dom.work;
     // (and the ship's own: to fly it, to come down; they go with no part of the page)
     Object.assign(spots, { ship: (C) => C.keys, help: (C) => C.help, offer: (C) => C.offer, dock: (C) => ramp(C.dock, 0.5, 1) });

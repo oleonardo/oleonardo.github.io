@@ -22,7 +22,7 @@
 // lands.
 import * as THREE from 'three';
 import { createSpace } from './flight-scene.js';
-import { createVoyage, WORLDS, GATE, SUN, START, HOME, GOV, MOON, TRACK, ARENA } from './flight-map.js';
+import { createVoyage, WORLDS, GATE, SUN, START, HOME, GOV, MOON, TRACK, ARENA, WIDE } from './flight-map.js';
 import { createChart, createControls, wholeRoad, ringsOf, upThere, behind, SOLID } from './flight-free.js';
 import { createObjects } from './flight-objects.js';
 import { createAid } from './flight-aid.js';
@@ -59,14 +59,17 @@ const FLY = {
   cruise: 130, boost: 320, // by hand (units/s)
   turn: 1.35, climb: 1.25, // (rad/s, the stick all the way)
   dive: 1.5, lift: 0.42, rise: 1.7, // into a world, down to its clouds; up into them again, and back out (s)
-  near: 4.7, // from this many radii its card is up
+  near: 5.0, // from this many radii its card is up
   touch: 1.55, // flown into, from this many
-  drive: 215, // along the road, to the next place
-  far: 4.7, // out in the open, that much faster than near anything
-  stray: 2000, // this far off the road it is brought back
+  drive: 225, // along the road, to the next place
+  far: 5.4, // out in the open, that much faster than near anything
+  room: [170, 1450], // and that open it is: with the nearest place this near, and this far off
+  swift: 0.72, // (and that much of it at full boost, which is as good as flat out as it is)
+  stop: [0.42, 0.62], // (it is as good as there so long before it is, s, by hand and at full boost: it comes in at a pace to stop at)
+  stray: 2900, // this far off the road it is brought back
   wait: 0.55, // out of the timeline, before it sets off (s)
   // by thumb, or by the leaning of the phone (let: let go of, how long till it lands, s)
-  soft: { cruise: 112, boost: 250, turn: 0.95, climb: 0.66, far: 3.5, let: 2.4 },
+  soft: { cruise: 112, boost: 250, turn: 0.95, climb: 0.66, far: 5.4, let: 2.4 },
 };
 // The brake: its boots go out, it flies on for a moment with nothing (cut, s), and then it is
 // its hands that stop it, as fast as they push (w, rad/s: from a cruise, from flat out).
@@ -254,7 +257,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     const C = curve(ship.p, d0, S.p, c.clone());
     C.i = i;
     C.t = 0;
-    C.T = L < 40 ? 1.1 : clamp(1.7 + L / 560, 1.8, 4.8);
+    C.T = L < 40 ? 1.1 : clamp(1.7 + L / 690, 1.8, 6);
     // (at the pace it was going: come at fast, it is sooner there)
     const go = 3 * Math.max(1, C.c0.distanceTo(C.c1));
     if (ship.speed > 25) C.T = Math.max(0.85, Math.min(C.T, (2.6 * go) / ship.speed));
@@ -814,10 +817,10 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // in the way the view looks, where that is not a long way round, and down on to it
     const d1 = way.clone();
     if (!H.back) d1.lerp(fw, 0.8 * ramp(way.dot(fw), -0.55, 0.35)).addScaledVector(up3, -0.28).normalize();
-    const C = { c0: from, c1: from.clone().addScaledVector(way, L * 0.3).addScaledVector(up3, m < 20 ? Math.min(6, L * 0.12) : 0), c2: end3.clone().addScaledVector(d1, -Math.min(L * 0.34, 160)), c3: end3.clone() };
+    const C = { c0: from, c1: from.clone().addScaledVector(way, L * 0.3).addScaledVector(up3, m < 20 ? Math.min(6, L * 0.12) : 0), c2: end3.clone().addScaledVector(d1, -Math.min(L * 0.34, 230)), c3: end3.clone() };
     if (!H.back && off > -0.2) C.c1.addScaledVector(R, (Math.abs(ship.lean) > 0.2 ? Math.sign(ship.lean) : Math.sign(way.dot(R)) || 1) * ramp(off, -0.2, 0.7) * clamp(L * 0.35, 10, 140));
     const turn = Math.abs(wrapPi(yaw1 - cam.yaw));
-    H.T = Math.max(clamp(1.5 + L / 430 + m / 900 + 0.8 * Math.max(0, off), 1.7, 5.4), 1.4 + 0.68 * turn);
+    H.T = Math.max(clamp(1.5 + Math.min(L, 1100) / 430 + Math.max(0, L - 1100) / 1000 + m / 900 + 0.8 * Math.max(0, off), 1.7, 7), 1.4 + 0.68 * turn);
     H.lead = mix(0.42, 0.2, clamp01(turn / 2.4));
     H.turns = !H.back && off > 0.4 && m > 60;
     H.path = (u, o) => bez(C, along(u), o).addScaledVector(v0, H.T * coast(u));
@@ -1046,7 +1049,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     L.ask = !o ? 'Ir ao núcleo' : track.count ? `Ir à argola ${o.i + 1}` : 'Ir à largada';
     L.going = !o ? 'Indo ao núcleo' : track.count ? `Indo à argola ${o.i + 1}` : 'Indo à largada do circuito';
     L.at = L.d < 30 && a.copy(L.dir).dot(aim(ship.yaw, ship.pitch, b)) > 0.8;
-    L.open = !nova.has && !core1.got && !relics.taking && !weather.taking && (track.near < 3200 || gifts.has.size >= 5);
+    L.open = !nova.has && !core1.got && !relics.taking && !weather.taking && (track.near < 3200 * WIDE || gifts.has.size >= 5);
   }
   // (there: from rest)
   function lined(q) {
@@ -1081,26 +1084,26 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       let best = 1e9;
       for (const q of around) {
         if (q.left) continue;
-        const d = a.subVectors(q.c, ship.p).length(), ang = Math.acos(clamp(a.dot(F) / Math.max(d, 1e-3), -1, 1)), k = ang / 0.6 + d / 2600 - (q === aid.o ? 0.25 : 0);
-        if (ang > 0.6 || d > 4600 || k >= best || behind(ship.p, q.c)) continue;
+        const d = a.subVectors(q.c, ship.p).length(), ang = Math.acos(clamp(a.dot(F) / Math.max(d, 1e-3), -1, 1)), k = ang / 0.6 + d / (2600 * WIDE) - (q === aid.o ? 0.25 : 0);
+        if (ang > 0.6 || d > 4600 * WIDE || k >= best || behind(ship.p, q.c)) continue;
         best = k;
         o = q;
       }
       // (looked at, more or less, it comes before what is behind it; and right by it, whichever way it looks)
       if (lined1) {
         const d = a.subVectors(L.c, ship.p).length(), ang = Math.min(Math.acos(clamp(a.dot(F) / Math.max(d, 1e-3), -1, 1)), Math.acos(clamp(b.subVectors(track.point, ship.p).normalize().dot(F), -1, 1)));
-        if ((ang < 0.7 && ang / 0.6 + d / 2600 - (aid.o === L ? 0.75 : 0.5) < best && !behind(ship.p, L.c)) || (track.near < 1200 && d < 1.3 * out.d)) o = L;
+        if ((ang < 0.7 && ang / 0.6 + d / (2600 * WIDE) - (aid.o === L ? 0.75 : 0.5) < best && !behind(ship.p, L.c)) || (track.near < 1200 && d < 1.3 * out.d)) o = L;
       }
       if (!zone1.at) {
         // (as large as it is: to the side of it that is the nearer)
         const d = a.subVectors(ARENA.c, ship.p).length(), ang = Math.max(0, Math.acos(clamp(a.dot(F) / Math.max(d, 1e-3), -1, 1)) - 0.85 * Math.asin(Math.min(1, ARENA.r / d)));
-        if (ang < 0.6 && d < 6000 && ang / 0.6 + (d - ARENA.r) / 3400 - (aid.o === zone1 ? 0.25 : 0) < best && !behind(ship.p, ARENA.c)) o = zone1;
+        if (ang < 0.6 && d < 6000 * WIDE && ang / 0.6 + (d - ARENA.r) / (3400 * WIDE) - (aid.o === zone1 ? 0.25 : 0) < best && !behind(ship.p, ARENA.c)) o = zone1;
       }
     }
     // (just off the contact, its back to it, and looking right at the zone: that is where it means to go)
     if (o && near < 0 && o === out.near && !zone1.at && a.subVectors(o.c, ship.p).length() > 60 && a.normalize().dot(F) < 0.2) {
       const d = b.subVectors(ARENA.c, ship.p).length();
-      if (d < 4600 && Math.acos(clamp(b.dot(F) / Math.max(d, 1e-3), -1, 1)) < 0.75 * Math.asin(Math.min(1, ARENA.r / d)) && !behind(ship.p, ARENA.c)) o = zone1;
+      if (d < 4600 * WIDE && Math.acos(clamp(b.dot(F) / Math.max(d, 1e-3), -1, 1)) < 0.75 * Math.asin(Math.min(1, ARENA.r / d)) && !behind(ship.p, ARENA.c)) o = zone1;
     }
     if (!o) { o = chart.nearest(ship.p, out.here); back = true; }
     back = back || o === out.start;
@@ -1258,10 +1261,12 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     }
     // (the farther from everything the faster: the way between the areas is a long one; and it is
     // what is ahead that slows it, not what it has left behind)
+    // (and it knows it has to stop: at pace, what is ahead is that much nearer)
     let clear = 1e9;
-    for (const o of chart.places) clear = Math.min(clear, o.d + 760 * ramp(-a.subVectors(o.c, ship.p).normalize().dot(F), -0.45, 0.2) + (o.world && o.i === out.face && out.low < 0.9 ? 420 * ramp(out.away, 0.3, 1.6) : 0));
-    for (const S of SOLID) { const d = a.subVectors(S.c, ship.p).length(); clear = Math.min(clear, d - S.r + 760 * ramp(-a.dot(F) / d, 0.1, 0.6)); }
-    clear = Math.min(clear, VESSEL.d + 760 * ramp(-a.subVectors(VESSEL.c, ship.p).normalize().dot(F), -0.45, 0.2));
+    const [near0, open0] = FLY.room, BACK = open0 * 0.88, soon = Math.max(0, ship.speed - G.cruise) * FLY.stop[fast ? 1 : 0];
+    for (const o of chart.places) clear = Math.min(clear, o.d + BACK * ramp(-a.subVectors(o.c, ship.p).normalize().dot(F), -0.45, 0.2) + (o.world && o.i === out.face && out.low < 0.9 ? 700 * ramp(out.away, 0.3, 1.6) : 0));
+    for (const S of SOLID) { const d = a.subVectors(S.c, ship.p).length(); clear = Math.min(clear, d - S.r + BACK * ramp(-a.dot(F) / d, 0.1, 0.6)); }
+    clear = Math.min(clear, VESSEL.d + BACK * ramp(-a.subVectors(VESSEL.c, ship.p).normalize().dot(F), -0.45, 0.2));
     // (nor so fast by what there is to be found that it is missed)
     if (!course) for (const C of relics.cores) if (!C.got && !C.hid) clear = Math.min(clear, C.d + 60);
     if (!course) clear = Math.min(clear, track.near * 0.8);
@@ -1269,11 +1274,16 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (!course) clear = Math.min(clear, Math.max(188, dA - ARENA.r - 30));
     // (and a course to the other side of the gate goes through it: ax, how far off its plane that is)
     const ax = course ? a.subVectors(ship.p, GATE.c).dot(GATE.n) : 0, thro = course && ax * b.subVectors(course.pts[course.pts.length - 1], GATE.c).dot(GATE.n) < 0;
-    if (thro) clear = Math.min(clear, (a.length() - 260) * 0.6);
+    if (thro) clear = Math.min(clear, a.length() - 260);
     // (and through the weather at a pace to be in it)
-    if (!course) for (const Z of weather.zones) clear = Math.min(clear, Math.max(soft ? 330 : 180, Z.d - Z.r * 0.95));
+    // (that is on the way in, to what it has in its middle. On the way out of it, that much freer; the
+    // more so once there is nothing left to be found there)
+    if (!course) for (const Z of weather.zones) {
+      const off = ramp(a.subVectors(ship.p, Z.c).dot(F) / Math.max(Z.d, 1), 0.05, 0.6) * ramp(Z.d, 40, 260), go1 = Z.got ? 860 : 480;
+      clear = Math.min(clear, Math.max(mix(Z.got ? 420 : soft ? 360 : Z.r * 0.42, go1, off), Z.d - Z.r * 0.95 + go1 * off));
+    }
     // (out of the gate it opens up little by little)
-    const open = mix(1, G.far || FLY.far, ramp(clear, 190, 860) * ramp(clock - passedAt, 0, 1.6)), swift = grown('wings') && !course ? (soft ? 1.18 : 1.3) : 1;
+    const open = mix(1, fast ? mix(1, G.far, FLY.swift) : G.far, ramp(clear - soon, near0, open0) * ramp(clock - passedAt, 0, 1.6)), swift = grown('wings') && !course ? (soft ? 1.18 : 1.3) : 1;
     let want = key.brake ? 0 : go || glides ? (fast ? G.boost : course ? FLY.drive : G.cruise) * open * swift : 0;
     // (there it comes, the last of them: it hangs back to see)
     if (inThere && G9.boss && G9.boss.mode === 'rise') want *= mix(1, 0.32, ramp(G9.boss.t, 0, 0.6) * (1 - ramp(G9.boss.t, 4.4, 5.2)));
@@ -1306,7 +1316,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (course) {
       const C = course, end = C.pts[C.pts.length - 1], rest = ship.p.distanceTo(end);
       // (one from another area: once the page is there, and it is not to come in faster than it can stop)
-      if (C.late ? (Math.abs(s - C.to.s) < 0.05 && (rest < 60 + ship.speed * 0.5 || ship.speed < 480)) || C.t > 4 : rest < 34 + ship.speed * 0.4 || C.t > 16) { land(C.to); return; }
+      if (C.late ? (Math.abs(s - C.to.s) < 0.05 && (rest < 60 + ship.speed * 0.5 || ship.speed < 480)) || C.t > 6 : rest < 34 + ship.speed * 0.4 || C.t > 22) { land(C.to); return; }
       while (C.k < C.pts.length - 1 && C.pts[C.k].distanceTo(ship.p) < 24 + ship.speed * 0.26) C.k++;
       // (it looks past the post it is coming to, over to the next)
       const reach = 24 + ship.speed * 0.26, k1 = Math.min(C.k + 1, C.pts.length - 1);
@@ -1315,7 +1325,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       if (thro) {
         // (as far ahead on that line as it takes to come round to it without swinging over)
         const d = b.subVectors(ship.p, GATE.c).length(), on = ax - Math.sign(ax) * (80 + ship.speed * 0.9);
-        a.lerp(b.copy(GATE.c).addScaledVector(GATE.n, on).sub(ship.p), 1 - ramp(d, 1500, 2300));
+        a.lerp(b.copy(GATE.c).addScaledVector(GATE.n, on).sub(ship.p), 1 - ramp(d, 1700, 2900));
       }
       const dy = wrapPi(yawOf(a) - ship.yaw), dp = pitchOf(a) - ship.pitch, firm = thro ? 5 : 3;
       yv = clamp(dy * firm, -2.4, 2.4);
@@ -1323,7 +1333,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       // (at full tilt it takes a way to slow down: that much sooner)
       want = Math.min(want * mix(1, 1.6, ramp(rest, 420, 1100)), 70 + Math.max(0, rest - 0.9 * Math.max(0, ship.speed - 500)) * 1.3) * mix(1, 0.3, ramp(Math.hypot(dy, dp), 0.45, 1.5));
     }
-    pull(ship, 'speed', pace1, want, want > ship.speed ? (thrown ? 11 : fast ? 5.2 : 4.4) : key.brake ? mix(0.8, mix(BRAKE.w[0], BRAKE.w[1], ramp(brk.from, 220, 900)), brk.jet) : loads ? 3.4 : soft && !course ? 4.4 : 2.8, 1, dt);
+    pull(ship, 'speed', pace1, want, want > ship.speed ? (thrown ? 11 : mix(fast ? 5.2 : 4.4, fast ? 3.4 : 2.9, ramp(want, 240, 700))) : key.brake ? mix(0.8, mix(BRAKE.w[0], BRAKE.w[1], ramp(brk.from, 220, 900)), brk.jet) : loads ? 3.4 : soft && !course ? 4.4 : 2.8, 1, dt);
     if (ship.speed < 0) ship.speed = pace1.speed = 0;
     ship.lean = mx;
     if (fast && !wasFast && !course && ship.speed > 40) whirl(3);
@@ -1331,12 +1341,12 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
 
     // The nose: where the stick says; left alone, it levels on whatever it is heading for.
     aim(ship.yaw, ship.pitch, F);
-    let to = null, best = 0.8;
+    let to = null, best = 0.8, rank = 0.8;
     if (!course && !inThere) for (const o of heads) {
       if (o.world && o.i === out.face) continue;
       if ((soft || o.ship) && o === out.start) continue;
-      const d = a.subVectors(o.c, ship.p).length(), k = a.divideScalar(d).dot(F), as = soft && k > 0.8 ? Math.max(0.8, k - 0.12 * Math.min(1, d / 5000)) : k; // (of two in line, the nearer)
-      if (as > best) { best = as; to = o; }
+      const d = a.subVectors(o.c, ship.p).length(), k = a.divideScalar(d).dot(F), as = k > 0.8 ? Math.max(0.8, k - (soft ? 0.12 : 0.06) * Math.min(1, d / (5000 * WIDE))) : k; // (of two in line, the nearer)
+      if (as > rank) { rank = as; best = soft ? as : k; to = o; }
     }
     // (and a core, near enough and about ahead, before any place that is behind it)
     if (!course) for (const o of relics.cores) {
@@ -1639,10 +1649,10 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     const o = { p: new V3(), q: new THREE.Quaternion(), fov: 50 }, p = new V3(), d = new V3();
     if (dir > 0) {
       const to = chart.at(6);
-      for (let u = 0.2; u < 0.9; u += 0.02) { voyage.cross(mix(voyage.AT, 1, u), gate, o); p.copy(o.p); if (p.distanceTo(to.c) < 700) break; }
+      for (let u = 0.2; u < 0.9; u += 0.02) { voyage.cross(mix(voyage.AT, 1, u), gate, o); p.copy(o.p); if (p.distanceTo(to.c) < 700 * WIDE) break; }
       d.subVectors(to.c, p).normalize();
     } else {
-      for (let u = 0.96; u > 0.3; u -= 0.02) { gate(u, p); if (p.distanceTo(GATE.c) > 560) { gate(u - 0.05, d); break; } }
+      for (let u = 0.96; u > 0.3; u -= 0.02) { gate(u, p); if (p.distanceTo(GATE.c) > 560 * WIDE) { gate(u - 0.05, d); break; } }
       d.sub(p).normalize();
     }
     return { p, d };
@@ -3181,7 +3191,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     const pace = dt > 1e-4 ? E.was.distanceTo(E.p) / dt : 0, away = a.subVectors(E.p, E.was).applyQuaternion(qi.copy(lens.q).invert()).z;
     E.was.copy(E.p);
     // (its pace is the scroll's: calm, flat out, or back the way it came)
-    E.v += (clamp(fresh || pace > 4000 ? 0 : pace, 0, 190) * smooth((5 - s) / 0.12) - E.v) * damp(5, dt);
+    E.v += (clamp(fresh || pace > 4000 * WIDE ? 0 : pace, 0, 190) * smooth((5 - s) / 0.12) - E.v) * damp(5, dt);
     if (pace > 12) E.back += ((away > 0 ? 1 : 0) - E.back) * damp(6, dt); else E.back += (0 - E.back) * damp(3, dt);
     E.rest = r * (1 - 0.8 * smooth(E.v / 120));
     if (dt > 1e-4) E.roll += (clamp(((x - E.dx) / dt) * 0.9, -0.55, 0.55) - E.roll) * damp(5, dt);
@@ -3642,7 +3652,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       // flown through, the core itself)
       if (o.relic && o.relic.special) {
         // (nor over the cradle as that opens: there is that to look at)
-        o.off = (o.relic.got && !track.lap) || (!nova.has && track.end.t >= 0 && track.end.t < BLOOM + 0.6) || relics.taking || weather.taking || (track.near > 3200 && gifts.has.size < 5 && aid.o !== line1);
+        o.off = (o.relic.got && !track.lap) || (!nova.has && track.end.t >= 0 && track.end.t < BLOOM + 0.6) || relics.taking || weather.taking || (track.near > 3200 * WIDE && gifts.has.size < 5 && aid.o !== line1);
         o.points = !o.off;
         o.r = track.next ? track.next.r * 1.25 : 9;
         call(o, !track.next ? 'Núcleo central' : track.count ? `Argola ${track.next.i + 1}` : track.name);
@@ -3650,13 +3660,13 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       }
       if (o.relic) { const C = o.relic, sees = o.reach ? C === sky2 : got('search') && C === gifts.near; o.off = C.got || relics.taking || weather.taking || (C.d > (o.reach || 900) && !sees); o.points = !o.off && (!o.reach || sees); continue; }
       // (the end of the map: from the page's own end, and from over AI Governada, and wherever it is near)
-      if (o.zone) { const d = ship.p.distanceTo(ARENA.c); o.off = fight.on || d < ARENA.r + 170 || (d > 6200 && at1 < 4) || weather.taking || relics.taking; o.points = !o.off; if (!o.foe !== fight.won) { o.foe = !fight.won; o.el.classList.toggle('is-foe', o.foe); } call(o, fight.won ? 'Zona sob controle' : o.name); continue; }
-      if (!o.place) { o.off = Math.min(best.projetos.place.d, best['ai-governada'].place.d) > 2200; call(o, 'Portal'); continue; }
+      if (o.zone) { const d = ship.p.distanceTo(ARENA.c); o.off = fight.on || d < ARENA.r + 170 || (d > 6200 * WIDE && at1 < 4) || weather.taking || relics.taking; o.points = !o.off; if (!o.foe !== fight.won) { o.foe = !fight.won; o.el.classList.toggle('is-foe', o.foe); } call(o, fight.won ? 'Zona sob controle' : o.name); continue; }
+      if (!o.place) { o.off = Math.min(best.projetos.place.d, best['ai-governada'].place.d) > 2200 * WIDE; call(o, 'Portal'); continue; }
       // (the ship: seen from a good way off; by who has something to give back, pointed to)
-      if (o.place.ship && o.place !== aid.o) { o.off = VESSEL.left || VESSEL.d > (carried() ? 3400 : 1700); o.points = !o.off && carried() > 0; continue; }
+      if (o.place.ship && o.place !== aid.o) { o.off = VESSEL.left || VESSEL.d > (carried() ? 3800 : 2400); o.points = !o.off && carried() > 0; continue; }
       // (the one E goes to is always marked, by its own name)
       if (o.place === aid.o) { o.off = false; o.points = true; call(o, o.name, o.n); continue; }
-      const B = best[o.place.id], far = !!AREA[o.place.id] && B.place.d > 1100, by1 = Math.abs(AREAS.indexOf(o.place.id) - at1);
+      const B = best[o.place.id], far = !!AREA[o.place.id] && B.place.d > 1100 * WIDE, by1 = Math.abs(AREAS.indexOf(o.place.id) - at1);
       o.off = by1 > 1 || (far && B !== o);
       call(o, far ? AREA[o.place.id] : o.name, far ? '' : o.n);
       if (!o.off && B === o && by1 === 1) o.points = true;
@@ -4017,7 +4027,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (!fight.on) {
       if (d > ARENA.r + 50) fight.left = false;
       // (come near by hand: told what it is, before it is in there)
-      if (d > ARENA.r + 1500) fight.told = false; else if (!fight.told && !fight.left && !course && d < ARENA.r + 900 && !note) { fight.told = true; const t = fight.warn(); note = { t, till: clock + 7 }; }
+      if (d > ARENA.r + 1500 * WIDE) fight.told = false; else if (!fight.told && !fight.left && !course && d < ARENA.r + 1000 && !note) { fight.told = true; const t = fight.warn(); note = { t, till: clock + 7 }; }
       if (d < ARENA.r - 8 && !fight.left && !course && !pass && !weather.taking && !relics.taking) { arena.rippleNet(ship.p); enterFight(); }
       return;
     }

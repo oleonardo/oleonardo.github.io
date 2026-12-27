@@ -27,11 +27,14 @@ const mix = (a, b, k) => a + (b - a) * k;
 // c, r: where, how far out; up: the way it stands (the storm's axle; the wind's is where it
 // blows to); eye: the still of its middle, of r
 // (none of them is on the way from one place to the next: each is a turn off it, seen from there
-// and flown to on purpose, twice as far from the road as it is wide)
+// and flown to on purpose, twice as far from the road as it is wide. But each is a way round, too:
+// out from one place in a long bend, through it, and on in the same bend to the place after the next.
+// The fog by the road of the years; the storm on the right, from the first world to the third; the
+// wind on the left, from the second to the fourth, and it blows that way)
 export const SKIES = [
-  { ...stage('neural'), where: 'Tempestade de íons', c: new V3(2300, 430, -2150), r: 760, up: new V3(-0.10, 0.87, 0.48).normalize(), eye: 0.2 },
-  { ...stage('wings'), where: 'Vento solar', c: new V3(2250, 400, -5050), r: 720, up: new V3(-0.62, 0.10, 0.78).normalize(), eye: 0.16 },
-  { ...stage('gen'), where: 'Névoa de ruído', c: new V3(1950, 400, 2000), r: 640, up: new V3(0, 1, 0), eye: 0.24 },
+  { ...stage('neural'), where: 'Tempestade de íons', c: new V3(2850, 500, -3890), r: 760, up: new V3(-0.10, 0.87, 0.48).normalize(), eye: 0.2 },
+  { ...stage('wings'), where: 'Vento solar', c: new V3(-2760, 430, -5900), r: 720, up: new V3(-0.34, 0.08, -0.94).normalize(), eye: 0.16 },
+  { ...stage('gen'), where: 'Névoa de ruído', c: new V3(2600, 460, 2480), r: 640, up: new V3(0, 1, 0), eye: 0.24 },
 ];
 
 // ---------------------------------------------------------------------------

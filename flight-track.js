@@ -406,7 +406,7 @@ export function createTrack({ scene, time, low, kit, relics }) {
     const seen = show < 3600;
     for (const o of rings) o.g.visible = seen;
     cradle.visible = seen;
-    dashes.visible = seen && S.on > 0 && show < 2600;
+    dashes.visible = seen && S.on > 0 && show < 3900;
     if (!seen && end.t < 0) { api.near = 1e9; for (const o of rings) api.near = Math.min(api.near, o.p.distanceTo(ship.p)); api.next = choose(ship, S.F); api.point.copy(api.next ? api.next.p : E.p); return; }
     if (api.lap && api.near > 1500) set(true, true); // (left off)
     U1.uAspect.value = S.aspect;
@@ -432,7 +432,7 @@ export function createTrack({ scene, time, low, kit, relics }) {
       o.t += dt;
       if (o.V.uT.value >= 0) o.V.uT.value = Math.min(9, o.V.uT.value + dt);
       o.V.uNext.value += ((is ? 1 : 0) - o.V.uNext.value) * damp(5, dt);
-      o.V.uOn.value = 1 - ramp(d, 1500, 2600);
+      o.V.uOn.value = 1 - ramp(d, 2100, 3900);
       o.hot += ((is ? 0.70 + 0.30 * Math.sin(t * 4.4) : o.done ? 0.30 : 0.10) + 1.3 * Math.exp(-o.t * 2.4) + (o.pre > 0 ? 0.9 : 0) - o.hot) * damp(8, dt);
       o.v += ((is ? 0.9 : 0.25) * Math.sign(o.spin) - o.v) * damp(1.6, dt);
       o.wheel.m.rotation.z += o.v * dt;

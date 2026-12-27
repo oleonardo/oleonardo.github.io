@@ -29,7 +29,7 @@ export function relicSpots(voyage) {
   const o = { p: new V3(), q: new THREE.Quaternion(), fov: 50 };
   const by = (s, x, y, z) => { voyage.pose(s, o); return new V3(x, y, -z).applyQuaternion(o.q).add(o.p); };
   // (and the core for its chest: in the cradle at the end of the training track, once that is open)
-  return [by(0, -22, 26, 330), new V3(24, 210, 2560), out(-20, 178, -1560), GATE.c.clone().add(new V3(170, 210, -700)), by(10.5, -160, 150, -40), TRACK.end.p.clone()];
+  return [by(0, -22, 26, 330), new V3(24, 215, 3110), out(-20, 178, -1560), GATE.c.clone().add(new V3(250, 230, -1080)), by(10.5, -160, 150, -40), TRACK.end.p.clone()];
 }
 
 // ---------------------------------------------------------------------------

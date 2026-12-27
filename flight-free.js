@@ -14,18 +14,18 @@ const ramp = (x, a, b) => smooth((x - a) / (b - a));
 // What each place has to be seen (flight-objects.js), where that is from where it is looked
 // at, till it is there; how large; and from how near one is at it.
 const WHAT = [
-  { of: ['pad'], ahead: 24, r: 15, reach: 95 },
-  { of: ['wheel'], ahead: 124, r: 60, reach: 125 },
-  { of: ['forge'], ahead: 104, r: 56, reach: 115 },
-  { of: ['comb'], ahead: 128, r: 60, reach: 125 },
-  { of: ['mind'], ahead: 120, r: 58, reach: 135 },
+  { of: ['pad'], ahead: 24, r: 15, reach: 130 },
+  { of: ['wheel'], ahead: 124, r: 60, reach: 175 },
+  { of: ['forge'], ahead: 104, r: 56, reach: 165 },
+  { of: ['comb'], ahead: 128, r: 60, reach: 175 },
+  { of: ['mind'], ahead: 120, r: 58, reach: 185 },
   null, // (the worlds have their own)
-  { of: ['gate', 0], ahead: 46, r: 14, reach: 62 },
-  { of: ['gate', 1, 2, 3], ahead: 40, r: 12, reach: 56 },
-  { of: ['decks'], ahead: 46, r: 18, reach: 56 },
-  { of: ['levels'], ahead: 44, r: 20, reach: 58 },
-  { of: ['table'], ahead: 30, r: 8, reach: 62 },
-  { of: ['dish'], ahead: 390, r: 40, reach: 330 },
+  { of: ['gate', 0], ahead: 46, r: 14, reach: 84 },
+  { of: ['gate', 1, 2, 3], ahead: 40, r: 12, reach: 78 },
+  { of: ['decks'], ahead: 46, r: 18, reach: 78 },
+  { of: ['levels'], ahead: 44, r: 20, reach: 80 },
+  { of: ['table'], ahead: 30, r: 8, reach: 84 },
+  { of: ['dish'], ahead: 390, r: 40, reach: 420 },
 ];
 
 // list (app.js): [{ id: its section, i: which one there, s: along the voyage, name, n, top() }]

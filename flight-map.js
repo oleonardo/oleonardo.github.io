@@ -26,10 +26,14 @@ export const SUN = new V3(0.88, 0.3, 0.13).normalize();
 export const START = { p: new V3(-150, 92, 170), yaw: 0.05, pitch: -0.1 };
 
 // How far apart it all is: what is beyond the start is laid out by eye, and then drawn away from
-// there by this much, so that from there it is where it was, only farther. (Any closer and one
-// is by the next place before one is well away from the last.)
-const APART = 1.75;
-export const out = (x, y, z) => new V3(x, y, z).sub(START.p).multiplyScalar(APART).add(START.p);
+// there by this much. A good deal more down the road than across it: from each world to the next
+// there is a flight of its own, and the way through all of them is one long slalom, with no
+// corner in it to be stopped at.
+const APART = new V3(1.9, 2.0, 2.9);
+export const out = (x, y, z) => new V3(x, y, z).sub(START.p).multiply(APART).add(START.p);
+// What is near and what is far out there, for whoever has to say so (what is marked, what is
+// headed for, what E goes to): laid out when all of it was this much closer together.
+export const WIDE = 1.5;
 
 // The four worlds of the projects and how big (r), and how each is looked at once there:
 // az, el the way the camera looks (0: down the road, -z; + to the right / up), d how far
@@ -48,7 +52,9 @@ export const GATE = { c: out(190, 74, -3420), r: 58, n: new V3(-0.36, -0.03, 0.9
 // Off to the left of it all, where there is nothing else: ten rings to be flown through, one
 // after another, out from the road, round and back toward the sun; and at the end of them the
 // cradle where the core for the guide's chest is made (flight-track.js).
-const LINE = new THREE.CatmullRomCurve3([[-1180, 205, -190], [-1400, 214, -214], [-1622, 262, -322], [-1800, 330, -500], [-1972, 338, -692], [-2186, 270, -760], [-2392, 214, -642], [-2520, 240, -430], [-2540, 326, -204], [-2446, 398, 2], [-2142, 490, 330]].map((p) => new V3(...p)), false, 'centripetal');
+// (its own size and shape, whatever the rest of it is drawn out by: only farther off)
+const AWAY = new V3(-560, 60, -190);
+const LINE = new THREE.CatmullRomCurve3([[-1180, 205, -190], [-1400, 214, -214], [-1622, 262, -322], [-1800, 330, -500], [-1972, 338, -692], [-2186, 270, -760], [-2392, 214, -642], [-2520, 240, -430], [-2540, 326, -204], [-2446, 398, 2], [-2142, 490, 330]].map((p) => new V3(...p).add(AWAY)), false, 'centripetal');
 export const TRACK = (() => {
   // (s: how far along it, ring by ring. As far from each to the next; and from the last one, 9, to
   // the cradle, 10, twice that, straight on: it is seen through that ring, and there is the time
@@ -79,16 +85,16 @@ const N0 = upAt(NIGHT, 0, new V3());
 
 // A planet laid under the point a camera is to have over it.
 const under = (p, n, r) => p.clone().addScaledVector(n, -HIGH * r);
-export const HOME = { r: 420, eye: new V3(-420, 60, 4730) };
+export const HOME = { r: 420, eye: new V3(-420, 60, 6500) };
 HOME.c = under(HOME.eye, N0, HOME.r);
-export const GOV = { r: 460, eye: GATE.c.clone().add(new V3(560, 126, -1720)) };
+export const GOV = { r: 460, eye: GATE.c.clone().add(new V3(880, 150, -2620)) };
 GOV.c = under(GOV.eye, N0, GOV.r);
 // Where the map ends, out past the contact, off every road there is: what nobody governs (flight-arena.js).
 // r: how far round its middle it goes; core: how large what stands there is.
-export const ARENA = { id: 'arena', name: 'Zona sem controle', c: new V3(-1950, -1050, -11500), r: 1500, core: 132 };
+export const ARENA = { id: 'arena', name: 'Zona sem controle', c: GOV.eye.clone().add(new V3(-4020, -1560, -4860)), r: 1500, core: 132 };
 // (by the first year, in the sky its card and its station leave free: gone by, up there, on the
 // way to the next. Where that is, is the screen's: see lay)
-export const MOON = { c: new V3(-268, 233, 3814), r: 21 };
+export const MOON = { c: new V3(-268, 233, 5220), r: 21 };
 
 // The five beats over GOV: the sun over its edge (degrees), where across the screen the
 // sun is and how high its edge (half heights), how far round it (phi). [wide, tall]: on a
@@ -97,24 +103,24 @@ export const MOON = { c: new V3(-268, 233, 3814), r: 21 };
 // come to is not the one that was flown to. Each beyond the last, for who comes from the gate)
 const BEATS = [
   { up: [-2.4, -2.7], x: [1.48, 0.60], edge: [-0.55, -0.52], phi: 0 },
-  { up: [-1.8, -2.4], x: [1.42, 0.58], edge: [-0.86, -0.74], phi: -0.46 },
-  { up: [-1.2, -2.1], x: [1.34, 0.54], edge: [-0.88, -0.78], phi: -0.92 },
-  { up: [-0.5, -1.8], x: [1.28, 0.50], edge: [-0.88, -0.78], phi: -1.40 },
-  { up: [0.7, -1.3], x: [1.16, 0.42], edge: [-0.66, -0.56], phi: -1.86 },
+  { up: [-1.8, -2.4], x: [1.42, 0.58], edge: [-0.86, -0.74], phi: -0.62 },
+  { up: [-1.2, -2.1], x: [1.34, 0.54], edge: [-0.88, -0.78], phi: -1.24 },
+  { up: [-0.5, -1.8], x: [1.28, 0.50], edge: [-0.88, -0.78], phi: -1.86 },
+  { up: [0.7, -1.3], x: [1.16, 0.42], edge: [-0.66, -0.56], phi: -2.46 },
 ];
 
 // ---------------------------------------------------------------------------
 // The road of the years
 // ---------------------------------------------------------------------------
-// As far along as the years go: 2013, 2015, 2016 and 2025 (the page's own stages).
-const YEAR = 285;
+// About as far along as the years go: 2013, 2015, 2016 and 2025 (the page's own stages). Only
+// about: a year is a long way, but the one between two stops is a little longer than the others,
+// so that there is a flight in it too. And it winds, a little to each side.
 export const YEARS = [0, 2, 3, 12, 13];
-const roadZ = (y) => 430 + (13 - y) * YEAR;
 const STOPS = [
-  { p: new V3(-262, 152, roadZ(0)), yaw: 0.16, pitch: -0.05 },
-  { p: new V3(-196, 132, roadZ(2)), yaw: -0.10, pitch: -0.07 },
-  { p: new V3(-224, 118, roadZ(3)), yaw: 0.10, pitch: -0.02 },
-  { p: new V3(-96, 104, roadZ(12)), yaw: -0.09, pitch: -0.06 },
+  { p: new V3(-300, 160, 5540), yaw: 0.16, pitch: -0.05 },
+  { p: new V3(-176, 128, 4640), yaw: -0.10, pitch: -0.07 },
+  { p: new V3(-292, 142, 3990), yaw: 0.10, pitch: -0.02 },
+  { p: new V3(-96, 104, 890), yaw: -0.09, pitch: -0.06 },
 ];
 
 const UP = new V3(0, 1, 0);

@@ -20,7 +20,7 @@ const damp = (k, dt) => 1 - Math.exp(-k * dt);
 const K = 2.3, YAW = -1.0;
 const PAD = new V3(5.6, 0.03, 0), RING = 3.3, ARM = [2.05, 1.95]; // (as built: objetos.py, NAVE)
 const Q = new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), YAW), Qi = Q.clone().invert();
-const AT = new V3(-330, 168, -560);
+const AT = new V3(-400, 190, -840);
 const out = (x, y, z, o = new V3()) => o.set(x, y, z).multiplyScalar(K).applyQuaternion(Q).add(AT);
 
 // what the flight has to know of her: her middle, how large, from how near one is at her; where
