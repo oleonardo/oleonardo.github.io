@@ -2196,7 +2196,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
         if (guide.gain.ready) note = null;
         sfx('relic');
         controls.live.textContent = `Melhoria encontrada: ${N1.name}`;
-      } else if ((g.ping -= dt) < 0 && (N1.look > 0.45 || N1.d < NEAR[1])) {
+      } else if ((g.ping -= dt) < 0 && (N1.look > 0.45 || N1.d < (N1.call > 0.5 ? 900 : NEAR[1]))) {
         // (the nearer the sooner again; to who looks at it, and to who is right by it)
         const k = clamp01(N1.d / NEAR[0]);
         g.ping = mix(0.8, 3.4, k);
@@ -2205,6 +2205,9 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     }
     // (once in a visit, a moment after it is off)
     if (by && !g.told && !carried() && !fetch1.it && trail.next && out.t > 2.2 && !course) { g.told = 1; note = { t: coarse.matches ? 'Siga a corrente âmbar até a próxima parada' : ['O farol âmbar marca a próxima parada. As melhorias no caminho são opcionais', 'A luz âmbar mostra a próxima parada'], till: clock + 6, hunt: true }; }
+    // (the story seen, the nearest of them is alight from anywhere: that it is, and where)
+    const L1 = relics.lit;
+    if (by && L1 && L1.call > 0.5 && !g.lit && !g.card && !note && !relics.taking && !weather.taking && !course && out.t > 2.2 && !out.near) { g.lit = 1; note = { t: coarse.matches ? 'O sinal de IA mais próximo está brilhando' : [`O sinal de IA mais próximo está brilhando ${L1.near}`, 'O sinal de IA mais próximo está brilhando'], till: clock + 6, hunt: true }; }
     if (g.card) {
       // (after the card of a world, never over it)
       g.clear = near >= 0 || g.way > 0 ? 0 : (g.clear || 0) + dt;
@@ -3521,6 +3524,9 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     R0.high = 0.74;
     R0.dash = Math.min(1, guide.dash || 0);
     R0.agents = got('agents');
+    R0.calls = trail.seen.size > 0 && !trail.next && !fight.on; // (all of the story has been seen)
+    R0.way = track.point;
+    R0.off = track.near;
     R0.guard = got('guard') && mode === 'hand' ? 1 - ramp(gifts.brush || 0, 10, 52) : 0;
     return R0;
   }
@@ -3675,13 +3681,13 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       // flown through, the core itself)
       if (o.relic && o.relic.special) {
         // (nor over the cradle as that opens: there is that to look at)
-        o.off = (o.relic.got && !track.lap) || (!nova.has && track.end.t >= 0 && track.end.t < BLOOM + 0.6) || relics.taking || weather.taking || (track.near > (N1 ? 2400 : 3200 * WIDE) && gifts.has.size < 5 && aid.o !== line1);
+        o.off = (o.relic.got && !track.lap) || (!nova.has && track.end.t >= 0 && track.end.t < BLOOM + 0.6) || relics.taking || weather.taking || (track.near > (N1 ? 2400 : 3200 * WIDE) && gifts.has.size < 5 && aid.o !== line1 && o.relic !== relics.lit);
         o.points = !o.off;
         o.r = track.next ? track.next.r * 1.25 : 9;
         call(o, !track.next ? 'Núcleo central' : track.count ? `Argola ${track.next.i + 1}` : track.name);
         continue;
       }
-      if (o.relic) { const C = o.relic, sees = o.reach ? C === sky2 && (!N1 || C.d < o.reach) : got('search') && C === gifts.near; o.off = C.got || relics.taking || weather.taking || (C.d > (o.reach || NEAR[1]) && !(C.look > 0.45) && !sees); o.points = !o.off && (!o.reach || sees); continue; }
+      if (o.relic) { const C = o.relic, sees = o.reach ? C === sky2 && (!N1 || C.d < o.reach) : (got('search') && C === gifts.near) || C === relics.lit; o.off = C.got || relics.taking || weather.taking || (C.d > (o.reach || (C.call > 0.5 ? 900 : NEAR[1])) && !(C.look > 0.45) && !sees); o.points = !o.off && (!o.reach || sees); continue; }
       // (the end of the map: from the page's own end, and from over AI Governada, and wherever it is near)
       if (o.zone) { const d = ship.p.distanceTo(ARENA.c); o.off = fight.on || d < ARENA.r + 170 || (d > 6200 * WIDE && at1 < 4) || weather.taking || relics.taking; o.points = !o.off; if (!o.foe !== fight.won) { o.foe = !fight.won; o.el.classList.toggle('is-foe', o.foe); } call(o, fight.won ? 'Zona sob controle' : o.name); continue; }
       if (!o.place) { o.off = Math.min(best.projetos.place.d, best['ai-governada'].place.d) > 2200 * WIDE; call(o, 'Portal'); continue; }
@@ -3895,8 +3901,9 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       tagRects.push([guide.x - h * w, guide.y - h * up, guide.x + h * w, guide.y + h * 0.5]);
       if (relics) for (const E of relics.mates) if (E.k > 0.3) tagRects.push([guide.x + h * (E.x - 0.24), guide.y - h * (E.y + 0.28), guide.x + h * (E.x + 0.24), guide.y - h * (E.y - 0.3)]);
     }
-    // (where the story goes on before any of them; what is only there to be found, last)
-    const rank = (o) => (o.next ? 3 : o.is ? 2 : o.i >= 0 && o.i === dest ? 1 : o.aside ? -1 : 0), order = marked.filter((o) => !o.hide && !o.off).sort((p, q) => rank(q) - rank(p) || p.d - q.d);
+    // (where the story goes on before any of them, and that seen the signal that is alight; what is
+    // only there to be found, last)
+    const rank = (o) => (o.next || (o.relic && o.relic === relics.lit) ? 3 : o.is ? 2 : o.i >= 0 && o.i === dest ? 1 : o.aside ? -1 : 0), order = marked.filter((o) => !o.hide && !o.off).sort((p, q) => rank(q) - rank(p) || p.d - q.d);
     const darts = [], discs = marked.filter((o) => o.i >= 0 && !o.hide && !o.off && !o.out && o.R > 70);
     const over = (b) => tagRects.some((q) => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]);
     // (two pointers to one side: the nearer of them; and no name on a pointer)

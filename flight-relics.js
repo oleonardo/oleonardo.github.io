@@ -8,7 +8,9 @@
 // All of it is teal: that is the colour of the agents, and of the guide's own core. None of it is
 // what one is there for: a signal lights up for who looks at it, from some way off (LOOKS), and is
 // but a glimmer to who only passes by it (NEAR); what is seen from anywhere is where the story
-// goes on (flight-lead.js).
+// goes on (flight-lead.js). Once all of that has been seen, the nearest signal still to be found is alight
+// from anywhere: that one, and as it is taken the next. (The core for its chest is one of them: as
+// long as that is not out there yet, what is alight is the way to it, the next ring of its track.)
 import * as THREE from 'three';
 import { STREAK } from './flight-shots.js';
 import { GATE, TRACK, out } from './flight-map.js';
@@ -160,7 +162,7 @@ export function createRelics({ scene, time, low, kit, shots }) {
   }
 
   // (the last of them is the core for its chest: no signal, but found and taken the same way)
-  const cores = [...RELICS, { ...CORE, ...stage('core'), h: 5 }].map((R, i) => ({ ...R, i, c: new V3(), got: false, hid: false, d: 1e9, on: 0, look: 0, core: true })); // (hid: it is not there yet)
+  const cores = [...RELICS, { ...CORE, ...stage('core'), h: 5 }].map((R, i) => ({ ...R, i, c: new V3(), got: false, hid: false, d: 1e9, on: 0, look: 0, call: 0, core: true })); // (hid: it is not there yet)
   function lay(list) { list.forEach((p, i) => cores[i].c.copy(p)); }
 
   // ---------- the cores ----------
@@ -280,7 +282,9 @@ export function createRelics({ scene, time, low, kit, shots }) {
   // ---------- a moment of it ----------
   const a = new V3(), b = new V3(), c = new V3(), qa = new THREE.Quaternion();
   const lampOf = (V, i, p, tint, k, r) => { V.uLampP.value[i].set(p.x, p.y, p.z, r); V.uLampC.value[i].copy(tint).multiplyScalar(k); };
-  // S: { eye, on: 0..1, flown by hand; ship: { p, v }, F, R, U: the way it flies, and its
+  let lit = null; // (the signal that is alight from anywhere)
+  // S: { eye, on: 0..1, flown by hand; calls: whether the nearest signal is alight from anywhere; way, off: where the
+  //    core for its chest is gone for as long as it is not there, and how far that is; ship: { p, v }, F, R, U: the way it flies, and its
   //    right and up as they are seen; wide: how far round it the agents keep; agents: whether
   //    it has those; guard: how near the rocks are to its shield, 0..1; dash: how far it is
   //    thrown forward just now, 0..1; aspect, h }
@@ -290,6 +294,11 @@ export function createRelics({ scene, time, low, kit, shots }) {
     U.uPxH.value = 1.5 / S.h;
     U.uAspect.value = S.aspect;
     let near = null;
+    // (it stays the same one till another is nearer by a good deal, or it would go from one to the
+    // other and back halfway between the two)
+    const left = (C) => !C.got && C.i !== T.i, far = (C) => (C.special && C.hid ? S.off : C.c.distanceTo(ship.p));
+    if (!S.calls || (lit && !left(lit))) lit = null;
+    if (S.calls && S.on) for (const C of cores) if (left(C) && (!lit || far(C) < 0.8 * far(lit))) lit = C;
     for (const C of cores) {
       C.d = C.c.distanceTo(ship.p);
       const taken = C.i === T.i;
@@ -303,8 +312,12 @@ export function createRelics({ scene, time, low, kit, shots }) {
       const d = b.subVectors(C.c, ship.p).length(), off = Math.max(0, Math.acos(Math.min(1, Math.max(-1, b.dot(S.F) / Math.max(d, 1e-3)))) - Math.atan(16 / Math.max(d, 1)));
       const eyed = (1 - ramp(off, 0.13, 0.40)) * (1 - ramp(d, LOOKS[1], LOOKS[0]));
       C.look += (eyed - C.look) * damp(eyed > C.look ? 5 : 1.8, dt);
-      const seen = C.special ? 1 : Math.max(C.look, 0.34 * (1 - ramp(d, NEAR[1], NEAR[0]))), K = C.special ? 1 : C.look;
-      glow(C.i, C.c, C.on * seen, C.special ? 44 : 20 + 12 * K, C.special ? 42 : 14 + 20 * K, C.special ? 1 : 0.25 + 0.75 * K);
+      C.call += ((C === lit ? 1 : 0) - C.call) * damp(1.5, dt);
+      if (C.call < 3e-3) C.call = 0;
+      const K = C.special ? 1 : Math.max(C.look, C.call), seen = C.special ? 1 : Math.max(K, 0.34 * (1 - ramp(d, NEAR[1], NEAR[0])));
+      glow(C.i, C.c, C.on * seen, C.special ? 44 : 20 + Math.max(12 * C.look, 8 * C.call), C.special ? 42 : 14 + Math.max(20 * C.look, 18 * C.call), C.special ? 1 : 0.25 + 0.75 * K);
+      // (there is nothing to be taken at a ring: by the time one is there it is the ring that is seen)
+      if (C.special && C.hid && C.call) glow(C.i, S.way, S.on ? C.call * ramp(S.way.distanceTo(ship.p), 110, 420) : 0, 28, 32, 1);
     }
     if (S.on && !asked && near) bring();
     if (T.i >= 0 && T.hand) handed(dt, S); else if (rig) { if (T.i >= 0) opening(dt, S); else hang(near, S, t); } else if (T.i >= 0) { T.t += dt; if (T.t > 0.5) { const i = T.i; T.i = -1; cores[i].got = true; if (on.got) on.got(i); } }
@@ -387,7 +400,7 @@ export function createRelics({ scene, time, low, kit, shots }) {
     ghost(['capa', 'capb', 'ringa', 'ringb', `h${C.h}`], 1 - C.on);
     // (it is in no case: its rings are what holds it, and it is seen from afar for what it is)
     if (C.special) { n.capa.visible = n.capb.visible = false; h.scale.setScalar(1.12); h.rotation.set(0.25 * Math.sin(t * 0.6), 0.9 * Math.sin(t * 0.5), t * 0.35); }
-    const eyed = C.special ? 1 : 0.45 + 0.55 * C.look;
+    const eyed = C.special ? 1 : 0.45 + 0.55 * Math.max(C.look, C.call);
     h.userData.U.uHot.value = (0.9 + 0.4 * Math.sin(t * 2.2)) * eyed + (C.special ? 0 : 0.7 * C.look);
     light(rig.group.position, S, C.special ? HUGE : BIG, (0.8 + 0.2 * Math.sin(t * 2.2)) * eyed);
   }
@@ -448,5 +461,5 @@ export function createRelics({ scene, time, low, kit, shots }) {
     if (t > 1.2) { T.i = -1; rig.group.visible = false; glow(6, T.heart, 0, 1, 1, 0); }
   }
 
-  return { get proto() { return kit.load('relic'); }, cores, lay, take, step, on, link, ring, guard, burst, drones, mates, get taking() { return T.i >= 0; }, get opened() { return T.t; }, get t() { return T.i >= 0 ? T.t : 0; }, get HIT() { return T.HIT; }, get END() { return T.END; }, get which() { return T.i; }, get at() { return T.at; }, get handed() { return T.hand; }, dbg: { T, shell, get rig() { return rig; }, round } };
+  return { get proto() { return kit.load('relic'); }, cores, get lit() { return lit; }, lay, take, step, on, link, ring, guard, burst, drones, mates, get taking() { return T.i >= 0; }, get opened() { return T.t; }, get t() { return T.i >= 0 ? T.t : 0; }, get HIT() { return T.HIT; }, get END() { return T.END; }, get which() { return T.i; }, get at() { return T.at; }, get handed() { return T.hand; }, dbg: { T, shell, get rig() { return rig; }, round } };
 }
