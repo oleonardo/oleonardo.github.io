@@ -309,7 +309,7 @@ export function createRelics({ scene, time, low, kit, shots }) {
       // (any other by where the guide looks: straight at it, it comes alight, and calls; turned from,
       // it goes back to a glimmer. How large it is out there is allowed for, or from close by no one
       // would ever look straight at it)
-      const d = b.subVectors(C.c, ship.p).length(), off = Math.max(0, Math.acos(Math.min(1, Math.max(-1, b.dot(S.F) / Math.max(d, 1e-3)))) - Math.atan(16 / Math.max(d, 1)));
+      const d = b.subVectors(C.c, S.view ? S.view.cam.p : ship.p).length(), off = Math.max(0, Math.acos(Math.min(1, Math.max(-1, b.dot(S.view ? S.view.F : S.F) / Math.max(d, 1e-3)))) - Math.atan(16 / Math.max(d, 1)));
       const eyed = (1 - ramp(off, 0.13, 0.40)) * (1 - ramp(d, LOOKS[1], LOOKS[0]));
       C.look += (eyed - C.look) * damp(eyed > C.look ? 5 : 1.8, dt);
       C.call += ((C === lit ? 1 : 0) - C.call) * damp(1.5, dt);

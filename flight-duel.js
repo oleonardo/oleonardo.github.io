@@ -343,7 +343,7 @@ export function createDuel({ space, host, hear, on }) {
     life.U.uHot.value = 0.3 + H.gain;
     if (life.helm) life.helm.rotation.set(-0.06 + 0.05 * Math.sin(clock.value * 1.1) + 0.25 * H.shake * Math.sin(clock.value * 60), 0.32 + 0.16 * Math.sin(clock.value * 0.8), 0.16 * H.shake * Math.sin(clock.value * 47));
     life.fresh = true;
-    const w1 = G.state === 'won' ? '' : G.state === 'open' ? 'Prepare-se' : G.waves[G.wave] && G.waves[G.wave][0] === 'boss' ? 'Onda final' : G.state === 'rest' ? `Onda ${G.wave + 1} vencida` : G.wave >= 0 ? `Onda ${G.wave + 1} de ${G.waves.length}` : '', w2 = G.link > 0 ? `${G.link} ${G.link === 1 ? 'retransmissor' : 'retransmissores'}` : G.state === 'fight' || G.state === 'boss' ? `${G.left} ${G.left === 1 ? 'inimigo' : 'inimigos'}` : '';
+    const w1 = G.state === 'won' ? '' : G.state === 'open' ? 'Prepare-se' : G.none && G.wave >= 0 ? 'Sem melhorias' : G.waves[G.wave] && G.waves[G.wave][0] === 'boss' ? 'Onda final' : G.state === 'rest' ? `Onda ${G.wave + 1} vencida` : G.wave >= 0 ? `Onda ${G.wave + 1} de ${G.waves.length}` : '', w2 = G.link > 0 ? `${G.link} ${G.link === 1 ? 'retransmissor' : 'retransmissores'}` : G.state === 'fight' || G.state === 'boss' ? `${G.left} ${G.left === 1 ? 'inimigo' : 'inimigos'}` : '';
     if (w1 + w2 !== H.wave) { H.wave = w1 + w2; waveB.textContent = w1; waveS.textContent = w2; }
     // the one they answer to
     const B = G.boss, up = B && B.mode !== 'rise' && G.state === 'boss' ? 1 : 0;

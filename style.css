@@ -7446,3 +7446,190 @@ html.is-detail:has(.is-air[open]) .avatar-stage:not(.is-over) {
     display: none;
   }
 }
+
+/* ---------- shown round the galaxy, the first time it is flown (flight-tour.js) ----------
+   Nothing of the instruments: the picture, a line on what is in it, and the way out of it. */
+.is-tour .topbar {
+  transform: translateY(-140%);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: transform 0.5s var(--ease-out), opacity 0.3s ease, visibility 0s linear 0.5s;
+}
+
+.is-tour :is(.marks, .free-bar, .land-btn, .gift, .dock, .deck, .work-head, .flight-bar) {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+.tour {
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  color: var(--foam);
+  pointer-events: none;
+}
+
+.tour[hidden] {
+  display: none;
+}
+
+.tour-bar {
+  position: absolute;
+  inset: 0 0 auto;
+  height: clamp(46px, 8.4vh, 92px);
+  background: #04060b;
+  transform: translateY(-101%);
+  transition: transform 0.9s var(--ease-out);
+}
+
+.tour-bar.is-low {
+  inset: auto 0 0;
+  transform: translateY(101%);
+}
+
+.tour.is-on .tour-bar {
+  transform: none;
+}
+
+.tour-text {
+  position: absolute;
+  bottom: calc(clamp(46px, 8.4vh, 92px) + clamp(26px, 6vh, 64px));
+  left: calc(var(--gutter) + 1.2vw);
+  max-width: min(660px, 62vw);
+  text-shadow: 0 0 22px rgba(4, 7, 14, 0.9), 0 1px 3px rgba(4, 7, 14, 0.85);
+}
+
+/* (whatever is behind them, they are read) */
+.tour-text::before {
+  position: absolute;
+  inset: -70% -34% -60% -30%;
+  z-index: -1;
+  background: radial-gradient(closest-side, rgba(4, 7, 14, 0.62), rgba(4, 7, 14, 0.34) 55%, transparent);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  content: "";
+}
+
+.tour.is-told .tour-text::before {
+  opacity: 1;
+  transition-duration: 0.7s;
+}
+
+.tour-name {
+  font-size: clamp(38px, 4.9vw, 78px);
+  font-weight: 700;
+  font-stretch: 75%;
+  letter-spacing: -0.005em;
+  line-height: 1;
+  text-wrap: balance;
+}
+
+.tour-say {
+  margin-top: 12px;
+  color: var(--ink);
+  font-size: clamp(16px, 1.45vw, 22px);
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+
+.tour-say kbd {
+  display: inline-block;
+  min-width: 1.7em;
+  margin-right: 4px;
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 0.82em;
+  text-align: center;
+}
+
+/* (it comes up out of its own foot, one line after the other; and is let go of) */
+.tour-text > p {
+  opacity: 0;
+  clip-path: inset(0 0 100% 0);
+  transform: translateY(34%);
+  transition: opacity 0.26s ease, clip-path 0s linear 0.3s, transform 0s linear 0.3s;
+}
+
+.tour.is-told .tour-text > p {
+  opacity: 1;
+  clip-path: inset(-20% -10% -20% 0);
+  transform: none;
+  transition: opacity 0.4s ease, clip-path 0.7s var(--ease-out), transform 0.8s var(--ease-out);
+}
+
+.tour.is-told .tour-say {
+  transition-delay: 0.12s;
+}
+
+.tour-skip {
+  position: absolute;
+  right: calc(var(--gutter) + 0.4vw);
+  bottom: max(calc((clamp(46px, 8.4vh, 92px) - 40px) / 2), 2px);
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 0;
+  background: none;
+  color: var(--ink-soft);
+  font: 500 var(--t-text) / 1.2 var(--font-sans);
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.4s ease 0.5s, visibility 0s, color 0.2s ease;
+}
+
+.tour.is-on .tour-skip {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.tour-skip:hover {
+  color: var(--foam);
+}
+
+.tour-skip kbd {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  font: inherit;
+  font-size: var(--t-label);
+}
+
+.tour.is-asked .tour-skip {
+  animation: tour-ask 0.9s var(--ease-out);
+}
+
+@keyframes tour-ask {
+  20% {
+    color: var(--foam);
+    transform: scale(1.14);
+  }
+}
+
+@media (max-width: 760px) {
+  .tour-text {
+    right: var(--gutter);
+    bottom: calc(clamp(46px, 8.4vh, 92px) + 34px);
+    left: var(--gutter);
+    max-width: none;
+  }
+
+  .tour-name {
+    font-size: 36px;
+  }
+
+  .tour-say {
+    margin-top: 8px;
+    font-size: 16px;
+  }
+
+  .tour-skip {
+    min-height: 44px;
+    bottom: max(calc((clamp(46px, 8.4vh, 92px) - 44px) / 2), env(safe-area-inset-bottom, 0px), 1px);
+  }
+}

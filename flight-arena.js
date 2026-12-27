@@ -24,6 +24,7 @@ const RED = [1.0, 0.05, 0.09], TEAL = [0.10, 0.90, 0.74];
 // Who comes, and when: one lot after another, and at the end the one all of them answer to.
 export const WAVES = (low) => (low ? [['scout', 'scout'], ['scout', 'hunter', 'scout'], ['hunter', 'guard', 'scout'], ['boss']] : [['scout', 'scout', 'scout'], ['hunter', 'scout', 'hunter', 'scout'], ['guard', 'scout', 'hunter', 'scout', 'scout'], ['guard', 'hunter', 'hunter', 'hunter', 'guard'], ['boss']]);
 const LIFE = 100;
+const PACK = ['hunter', 'scout', 'hunter', 'guard']; // (who comes for him, if he has nothing with him)
 
 // ---------------------------------------------------------------------------
 // Light, drawn: their jets, their shots, the line they aim along, the beam; and a glow
@@ -562,9 +563,14 @@ export function createArena({ scene, time, low, kit, shots }) {
     G.head = 1 + 0.045 * n; // (and the last of them most of all)
     G.bite = (1.55 + 0.20 * n) * (1 - 0.10 * ease);
     G.held = false;
+    // (none of it: he has come straight here, and is no match for them. What he fires hardly marks
+    // them, what they fire goes right through him, nobody lets him off, and there are ever more of
+    // them: there is no getting past that, and that is what he is to find out)
+    G.none = n === 0;
+    if (G.none) { G.tough = 5; G.bite = 2.9; G.held = true; }
     Object.assign(G, { turn: 0, slid: -9, cued: -9, flow: 0 });
     G.keen = 0;
-    for (const o of pods) o.rest = 0;
+    for (const o of pods) o.rest = G.none ? 1e9 : 0; // (nor is there a dock that works)
     G.more = n >= 5 ? 1 : 0;
     G.next = [];
     G.also = clamp01((n - 2) / 6); // (and to who comes with all of it, as many again)
@@ -609,7 +615,7 @@ export function createArena({ scene, time, low, kit, shots }) {
   }
   function wave(i) {
     G.wave = i;
-    const who = G.waves[i];
+    const who = G.none ? PACK : G.waves[i];
     G.state = who[0] === 'boss' ? 'boss' : 'fight';
     G.t = 0;
     if (G.state === 'boss') {
@@ -627,6 +633,13 @@ export function createArena({ scene, time, low, kit, shots }) {
   }
   // As one of them goes, the next comes: never more of them at once than the wave began with.
   function relieve(dt) {
+    if (G.none && G.state === 'fight') {
+      if ((G.gap -= dt) > 0) return;
+      const kind = ['hunter', 'guard', 'scout'].find((k) => pool[k].some((o) => !o.busy));
+      if (kind) call(kind, spot(200 + 50 * R(), 0, 1));
+      G.gap = 5;
+      return;
+    }
     if (G.state !== 'fight' || !G.next.length || (G.gap -= dt) > 0) return;
     if (foes.reduce((q, f) => q + (f.gone ? 0 : 1), 0) >= G.waves[G.wave].length) return;
     const i = G.next.findIndex((k) => pool[k].some((o) => !o.busy));
@@ -640,16 +653,16 @@ export function createArena({ scene, time, low, kit, shots }) {
     // (out from under it, just as it came)
     if (S.slip && kind !== 'wall') { if (kind !== 'ram') evade(from, true); return false; }
     if (S.guard && G.shield <= 0 && kind !== 'beam') { G.shield = GUARD; G.safe = 0.3; say('guard', from); return false; }
-    let n = hard * (kind === 'wall' ? 1 : G.bite) * (S.armour ? 0.72 : 1) * (S.soft ? 0.86 : 1);
+    let n = hard * (kind === 'wall' ? 1 : G.none ? G.bite * (1 + G.clock / 60) : G.bite) * (S.armour ? 0.72 : 1) * (S.soft ? 0.86 : 1);
     // (the less there is left of him the less each takes: near the end it is long, not sudden)
-    if (kind !== 'wall') n *= mix(0.5, 1, clamp01(G.life / 45));
+    if (kind !== 'wall' && !G.none) n *= mix(0.5, 1, clamp01(G.life / 45));
     // (once, what would have been the end of him leaves him a chance)
     if (n >= G.life && !G.held) { G.held = true; G.life = 10; G.safe = 2; say('hurt', 6, from, kind); say('held'); return true; }
     G.life = Math.max(0, G.life - n);
     G.safe = kind === 'beam' ? 0.22 : kind === 'ram' || kind === 'blow' ? 0.8 : 0.5;
     // (hit, he is given a moment before the next of them)
     if (kind !== 'wall') G.flow = 0;
-    if (kind !== 'wall') G.turn = Math.max(G.turn, S.soft ? 1.4 : 1.2);
+    if (kind !== 'wall') G.turn = Math.max(G.turn, G.none ? 0.35 : S.soft ? 1.4 : 1.2);
     say('hurt', n, from, kind);
     if (G.life <= 0) { G.state = 'lost'; G.t = 0; for (const B of beams) B.on = 0; say('lost'); }
     return true;
@@ -662,12 +675,12 @@ export function createArena({ scene, time, low, kit, shots }) {
     if (G.keen > 0 && kind === 'shot') n *= 1.5;
     if (S.spec === f && kind === 'shot') n *= 1.35; // (held in his sight till it is known: flight.js, seek)
     if (f.mode === 'spent') n *= 1.7;
-    let kept = false;
+    let kept = G.none && kind === 'shot'; // (it glances off)
     if (f.kind === 'boss' && G.link > 0) { f.shield = 1; f.wards = f.wards || []; ward(f, p); say('hit', f, p, 0, 'wall'); return true; }
     if (f.kind === 'boss') n *= f.bare > 0 ? 1 : 0.8;
     if (f.kind === 'guard' && kind === 'shot' && f.mode !== 'fire' && f.open < 0.3 && way.dot(f.f) < -0.35) { n *= G.left < 2 ? 0.6 : 0.3; f.wall = 1; kept = true; say('hit', f, p, n, 'wall'); } else {
       if (f.kind === 'boss' && f.bare > 0) n *= 2;
-      say('hit', f, p, n, f.bare > 0 || G.keen > 0 || f.mode === 'spent' ? 'bare' : '');
+      say('hit', f, p, n, kept ? 'wall' : f.bare > 0 || G.keen > 0 || f.mode === 'spent' ? 'bare' : '');
     }
     f.hp -= n;
     f.hurt = 1;
@@ -1767,7 +1780,7 @@ export function createArena({ scene, time, low, kit, shots }) {
     if (N && N.busy) for (const B of bolts) if (B.p.distanceTo(N.T.c) < N.T.R) B.t = 1e9;
     if (N && N.busy && G.boss && !G.boss.gone && G.boss.flock) for (const W of G.boss.flock) if (W.out && W.out <= 3 && W.p.distanceTo(N.T.c) < N.T.R) chip(W, 9, a.subVectors(W.p, N.T.c).normalize().clone());
     const n = { hot: 0, most: (low ? [1, 2, 2, 1] : [2, 2, 3, 3, 2])[Math.max(0, G.wave)] + G.more || 1 };
-    if (G.life < 35 && n.most > 1) n.most--; // (and they come at him one fewer at a time)
+    if (G.none) n.most = 3 + Math.floor(G.clock / 7); else if (G.life < 35 && n.most > 1) n.most--; // (and they come at him one fewer at a time)
     for (const f of foes) if (!f.gone && (f.mode === 'aim' || f.mode === 'fire') && f.kind !== 'boss') n.hot++; if (G.state === 'boss' && G.boss && !G.boss.gone && (G.boss.mode === 'aim' || G.boss.mode === 'fire')) n.most = 1;
     const over = G.state === 'lost' || G.state === 'won';
     if (foes.some((f) => !f.gone && f.kind !== 'boss' && f.kind !== 'relay' && f.p.distanceTo(S.p) < 340 && seen(f))) alone = 0; else {

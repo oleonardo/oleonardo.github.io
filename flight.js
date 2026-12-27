@@ -32,6 +32,7 @@ import { CAREER, WHOLE, PHASES } from './flight-career.js';
 import { HOOP } from './flight-gate.js';
 import { createPanel, createPlay, createRec, createThumb, createFire } from './flight-hud.js';
 import { createDuel } from './flight-duel.js';
+import { createTour } from './flight-tour.js';
 
 const V3 = THREE.Vector3;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -665,6 +666,10 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     out.set = with1 && near >= 0 ? chart.world(near) : out.start;
     left(with1 ? near : -1);
     out.dock = chart.places.indexOf(out.start);
+    // (home: where it set off from. That does not draw it back: hung about by, stopped by or gone past,
+    // it is only gone down to again if asked for; till it has been a good way off, or elsewhere)
+    out.home = off || out.start.world ? null : out.start;
+    out.push = 0;
     if (off) {
       VESSEL.left = out.deck = true;
       Object.assign(aid, { o: null, back: false, t: 0 });
@@ -748,7 +753,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   let ways = []; // from each place to the next one, the points of the way
   function drive(dir, at) {
     if (aboard()) { if (bay.t < 0) takeOff(); return true; }
-    if (fight.on || fight.dark) return true;
+    if (fight.on || fight.dark || shownRound()) return true;
     if (mode === 'dive' || mode === 'inside' || mode === 'rise' || (mode === 'home' && !landing.late)) return true;
     const air = mode === 'hand', all = chart.places;
     if (air && course && course.dir === dir) { boostT = Math.max(boostT, 0.9); return true; }
@@ -1245,7 +1250,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     const fast = key.boost || boostT > 0;
     // (by touch: how; let go of, it glides on a while; how hard it is turned)
     const G = soft && !course ? FLY.soft : FLY, glides = soft && !go && !course && !key.brake && near < 0 && out.moved && out.idle < G.let, hard = Math.min(1, Math.hypot(mx, my));
-    if (go) { out.moved = true; out.idle = 0; } else out.idle += dt;
+    if (go) { out.moved = true; out.idle = 0; out.push += dt; } else out.idle += dt;
+    if (out.home && ((out.near && !out.near.ship && out.near !== out.home) || ship.p.distanceTo(out.home.c) > 1400)) out.home = null;
     if (pass) { stepPass(dt, mx, my); return; }
     // (held on the brake it stays where it is: it lands once that is let go of)
     // (nor while it is becoming something else)
@@ -1258,11 +1264,12 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // (and where its core went off it stays, till it is flown on: that was no landing)
     if (gun.still && (go || course)) gun.still = false;
     if (go || course) out.stay = false; else if (loads && !gun.still) out.stay = true;
-    const busy1 = gun.idle < 1 || loads || nova.by.size > 0 || out.stay;
+    const busy1 = gun.idle < 1 || loads || nova.by.size > 0 || out.stay || shownRound(); // (shown round, it stays where it is)
     if (gun.still && !busy1) { gun.still = false; out.moved = true; out.idle = 9; }
-    // (nor is a touch of the stick a take-off: it is back where it was)
+    // (nor is a mere touch of the stick a take-off: it is back where it was. By a world, any that
+    // stops this near to it)
     if (out.moved && !go && !course && !busy1 && out.idle > 0.4) {
-      if (out.set && (soft || out.set.world) && ship.p.distanceTo(out.p0) < 46) { land(out.set); return; }
+      if (out.set && (out.set.world || (soft && out.push < 0.3)) && ship.p.distanceTo(out.p0) < (out.set.world ? 46 : 20)) { land(out.set); return; }
       if (near >= 0 && out.face !== near) { land(chart.world(near)); return; }
     }
     // (the farther from everything the faster: the way between the areas is a long one; and it is
@@ -1350,7 +1357,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     let to = null, best = 0.8, rank = 0.8;
     if (!course && !inThere) for (const o of heads) {
       if (o.world && o.i === out.face) continue;
-      if ((soft || o.ship) && o === out.start) continue;
+      if (o === out.home || ((soft || o.ship) && o === out.start)) continue;
       const d = a.subVectors(o.c, ship.p).length(), k = a.divideScalar(d).dot(F), as = k > 0.8 ? Math.max(0.8, k - (soft ? 0.12 : 0.06) * Math.min(1, d / (5000 * WIDE))) : k; // (of two in line, the nearer)
       if (as > rank) { rank = as; best = soft ? as : k; to = o; }
     }
@@ -1540,13 +1547,13 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // (the one it has just set off from is only flown round, till it has been elsewhere)
     const o = out.near;
     if (out.start && o !== out.start) out.start = null;
-    if (o && !o.world && out.moved && !busy1 && out.idle > (o.ship ? 1e9 : o !== out.start ? 1.5 : 6)) { land(o); return; } // (on the ship, only when that is asked for)
+    if (o && !o.world && out.moved && !busy1 && out.idle > (o.ship || o === out.home ? 1e9 : 1.5)) { land(o); return; } // (on the ship, only when that is asked for)
     if (o && !o.world && !course) {
       const d = a.subVectors(o.c, ship.p).length(), keep = o.r * 0.6;
       // (by touch it is asked too whether that is meant: a thumb that takes it elsewhere is
       // on its way to somewhere behind that)
       const meant = !soft || hard < 0.2 || d < o.r * 0.6 + 12 || mx * wrapPi(yawOf(a) - ship.yaw) + my * (pitchOf(a) - ship.pitch) > 0;
-      if (o !== out.start && out.t > 1.2 && meant && d < (soft ? o.r + 13 : o.r * 0.9 + 10) && ship.speed > 35 && a.dot(F) > 0.45 * d) { land(o); return; }
+      if (o !== out.start && o !== out.home && out.t > 1.2 && meant && d < (soft ? o.r + 13 : o.r * 0.9 + 10) && ship.speed > 35 && a.dot(F) > 0.45 * d) { land(o); return; }
       if (d < keep && !o.ship) {
         a.divideScalar(-Math.max(d, 1e-3));
         ship.p.copy(o.c).addScaledVector(a, keep);
@@ -1666,7 +1673,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   function passIn(dir) {
     pass = { dir, t: 0, in: false, ax: GATE.n.clone().multiplyScalar(-dir), x: 0, y: 0, z: 0, v: { x: 0, y: 0, yaw: 0, pitch: 0 }, bx: 0, by: 0, go: 0, end: 900, veil: 1, k: 0, n: 0, out: passOut(dir), then: null, v0: clamp(ship.speed / GATE.r, 2.5, 7), v1: 5.5, last: false, side: Math.abs(ship.lean) > 0.15 ? Math.sign(ship.lean) : 1 };
     out.side = 0;
-    out.start = out.set = null;
+    out.start = out.set = out.home = null;
     left(-1);
     gun.by.clear();
     boostT = 0;
@@ -2175,7 +2182,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   guide.core = { has: nova.has, k: 0, full: 0, face: 0, wide: 0, back: 0, hold: 0, go: 99, rest: 1, ready: 0, no: 0 };
   // What is out there to be found: near enough it is the guide's, and says so.
   function stepGifts(dt) {
-    const by = mode === 'hand' && !pass, g = gifts;
+    const by = mode === 'hand' && !pass && !shownRound(), g = gifts;
     g.rest = Math.max(0, g.rest - dt);
     g.two = Math.max(0, g.two - dt);
     g.dash += dt;
@@ -2277,7 +2284,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // ---------- the weather ----------
   // Into the middle of it, and what comes of that.
   function stepWeather(dt) {
-    const by = mode === 'hand' && !course && !pass, F1 = weather.feel;
+    const by = mode === 'hand' && !course && !pass && !shownRound(), F1 = weather.feel;
     if (mode !== 'hand') evo.turn = evo.v.turn = 0;
     guide.sky = F1.flash;
     const E1 = guide.evo;
@@ -3113,6 +3120,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     aid3.step(dt, mode === 'home' && landing.C ? landing.t / landing.T : mode === 'auto' && leg && leg.lit ? leg.t / leg.T : null, mode === 'home' && landing.kept && (landing.deck || floor(landing.s !== null ? landing.s : s)) ? foot3.copy(end3).addScaledVector(up3, -BODY * 0.5) : null, up3);
     if (busy && mode !== 'rise') { lens.p.copy(cam.p); lens.q.copy(cam.q); lens.fov = cam.fov; own = 0; } else stepVoyage(O);
     moved = stepCarry(dt);
+    stepTour(dt, O);
     out.calm = Math.max(0, out.calm - dt);
     if (s < 4.4 && mode === 'auto' && out.calm <= 0) { reset(); lastIndex = -1; }
     if (s < 5 && !busy) lead(dt);
@@ -3291,7 +3299,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     const tilted = pass ? 0.05 + 0.13 * pass.go : mode === 'hand' ? 0.32 + 0.68 * (key.boost || boostT > 0 ? 1 : 0) : 0.75;
     const fast = mode === 'dive' ? clamp01(show.t / FLY.dive) : Math.pow(sp, 1.6) * 0.9 * tilted + 0.8 * (mode === 'home' ? 1 : own) * Math.pow(clamp01(pace / 1900), 1.4);
     const cross = smooth(warp / 0.4) * (1 - smooth((warp - 0.62) / 0.34));
-    rush += (fast + 0.85 * cross + (cut.on ? 1.2 : 0.5) * cut.k - rush) * damp(8, dt);
+    rush += (fast + 1.15 * tour.rush + 0.85 * cross + (cut.on ? 1.2 : 0.5) * cut.k - rush) * damp(8, dt);
 
     // where the guide is on the screen
     qi.copy(lens.q);
@@ -3299,13 +3307,14 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     b.copy(guide.sun).applyQuaternion(qi.copy(lens.q).invert());
     if (pass) guide.light.lerp(b, damp(2.5, dt)).normalize(); else guide.light.copy(b);
     if (shown || escorts) {
-      project(ship.p, a, mode === 'wait' ? lens : carry.view);
+      project(ship.p, a, mode === 'wait' || tour.on ? lens : carry.view);
       // (still behind us, or right beside: out of the picture, where it is to come into it)
       if (coming && a.z < 1.2) { const d = Math.max(Math.abs(a.z), 1e-3) / 1.2; a.set(a.x * d, a.y * d, 1.2); }
       const f = view.h / 2 / tanV(lens.fov);
       guide.h = clamp((BODY * f) / Math.max(1, a.z), 3, view.h * 0.6);
       guide.x = (a.x * 0.5 + 0.5) * view.w;
       guide.y = (0.5 - a.y * 0.5) * view.h;
+      if (tour.on && (a.z < 1.5 || guide.h < 4)) guide.x = -9 * view.w; // (the camera is off without it)
       const rel = wrapPi(ship.yaw + eul.y), relP = ship.pitch - eul.x;
       const flat = mode === 'dive' ? 1 : mode === 'rise' ? 1 - ship.rest : Math.max(fleet, smooth(ship.speed / 190));
       const r = ship.rest;
@@ -3429,7 +3438,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     } else if (body.on) { body.on = false; for (const k of PARTS) body[k] = body.v[k] = 0; guide.give = guide.turn = guide.spin = 0; }
 
     // what it heads for, on the screen: speed is smeared out from there
-    if (own > 0.5 || mode === 'home') b.copy(cam.v).multiplyScalar(300 / Math.max(pace, 1)).add(lens.p);
+    if (own > 0.5 || mode === 'home' || tour.on) b.copy(cam.v).multiplyScalar(300 / Math.max(pace, 1)).add(lens.p);
     else if (mode === 'dive') b.copy(show.ahead);
     else aim(ship.yaw, ship.pitch, b).multiplyScalar(300).add(ship.p);
     project(b, b);
@@ -3442,7 +3451,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     stepWeather(dt);
     stepGun(dt);
     stepTeam(dt, mode === 'hand' && gun.idle < 0.2 && !loading());
-    controls.arm(mode === 'hand' && !(near >= 0 && api.pinned));
+    controls.arm(mode === 'hand' && !shownRound() && !(near >= 0 && api.pinned));
     if (fireKey) fireKey.step(dt, gun.by.has('key') ? 1 : 0, gun.idle < 0.25 ? 1 : 0);
     if (!dashKey && coarse.matches && dashes()) dashKey = createFire({ space, button: controls.dash, thrust: true });
     // (dark till it can again)
@@ -3464,7 +3473,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // (stacked, the page's text runs over all of it: held down there)
     const under = abroad() ? 1 : O.stacked ? 1 - 0.42 * smooth((s - 5.6) / 0.4) - 0.12 * looking - (s > 10 && s < 11 ? 0.16 * Math.sin(Math.PI * (s - 10)) : 0) : O.tall ? 1 - 0.42 * smooth((s - 10.3) / 0.6) : 1;
     veil += ((O.aside ? 0.5 : 1) * under - veil) * damp(4, idle);
-    objects.step(idle, { s, b: s > 10 ? 4 : clamp(s - 6, 0, 4), phase: O.phase, layer: O.layer, road: O.road, seat: O.seat, shift: O.shift, aside: O.aside, page: coming ? 0 : O.page * (1 - out.page), fade: coming ? 0 : O.page, free: roams(), keys: controls.on && controls.keyed ? 1 : 0, help: controls.on && helps ? 1 : 0, offer: controls.on && controls.offered ? 1 : 0, dock: controls.on && bay.on ? 1 : 0, gift: controls.given && gifts.card ? gifts.card.i : -1, marks: mode === 'hand' || (s > 4.5 && s < 5.4 && stage.matches('.is-live.is-pinned')), near: shown && stage.classList.contains('has-near') && warp < 0.02 && mode !== 'inside' && mode !== 'dive' ? near : -1, lens, guide: guideAt() });
+    objects.step(idle, { s, b: s > 10 ? 4 : clamp(s - 6, 0, 4), phase: O.phase, layer: O.layer, road: O.road, seat: O.seat, shift: O.shift, aside: O.aside, page: coming ? 0 : O.page * (1 - out.page), fade: coming ? 0 : O.page, free: roams(), tour: tour.on, keys: controls.on && controls.keyed && !tour.on ? 1 : 0, help: controls.on && helps && !tour.on ? 1 : 0, offer: controls.on && controls.offered && !tour.on ? 1 : 0, dock: controls.on && bay.on ? 1 : 0, gift: controls.given && gifts.card && !tour.on ? gifts.card.i : -1, marks: mode === 'hand' || (s > 4.5 && s < 5.4 && stage.matches('.is-live.is-pinned')), near: shown && stage.classList.contains('has-near') && warp < 0.02 && mode !== 'inside' && mode !== 'dive' ? near : -1, lens, guide: guideAt() });
     panel.step(idle);
     panel.paint();
     playKey.step(idle);
@@ -3522,6 +3531,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     R0.U.set(0, 1, 0).applyQuaternion(lens.q);
     R0.wide = (view.tall ? 1.8 : 2.35) + (grown('wings') ? (view.tall ? 0.15 : 0.55) : 0); // (clear of its wings)
     R0.high = 0.74;
+    R0.view = tour.on ? tour : null; // (who looks at them, while the guide is not who does)
     R0.dash = Math.min(1, guide.dash || 0);
     R0.agents = got('agents');
     R0.calls = trail.seen.size > 0 && !trail.next && !fight.on; // (all of the story has been seen)
@@ -3778,6 +3788,34 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   });
   const coarse = matchMedia('(hover: none), (pointer: coarse)'), thumbs = coarse.matches ? createThumb({ space, root: controls.root }) : null, fireKey = coarse.matches ? createFire({ space, button: controls.fire }) : null;
   let dashKey = null, novaKey = null; // (once there is a use for them)
+  // The first time it is taken off by hand: shown round (flight-tour.js). The guide waits where it
+  // is, and nobody has the stick, till the camera is on its way in behind it again
+  const tour = createTour({
+    M: { stops: chart.places.slice(1, 5), get next() { return trail.next; }, cores: space.relics.cores, track: TRACK, worlds: WORLDS, zones: weather.zones, gate: GATE, arena: ARENA },
+    ship, sfx, soft: coarse.matches, home(o) { o.p.copy(lens.p); o.q.copy(lens.q); o.fov = lens.fov; }, say(t) { live.textContent = t; },
+  });
+  let toured = false;
+  try { toured = !!sessionStorage.getItem('abissal_tour'); } catch (e) { /* private mode */ }
+  const shownRound = () => tour.on && tour.leaving < 0;
+  function stepTour(dt, O) {
+    if (!tour.on) {
+      if (toured || mode !== 'hand' || !out.moved || out.t < 1.1 || !clear || near >= 0 || course || pass || fight.on || fight.dark || weather.taking || relics.taking || weather.feel.k > 0.1 || gifts.card || track.count || nova.k > 0.02 || ship.p.distanceTo(ARENA.c) < ARENA.r + 900) return;
+      toured = true;
+      try { sessionStorage.setItem('abissal_tour', '1'); } catch (e) { /* private mode */ }
+      freeHands();
+      gifts.told = 1; // (it is told all of that now)
+      yoke.told = 2;
+      note = null;
+      tour.start(view.tall);
+    }
+    if (mode !== 'hand' || fight.on || pass || cut.on || O.jump || O.aside || O.shut) { tour.drop(); return; }
+    if (shownRound()) ship.speed *= 1 - damp(2.4, dt); // (and it waits there)
+    tour.step(dt);
+    if (!tour.on) return;
+    lens.p.copy(tour.cam.p);
+    lens.q.copy(tour.cam.q);
+    lens.fov = tour.cam.fov;
+  }
   controls.dashes(got('thrust'));
   controls.novas(got('core'));
   // a world asked for: there already, in; or on its way
@@ -3848,7 +3886,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       }
       return [[steer, fire, fast, ...more, down, last], [steer, fire, fast, ...more, down], [steer, fire, fast, down], [steer, fire, down], [steer1, fire, down], [steer1, down], [how[1]], [how[2]]].map((q) => q.join(' · '));
     };
-    const line = fight.on ? '' : nova.k > 0.03 && mode === 'hand' ? (nova.full ? 'Tudo pronto: solte quando decidir' : `${PHASES[Math.max(0, nova.phase)]}: fase ${Math.max(0, nova.phase) + 1} de 3, continue segurando`) : note ? note.t : mode === 'hand'
+    const line = fight.on || shownRound() ? '' : nova.k > 0.03 && mode === 'hand' ? (nova.full ? 'Tudo pronto: solte quando decidir' : `${PHASES[Math.max(0, nova.phase)]}: fase ${Math.max(0, nova.phase) + 1} de 3, continue segurando`) : note ? note.t : mode === 'hand'
       ? lost ? 'Longe demais: voltando para a rota'
         : course ? `Rota: ${course.to.name} · ${touch ? 'arraste para pilotar' : 'role para acelerar'}`
           : touch ? (near >= 0 && !(out.face === near) ? 'Solte e ele para aqui' : 'Arraste para guiar · solte para parar') : byHand(`role ${game ? 'para a próxima parada' : 'a página para pousar'}`)
@@ -3969,7 +4007,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       o.y = (0.5 - a.y * 0.5) * view.h;
       o.R = (o.r * f) / Math.max(1, a.z);
     }
-    const shown = by && (fight.on || !!pass || nova.k > 0.08 || nova.stop > 0 || nova.go < 1.5 || (guide.evo && Math.max(guide.evo.k, guide.gain.k) > 0.2) || (out.deck && out.t < 1)); // (what he has just become is all there is to look at; and off the ship, not over her card as that goes)
+    const shown = by && (tour.on || fight.on || !!pass || nova.k > 0.08 || nova.stop > 0 || nova.go < 1.5 || (guide.evo && Math.max(guide.evo.k, guide.gain.k) > 0.2) || (out.deck && out.t < 1)); // (what he has just become is all there is to look at; and off the ship, not over her card as that goes)
     for (const o of marked) {
       if (o.off) { if (!o.hide) { o.hide = true; o.el.classList.add('is-hidden'); } continue; }
       let x = o.x, y = o.y, ang = 0, under = false;
@@ -4055,7 +4093,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   const arena = space.arena, G9 = arena.G;
   const fight = {
     on: false, down: false, free: false, dark: false, left: false, won: false, k: 0, t: 0, u: 0, side: 1, slow: 0, rate: 1, slip: 0, side1: 1, leapt: -9, leaps: 0, taught: 0, sharp: 0, over: new V3(), reap: { t: 9, been: new Set() }, cred: new Set(), falls: 0, run: 0, ran: -99, booms: [], hurt: new THREE.Vector4(), low: 0, beat: 0, best: 0, back: null, lost: 0,
-    warn: () => { const n = carried(); return fight.won ? 'Entre para lutar de novo' : n ? [`Zona sem controle: se o robô cair, perde ${n > 1 ? `as ${n} melhorias` : 'a melhoria'}. Entre para lutar`, `Se cair lá dentro, perde ${n > 1 ? 'as melhorias' : 'a melhoria'}`] : ['Zona sem controle: entre para lutar', 'Entre para lutar']; },
+    warn: () => { const n = carried(); return fight.won ? 'Entre para lutar de novo' : n ? [`Zona sem controle: se o robô cair, perde ${n > 1 ? `as ${n} melhorias` : 'a melhoria'}. Entre para lutar`, `Se cair lá dentro, perde ${n > 1 ? 'as melhorias' : 'a melhoria'}`] : ['Zona sem controle: sem nenhuma melhoria, o robô não aguenta lá dentro', 'Sem melhorias, o robô não aguenta lá dentro']; },
     duel: createDuel({ space, host: document.body, hear, on: { exit: () => quit(), back: () => quit(), again: () => { if (fight.free) enterFight(); } } }),
   };
   try { fight.best = +localStorage.getItem('abissal_arena') || 0; fight.won = sessionStorage.getItem('abissal_arena') === '1'; } catch (e) { /* private mode */ }
@@ -4143,7 +4181,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   const A1 = { on: false, p: ship.p, v: ship.v, F: R0.F, R: new V3(), U: new V3(), aim: way1, spec: null, learn: false, guard: false, armour: false, soft: false, dash: false, slip: false, leap: 0, nova: space.nova, air: 0, hurt: fight.hurt };
   function arena1() {
     A1.on = roams() || (s > 9.6 && !abroad());
-    if (mode !== 'hand') A1.p = lens.p; else A1.p = ship.p;
+    if (mode !== 'hand' || tour.on) A1.p = lens.p; else A1.p = ship.p;
     A1.R.copy(R0.R);
     A1.U.copy(R0.U);
     A1.guard = got('guard');
@@ -4180,7 +4218,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (snd && snd.fight) snd.fight(f.on && !f.down && !f.free ? (G9.state === 'boss' ? 1 : 0.7) : 0);
     // how it ends
     if (f.down) {
-      if (!f.dark && f.t > 1.5) { f.dark = true; f.lost = carried(); f.duel.dark(true); f.duel.end('lost', 'Robô abatido', f.lost ? `${f.lost > 1 ? `Você perdeu as ${f.lost} melhorias. Elas voltaram` : 'Você perdeu a melhoria. Ela voltou'} para a galáxia. O robô recomeça do início.` : 'O robô recomeça do início.'); }
+      if (!f.dark && f.t > 1.5) { f.dark = true; f.lost = carried(); f.duel.dark(true); f.duel.end('lost', 'Robô abatido', f.lost ? `${f.lost > 1 ? `Você perdeu as ${f.lost} melhorias. Elas voltaram` : 'Você perdeu a melhoria. Ela voltou'} para a galáxia. O robô recomeça do início.` : 'Sem melhorias, não dá para passar. Junte os sinais de IA pela galáxia e volte mais forte.'); }
       if (f.dark && f.t > 2.7) toStart();
     } else if (f.dark && f.back !== null) {
       f.back += real;
@@ -4221,7 +4259,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     sync(chart.places[0]);
     landed();
     hold3();
-    controls.live.textContent = n ? 'O robô caiu, voltou ao início e perdeu as melhorias.' : 'O robô caiu e voltou ao início.';
+    controls.live.textContent = n ? 'O robô caiu, voltou ao início e perdeu as melhorias.' : 'O robô caiu e voltou ao início. Sem melhorias, não dá para passar pela zona sem controle.';
   }
   // On the screen: what the fight says of itself.
   const on4 = new V3();
@@ -4275,12 +4313,12 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       const n = carried();
       fight.cred.clear();
       Object.assign(gifts, { two: 0, charge: 2 });
-      fight.duel.call('Zona sem controle', fight.won ? 'Eles voltaram. Derrube todos de novo.' : `Agentes de IA que ninguém governa. ${n ? `Se o robô cair, perde ${n > 1 ? `as ${n} melhorias` : 'a melhoria'} e volta ao início.` : 'Se o robô cair, volta ao início.'}`, 4.2, 'foe');
+      fight.duel.call('Zona sem controle', fight.won ? 'Eles voltaram. Derrube todos de novo.' : `Agentes de IA que ninguém governa. ${n ? `Se o robô cair, perde ${n > 1 ? `as ${n} melhorias` : 'a melhoria'} e volta ao início.` : 'Sem melhorias, o robô está fraco demais para eles.'}`, 4.2, 'foe');
       fight.duel.tip(tips(), 13);
       sfx('duel-in');
       controls.live.textContent = 'Zona sem controle. Elimine os agentes fora de controle. Esc para sair.';
     },
-    wave(i, n) { fight.duel.call(`Onda ${i + 1}`, `${n} agentes fora de controle`, 1.7); sfx('duel-wave'); },
+    wave(i, n) { if (G9.none) fight.duel.call('Fraco demais', 'Seus tiros quase não marcam a armadura deles.', 2.6, 'foe'); else fight.duel.call(`Onda ${i + 1}`, `${n} agentes fora de controle`, 1.7); sfx('duel-wave'); },
     clear() { sfx('duel-clear'); },
     // (it puts itself together before him; and only then is it named)
     boss() { sfx('duel-boss', { gain: 0.6 }); shake = Math.max(shake, 0.4); },
@@ -4336,6 +4374,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // (just in time: all of it slows for a moment, and what he fires then is worth more)
     // (and it can go again at once; before that, it only gets by, and is there again a little sooner)
     evade(from, sharp, by) {
+      // (with nothing of what there is to be had he gets by, and that is all: his thruster needs its time)
+      if (G9.none) { fight.sharp = 0; return; }
       if (!sharp) { fight.sharp = 0; gifts.rest = Math.min(gifts.rest, 0.62); return; }
       fight.sharp++;
       gifts.rest = Math.min(gifts.rest, 0.5);
@@ -4380,7 +4420,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // the view on its way elsewhere)
   let clear = false;
   const tied = () => !!(window.avatarGuide && window.avatarGuide.tied && window.avatarGuide.tied());
-  const free = () => clear && !fight.dark && !tied() && (mode === 'auto' || mode === 'hand' || mode === 'wait' || mode === 'home');
+  const free = () => clear && !shownRound() && !fight.dark && !tied() && (mode === 'auto' || mode === 'hand' || mode === 'wait' || mode === 'home');
   function freeHands() {
     for (const k of Object.keys(key)) key[k] = 0;
     gun.by.clear();
@@ -4392,6 +4432,14 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   const typing = (t) => t && t.closest && t.closest('input, textarea, select, [contenteditable]');
   hear(window, 'keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
+    if (shownRound()) {
+      const out1 = e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space';
+      if (!out1 && !KEYS[e.code] && !/^Key[EFQ]$/.test(e.code)) return;
+      e.preventDefault();
+      if (e.repeat) return;
+      if (out1) tour.leave(); else tour.ask();
+      return;
+    }
     // (the space bar fires, wherever it is, and does nothing else: not even move the page.
     // A key of the page that has the focus is pressed by it, as ever, unless it is in the air)
     if (e.code === 'Space' && game && clear && (mode === 'hand' || !(e.target.closest && e.target.closest('a, button, summary, video, [role="tab"]')))) {
@@ -4423,13 +4471,14 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (e.repeat && mode !== 'hand') return;
     if (takeOff()) key[k] = 1;
   });
-  hear(window, 'keyup', (e) => { const k = KEYS[e.code]; if (k) key[k] = 0; letOff(e.code); });
+  hear(window, 'keyup', (e) => { tour.rest(); const k = KEYS[e.code]; if (k) key[k] = 0; letOff(e.code); });
   hear(window, 'blur', freeHands);
   let press = null, held = false; // (held: the press under way was a hold, no click)
   // (what has a use of its own, and, till it is in the air, whatever there is to read)
   const USES = 'a, button:not(.mark, .avatar-hit), .project-card, dialog, .sound-gate', FORMS = `${USES}, input, textarea, select, label, .terminal, .seat-panel, .topbar`, READS = `${USES}, .avatar-hit, input, textarea, select, label, form, .tl-card, .terminal, .seat-panel, .phase, .layer, .level, .proof, p, h1, h2, h3, h4, .topbar, .footer`;
   hear(document, 'pointerdown', (e) => {
     const touch = e.pointerType !== 'mouse';
+    if (shownRound()) { if (e.button === 0 && !(e.target.closest && e.target.closest('.tour-skip'))) tour.ask(); return; }
     if (e.button !== 0 || !free() || (touch && !pilot && !game)) return;
     // (on a world's marker too: held, it is the stick; clicked, it is that world)
     if (!e.target.closest || e.target.closest(mode === 'hand' ? USES : game ? FORMS : READS)) return;
@@ -4486,6 +4535,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (hold && e.pointerId === hold.id) { const tap = !hold.took && hold.far < 10 && performance.now() - hold.t < 280; if (hold.touch && tap) held = false; if (tap) shoots(hold); hold = null; document.documentElement.classList.remove('is-held'); }
   };
   hear(window, 'pointerup', drop);
+  hear(window, 'pointerup', tour.rest);
+  hear(window, 'pointercancel', tour.rest);
   hear(window, 'pointercancel', drop);
   // (the mouse steers with one button and fires with the other)
   // (and with a core to load, that is what it is held for: clicked it is a shot, as ever. On the
@@ -4530,7 +4581,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // left of one from before it set off is not), a link of it
     // onNext: the place the story goes on at is another now
     onFree: null, onPlace: null, onNext: null, get next() { return trail.next; }, get abroad() { return abroad(); }, get roams() { return roams(); },
-    pull() { if (mode === 'hand' && out.t > 0.6) out.pulled = true; return mode !== 'hand' || out.pulled; },
+    pull() { if (shownRound()) return false; if (mode === 'hand' && out.t > 0.6) out.pulled = true; return mode !== 'hand' || out.pulled; },
     drive,
     // (to that place, by its order in the page: from the air, or taking off for it)
     go(k) { if (mode !== 'hand' && !(game && takeOff())) return false; land(chart.places[k]); return true; },
@@ -4543,6 +4594,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       freeHands();
       panel.drop();
       fight.duel.el.remove();
+      tour.drop();
+      tour.el.remove();
       document.documentElement.classList.remove('is-duel');
       playKey.drop();
       recLamp.drop();
@@ -4564,7 +4617,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     furnish(dom) { objects.furnish({ ...dom, gift: controls.gift, dock: controls.dock }); objects.lay(); }, relay: objects.lay, letGo: objects.free, send: objects.send,
     // the pad on the screen: { x, y } and how large it is to what it was at rest
     pad() { const T = objects.things.find((q) => q.name === 'pad'); if (!T.o) return null; project(T.top, a); return { x: (a.x * 0.5 + 0.5) * view.w, y: (0.5 - a.y * 0.5) * view.h, z: a.z, d: T.d }; },
-    dbg: { trail, fight, zone1, yoke, track, core1, nova, prime, let1, stick, gaze, gun, trigger, letOff, gifts, relics, evo, weather, dash, sidestep, space, get hold() { return hold; }, aimAt(p) { a.subVectors(p, ship.p); ship.yaw = cam.yaw = yawOf(a); ship.pitch = cam.pitch = pitchOf(a); }, E, out, chart, marked, controls, takeOff, land, voyageAt, get landing() { return landing; }, get pass() { return pass; }, GATE, aid, aid3, objects, ship, cam, lens, cut, voyage, space, key, quality, view, slot, get leg() { return leg; }, get course() { return course; }, get ways() { return ways; }, get clock() { return clock; } },
+    dbg: { tour, trail, fight, zone1, yoke, track, core1, nova, prime, let1, stick, gaze, gun, trigger, letOff, gifts, relics, evo, weather, dash, sidestep, space, get hold() { return hold; }, aimAt(p) { a.subVectors(p, ship.p); ship.yaw = cam.yaw = yawOf(a); ship.pitch = cam.pitch = pitchOf(a); }, E, out, chart, marked, controls, takeOff, land, voyageAt, get landing() { return landing; }, get pass() { return pass; }, GATE, aid, aid3, objects, ship, cam, lens, cut, voyage, space, key, quality, view, slot, get leg() { return leg; }, get course() { return course; }, get ways() { return ways; }, get clock() { return clock; } },
   };
   guide.sun = SUN;
   resize(window.innerWidth, window.innerHeight);
