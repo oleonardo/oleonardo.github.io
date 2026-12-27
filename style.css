@@ -7571,15 +7571,16 @@ html.is-detail:has(.is-air[open]) .avatar-stage:not(.is-over) {
   right: calc(var(--gutter) + 0.4vw);
   bottom: max(calc((clamp(46px, 8.4vh, 92px) - 40px) / 2), 2px);
   min-height: 40px;
-  padding: 8px 12px;
-  border: 0;
+  padding: 8px 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
   background: none;
   color: var(--ink-soft);
   font: 500 var(--t-text) / 1.2 var(--font-sans);
   cursor: pointer;
   opacity: 0;
   visibility: hidden;
-  transition: opacity 0.4s ease 0.5s, visibility 0s, color 0.2s ease;
+  transition: opacity 0.4s ease 0.5s, visibility 0s, color 0.2s ease, border-color 0.2s ease;
 }
 
 .tour.is-on .tour-skip {
@@ -7589,16 +7590,8 @@ html.is-detail:has(.is-air[open]) .avatar-stage:not(.is-over) {
 }
 
 .tour-skip:hover {
+  border-color: currentColor;
   color: var(--foam);
-}
-
-.tour-skip kbd {
-  margin-left: 6px;
-  padding: 1px 6px;
-  border: 1px solid var(--line-strong);
-  border-radius: 3px;
-  font: inherit;
-  font-size: var(--t-label);
 }
 
 .tour.is-asked .tour-skip {
@@ -7607,6 +7600,7 @@ html.is-detail:has(.is-air[open]) .avatar-stage:not(.is-over) {
 
 @keyframes tour-ask {
   20% {
+    border-color: currentColor;
     color: var(--foam);
     transform: scale(1.14);
   }

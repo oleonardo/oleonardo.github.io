@@ -3784,6 +3784,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   const tour = createTour({
     M: { stops: chart.places.slice(1, 5), get next() { return trail.next; }, cores: space.relics.cores, track: TRACK, worlds: WORLDS, zones: weather.zones, gate: GATE, arena: ARENA, get wild() { return giants.T.at || giants.T.next ? giants.D.p : null; } },
     ship, sfx, soft: coarse.matches, home(o) { o.p.copy(lens.p); o.q.copy(lens.q); o.fov = lens.fov; }, say(t) { live.textContent = t; },
+    seen() { try { sessionStorage.setItem('abissal_tour', '1'); } catch (e) { /* private mode */ } },
   });
   let toured = false;
   try { toured = !!sessionStorage.getItem('abissal_tour'); } catch (e) { /* private mode */ }
@@ -3792,7 +3793,6 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (!tour.on) {
       if (toured || mode !== 'hand' || !out.moved || out.t < 1.1 || !clear || near >= 0 || course || pass || fight.on || fight.dark || weather.taking || relics.taking || weather.feel.k > 0.1 || gifts.card || track.count || nova.k > 0.02 || ship.p.distanceTo(ARENA.c) < ARENA.r + 900) return;
       toured = true;
-      try { sessionStorage.setItem('abissal_tour', '1'); } catch (e) { /* private mode */ }
       freeHands();
       gifts.told = 1; // (it is told all of that now)
       yoke.told = 2;
@@ -4572,11 +4572,11 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   hear(window, 'keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
     if (shownRound()) {
-      const out1 = e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space';
-      if (!out1 && !KEYS[e.code] && !/^Key[EFQ]$/.test(e.code)) return;
+      // (none of them skips it, but on the button for that, come to by the keyboard)
+      if (!KEYS[e.code] && !/^(Escape|Enter|Space|Key[EFQ])$/.test(e.code)) return;
+      if (/^(Enter|Space)$/.test(e.code) && e.target === tour.skip) return;
       e.preventDefault();
-      if (e.repeat) return;
-      if (out1) tour.leave(); else tour.ask();
+      if (!e.repeat) tour.ask();
       return;
     }
     // (the space bar fires, wherever it is, and does nothing else: not even move the page.
@@ -4610,7 +4610,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (e.repeat && mode !== 'hand') return;
     if (takeOff()) key[k] = 1;
   });
-  hear(window, 'keyup', (e) => { tour.rest(); const k = KEYS[e.code]; if (k) key[k] = 0; letOff(e.code); });
+  hear(window, 'keyup', (e) => { const k = KEYS[e.code]; if (k) key[k] = 0; letOff(e.code); });
   hear(window, 'blur', freeHands);
   let press = null, held = false; // (held: the press under way was a hold, no click)
   // (what has a use of its own, and, till it is in the air, whatever there is to read)
@@ -4674,8 +4674,6 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (hold && e.pointerId === hold.id) { const tap = !hold.took && hold.far < 10 && performance.now() - hold.t < 280; if (hold.touch && tap) held = false; if (tap) shoots(hold); hold = null; document.documentElement.classList.remove('is-held'); }
   };
   hear(window, 'pointerup', drop);
-  hear(window, 'pointerup', tour.rest);
-  hear(window, 'pointercancel', tour.rest);
   hear(window, 'pointercancel', drop);
   // (the mouse steers with one button and fires with the other)
   // (and with a core to load, that is what it is held for: clicked it is a shot, as ever. On the
@@ -4723,8 +4721,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     pull() { if (shownRound()) return false; if (mode === 'hand' && out.t > 0.6) out.pulled = true; return mode !== 'hand' || out.pulled; },
     drive,
     // (to that place, by its order in the page: from the air, or taking off for it)
-    go(k) { if (mode !== 'hand' && !(game && takeOff())) return false; land(chart.places[k]); return true; },
-    visit(x) { if (abroad()) visit(x === 5 ? chart.places.filter((o) => o.world).sort((p, q) => p.d - q.d)[0] : chart.at(x)); },
+    go(k) { if (shownRound()) return true; if (mode !== 'hand' && !(game && takeOff())) return false; land(chart.places[k]); return true; },
+    visit(x) { if (abroad() && !shownRound()) visit(x === 5 ? chart.places.filter((o) => o.world).sort((p, q) => p.d - q.d)[0] : chart.at(x)); },
     pinned: false, exit: null, ready: space.ready,
     get mode() { return mode; }, get near() { return near; }, get dest() { return dest; }, get at() { return s; },
     // gone for good (its canvas lost, say): the page is as it was before it

@@ -1,7 +1,8 @@
 // The first time it is flown by hand, what there is out there is shown first: the camera lets go of
 // the guide, goes the length of the galaxy in one take, by each kind of place there is to be found,
 // says of each in a line what it is for, and comes all the way back to over its shoulder. It is
-// what is really there, as it stands. Once a visit; and out of it at any moment.
+// what is really there, as it stands. Once a visit; and out of it at any moment, but by its own
+// button only: whoever wants to be off already, and tries the keys, has not asked to miss it.
 //
 // Each place has a slow pass of the camera of its own (a to b, looking at la to lb), that goes on
 // before and after it is looked at; from one to the next is all the way over from the one pass to
@@ -19,10 +20,11 @@ const over = (x) => { x = clamp01(x); return x * x * x * (x * (x * 6 - 15) + 10)
 
 // M: what is where { stops: the years' places, next: where the story goes on, cores, track, worlds,
 //    zones, gate, arena }; ship: { p, yaw }; home(out): the camera the flight has, { p, q, fov }
-export function createTour({ M, ship, home, sfx, soft, say }) {
+// seen(): it has been, or was asked not to be
+export function createTour({ M, ship, home, sfx, soft, say, seen }) {
   const make = (tag, cls, html = '', attrs = {}) => { const n = document.createElement(tag); n.className = cls; n.innerHTML = html; for (const k in attrs) n.setAttribute(k, attrs[k]); return n; };
   const root = make('div', 'tour', '<i class="tour-bar"></i><i class="tour-bar is-low"></i><div class="tour-text"><p class="tour-name"></p><p class="tour-say"></p></div>');
-  const skip = make('button', 'tour-skip', soft ? 'Pular' : 'Pular <kbd>Esc</kbd>', { type: 'button', 'aria-label': 'Pular a apresentação' });
+  const skip = make('button', 'tour-skip', 'Pular', { type: 'button', 'aria-label': 'Pular a apresentação' });
   root.append(skip);
   root.hidden = true;
   document.body.append(root);
@@ -34,7 +36,7 @@ export function createTour({ M, ship, home, sfx, soft, say }) {
   const a = new V3(), b = new V3(), c = new V3(), F = new V3(), R = new V3(), UP = new V3(0, 1, 0), m = new THREE.Matrix4(), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), e1 = new THREE.Euler(0, 0, 0, 'YXZ');
   const from = { p: new V3(), q: new THREE.Quaternion(), fov: 50 }, to = { p: new V3(), q: new THREE.Quaternion(), fov: 50 };
   const v = (x, y, z) => new V3(x, y, z);
-  let tall = false, was = 0, held = 0;
+  let tall = false, was = 0;
 
   // The passes. Offsets are from the middle of what is shown (o); all of them look on down the
   // galaxy, away from the sun: the way from one to the next is then a flight on, and the way home one
@@ -108,7 +110,6 @@ export function createTour({ M, ship, home, sfx, soft, say }) {
       Object.assign(tour, { on: true, t: 0, rush: 0, k: 1, leaving: -1, at: -1, shots: [] });
       tour.shots = lay();
       was = -1;
-      held = 0;
       root.hidden = false;
       root.classList.remove('is-told', 'is-asked');
       void root.offsetWidth;
@@ -118,6 +119,7 @@ export function createTour({ M, ship, home, sfx, soft, say }) {
     leave() {
       if (!tour.on || tour.leaving >= 0 || tour.t < 0.7) return;
       tour.leaving = 0;
+      seen();
       from.p.copy(tour.cam.p);
       from.q.copy(tour.cam.q);
       from.fov = tour.cam.fov;
@@ -133,13 +135,11 @@ export function createTour({ M, ship, home, sfx, soft, say }) {
       shows(false);
       gone = setTimeout(() => { if (!tour.on) root.hidden = true; }, 600);
     },
-    // (someone wants something: shown how that is had. Held on to, it is had)
-    ask() { root.classList.remove('is-asked'); void root.offsetWidth; root.classList.add('is-asked'); held = 1e-3; },
-    rest() { held = 0; },
+    // (someone wants to be off: shown what does that)
+    ask() { root.classList.remove('is-asked'); void root.offsetWidth; root.classList.add('is-asked'); },
     step(dt) {
       const Q = tour.shots, C = tour.cam;
       tour.t += dt;
-      if (held && (held += dt) > 0.55) { held = 0; tour.leave(); }
       home(to);
       const L0 = tour.leaving >= 0 ? from.p.distanceTo(to.p) : 0;
       if (tour.leaving >= 0) {
