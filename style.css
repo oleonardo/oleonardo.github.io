@@ -660,9 +660,54 @@ html[data-sound="on"] .sound-bars i {
   color: var(--amber);
 }
 
-/* Buttons are cut like instrument plates: two chamfered corners. */
+/* Whatever is pressed is a key: a cap of steel, round at its corners and proud of a plain
+   ring; the one to press first, alight. (A screen has cut corners, claws and a line of light:
+   nothing pressed looks like one.) In the space they are built (flight-objects.js, key);
+   this is the same key wherever none is. */
+:is(.btn, .cta, .seat, .social-link, .close-btn, .duel-exit, .tour-skip, .hero-exec-what) {
+  --key-face: linear-gradient(180deg, #47566f, #35425a 47%, #242f44 53%, #171f30);
+  --key-line: rgba(222, 234, 250, 0.85);
+  --key-foot: rgba(4, 7, 14, 0.6);
+  --key-rim: inset 0 0 0 1px rgba(196, 214, 238, 0.42);
+  --key-ring: 0 0 0 1px #0a0e15, 0 0 0 4px #171e2a, 0 0 0 5px rgba(150, 171, 199, 0.5);
+  border: 0;
+  border-radius: 15px;
+  background: var(--key-face);
+  box-shadow: inset 0 1.5px 0.5px var(--key-line), var(--key-rim), inset 0 -3px 4px -1px var(--key-foot), var(--key-ring);
+  color: #f7fafd;
+}
+
+:is(.btn, .cta, .seat, .social-link, .close-btn, .duel-exit, .tour-skip, .hero-exec-what):hover {
+  --key-face: linear-gradient(180deg, #5a6b87, #43526d 47%, #2f3c54 53%, #202a3e);
+}
+
+/* (pointed at, chosen or come to by the keyboard: a line of light along its edge) */
+:where(.btn:not(.btn-amber), .seat, .social-link, .close-btn, .duel-exit, .tour-skip, .hero-exec-what):is(:hover, :focus-visible, [aria-selected="true"]) {
+  box-shadow: inset 0 0 0 1.5px var(--amber), inset 0 -3px 4px -1px var(--key-foot), var(--key-ring);
+}
+
+:is(.btn-amber, .cta) {
+  --key-face: linear-gradient(180deg, #ffc983, #ffb35c 45%, #ee9a40);
+  --key-line: rgba(255, 246, 228, 0.75);
+  --key-rim: inset 0 0 0 1px rgba(255, 240, 214, 0.28);
+  --key-foot: rgba(120, 62, 10, 0.5);
+}
+
+:is(.btn-amber, .cta):hover,
+.project-card:hover .cta {
+  --key-face: linear-gradient(180deg, #ffd7a0, #ffc27a 45%, #f8ab56);
+}
+
+/* the keyboard's own, where they are named */
+:is(.flight-hint, .flight-help, .duel-exit, .duel-sides, .duel-tip, .tour-say) kbd {
+  border: 0;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #47566f, #35425a 47%, #242f44 53%, #171f30);
+  box-shadow: inset 0 1px 0 rgba(222, 234, 250, 0.75), inset 0 0 0 1px rgba(196, 214, 238, 0.3), 0 0 0 1px #0a0e15, 0 1.5px 0 1px #1a212d;
+  color: var(--foam);
+}
+
 .btn {
-  --cut: 10px;
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -671,12 +716,6 @@ html[data-sound="on"] .sound-bars i {
   min-height: 46px;
   padding: 0 24px;
   overflow: hidden;
-  border: 0;
-  border-radius: 0;
-  background: rgba(5, 8, 16, 0.4);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
-  clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
-  color: var(--foam);
   font-family: var(--font-mono);
   font-size: 13px;
   font-weight: 500;
@@ -707,38 +746,20 @@ html[data-sound="on"] .sound-bars i {
 
 .btn:hover {
   transform: translateY(-1px);
-  box-shadow: inset 0 0 0 1px var(--amber);
 }
 
 .btn:active {
   transform: scale(0.98);
 }
 
-/* clip-path hides outlines, so focus is drawn inside the plate */
-.btn:focus-visible {
-  outline: none;
-  box-shadow: inset 0 0 0 2px var(--amber);
-}
-
-.btn-ghost:hover {
-  background: rgba(255, 179, 92, 0.1);
+/* (its ring is outside it: the line round what the keyboard is at goes round that) */
+:is(.btn, .cta, .seat, .social-link, .close-btn, .duel-exit, .tour-skip, .hero-exec-what):focus-visible {
+  outline: 2px solid var(--foam);
+  outline-offset: 7px;
 }
 
 .btn-amber {
-  background: var(--amber);
-  box-shadow: none;
   color: var(--amber-ink);
-}
-
-.btn-amber:hover {
-  background: var(--amber-hi);
-  box-shadow: none;
-}
-
-.btn-amber:focus-visible {
-  box-shadow:
-    inset 0 0 0 2px var(--abyss),
-    inset 0 0 0 4px var(--foam);
 }
 
 .btn[disabled] {
@@ -1073,19 +1094,18 @@ html[data-sound="on"] .sound-bars i {
 .hero-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 20px;
   margin-top: 4px;
 }
 
-/* the way in to AI Governada: one line, straight to it */
+/* the way in to AI Governada: its name, and under it a key of one line, as the others */
 .hero-exec {
   display: inline-grid;
-  gap: 5px;
+  gap: 13px;
   justify-self: start;
-  margin-top: 2px;
-  padding: 2px 0 2px 16px;
-  border-left: 1px solid var(--amber);
+  margin-top: 6px;
   text-decoration: none;
+  outline: none;
 }
 
 .hero-exec-who {
@@ -1096,9 +1116,18 @@ html[data-sound="on"] .sound-bars i {
 }
 
 .hero-exec-what {
-  color: var(--foam);
-  font-size: var(--t-lead);
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  min-height: 48px;
+  padding: 0 24px;
+  font-size: 17px;
   font-weight: 600;
+}
+
+.hero-exec:focus-visible .hero-exec-what {
+  outline: 2px solid var(--foam);
+  outline-offset: 7px;
 }
 
 .hero-exec svg {
@@ -1107,11 +1136,10 @@ html[data-sound="on"] .sound-bars i {
   height: 15px;
   margin-left: 9px;
   fill: none;
-  stroke: var(--amber);
-  stroke-width: 1.6;
+  stroke: var(--amber-hi);
+  stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
-  vertical-align: -2px;
   transition: transform 0.35s var(--ease-out);
 }
 
@@ -1649,19 +1677,13 @@ html[data-sound="on"] .sound-bars i {
   gap: 10px;
   min-height: 38px;
   padding: 0 14px;
-  box-shadow: inset 0 0 0 1px rgba(255, 179, 92, 0.42);
-  clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px);
-  transition: background-color 0.3s ease;
+  border-radius: 13px;
+  color: var(--amber-ink);
 }
 
 .cta::after {
   content: "→";
   transition: transform 0.3s var(--ease-out);
-}
-
-.project.is-active .cta,
-.project-card:hover .cta {
-  background: rgba(255, 179, 92, 0.12);
 }
 
 .project-card:hover .cta::after {
@@ -1845,20 +1867,8 @@ html[data-sound="on"] .sound-bars i {
 .has-flight .cta {
   min-height: 46px;
   padding: 0 18px;
-  background: var(--amber);
-  box-shadow: none;
-  color: var(--amber-ink);
   font-size: 13px;
   font-weight: 600;
-}
-
-.has-flight .project.is-active .cta,
-.has-flight .project-card:hover .cta {
-  background: var(--amber);
-}
-
-.has-flight .project-card:hover .cta {
-  background: var(--amber-hi);
 }
 
 .flight-hint {
@@ -1875,10 +1885,6 @@ html[data-sound="on"] .sound-bars i {
   height: 22px;
   margin: 0 2px;
   padding: 0 6px;
-  border-radius: 3px;
-  background: rgba(5, 8, 16, 0.6);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
-  color: var(--foam);
   font: inherit;
   font-size: 12px;
 }
@@ -2641,29 +2647,21 @@ html[data-sound="on"] .sound-bars i {
   pointer-events: none;
 }
 
-.is-flying :is(.hero > *, .story-head, .story-rail, .orbit-rail, .beat > :not(.phases, .layers, .road, .seat-panel), .contact > *) {
+.is-flying :is(.hero > :not(.hero-inner), .story-head, .story-rail, .orbit-rail, .beat > :not(.vision-screen, .phases, .layers, .road, .seat-panel), .contact > :not(.contact-grid), .contact .social) {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
   transition: opacity 0.25s ease, visibility 0s linear 0.25s;
 }
 
+/* (the contact's words, on their screens out there, make the page no wider: nor as one lands) */
+.in-space main {
+  overflow: clip;
+}
+
 .is-held,
 .is-held * {
   cursor: grabbing !important;
-}
-
-/* (on a short phone the guide stands beside the last key of the start, not over it) */
-@media (max-width: 640px) and (max-height: 760px) {
-  .has-flight .hero-exec {
-    max-width: calc(100% - 98px);
-    white-space: normal;
-  }
-
-  .has-flight .hero-exec-what {
-    line-height: 1.25;
-    text-wrap: balance;
-  }
 }
 
 /* (gone before it is behind the menu: app.js, fadeUnder) */
@@ -3528,38 +3526,20 @@ html[data-sound="on"] .sound-bars i {
 .seats {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 18px;
   margin: 26px 0 0;
 }
 
 .seat {
   min-height: 44px;
   padding: 0 18px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  background: rgba(5, 8, 16, 0.78);
-  color: var(--ink-soft);
   font-size: 13px;
   cursor: pointer;
-  transition:
-    border-color 0.3s ease,
-    background-color 0.3s ease,
-    color 0.3s ease;
-}
-
-.seat:hover {
-  border-color: var(--amber);
-  color: var(--foam);
+  transition: color 0.3s ease;
 }
 
 .seat[aria-selected="true"] {
-  border-color: var(--amber);
-  background: linear-gradient(rgba(255, 179, 92, 0.14), rgba(255, 179, 92, 0.14)), rgba(5, 8, 16, 0.78);
   color: var(--amber-hi);
-}
-
-.seat:focus-visible {
-  border-radius: 999px;
 }
 
 .seat-panel {
@@ -4064,9 +4044,152 @@ html[data-sound="on"] .sound-bars i {
   translate: none;
 }
 
-.on-stage :is(.tl-item, .phase, .layers, .level, .seat-panel) {
+.on-stage :is(.hero-inner, .vision-screen, .tl-item, .phase, .layers, .level, .seat-panel) {
   transform-origin: 0 0;
   will-change: transform;
+}
+
+/* The start, what he is about and the contact: each on a screen too, with a margin of its own
+   round the text. The start's keeps its place on the glass of the window: it is the space that
+   goes by behind it (flight-objects.js, layHero). */
+.in-space .hero-inner {
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: none;
+  padding: 30px 36px 28px;
+}
+
+.on-stage .hero-inner {
+  position: fixed;
+  inset: calc(var(--topbar-h) + 28px) auto 122px max(52px, calc(var(--hero-x) - 28px));
+  height: fit-content;
+  margin-block: auto;
+}
+
+.in-space .hero-copy {
+  text-wrap: balance;
+}
+
+.in-space .hero-inner .hero-actions {
+  margin-top: 10px;
+}
+
+.in-space .legend {
+  margin: 0;
+}
+
+.in-space:not(.on-stage) .hero-inner,
+.in-space :is(.vision-screen, .contact-screen) {
+  position: relative;
+}
+
+.in-space :is(.vision-screen, .contact-screen) {
+  box-sizing: border-box;
+  padding: 26px 34px 28px;
+}
+
+.in-space :is(.vision-screen .beat-copy, .contact-screen .contact-copy) {
+  margin-bottom: 0;
+}
+
+.in-space .contact-screen {
+  margin-bottom: 32px;
+}
+
+/* (side by side the guide holds the console by its left edge: clear of that, and with room for
+   the dish under it all) */
+@media (min-width: 901px) {
+  .in-space .contact-info {
+    margin: 0 38px clamp(0px, 22vh - 110px, 100px) 0;
+  }
+
+  .in-space .contact-title {
+    font-size: clamp(34px, min(4.3vw, 7.4vh), 62px);
+  }
+}
+
+@media (min-width: 1025px) {
+  /* (as wide as the gate beside it leaves it) */
+  .in-space .beat-vision {
+    --room: max(45vw, calc(74vw - 34.5vh - var(--edge) - 34px));
+  }
+
+  .js.in-space .beat-vision .vision-screen {
+    width: min(640px, var(--room));
+    padding: clamp(18px, 2.9vh, 28px) 32px clamp(20px, 3.1vh, 30px);
+  }
+
+  .js.in-space .beat-vision .beat-title {
+    font-size: clamp(40px, min(5vw, 8vh), 72px);
+  }
+
+  .js.in-space .beat-vision .hero-actions {
+    margin: clamp(26px, 3.8vh, 38px) 0 0 6px;
+  }
+
+  /* (what stands on their edges is clear of the keys) */
+  .js.in-space .beat-vision .proof {
+    width: min(624px, calc(var(--room) - 14px));
+    margin-top: clamp(56px, 8.8vh, 84px);
+  }
+
+  .in-space .hero-inner {
+    max-width: min(760px, 47.4vw);
+    gap: clamp(12px, 2.4vh, 22px);
+  }
+
+  .in-space .hero-title {
+    font-size: clamp(34px, min(3.92vw, 7.4vh), 66px);
+  }
+}
+
+/* (a low window: the same, closer) */
+@media (min-width: 1025px) and (max-height: 690px) {
+  .in-space .hero-inner {
+    padding-block: 20px 18px;
+  }
+
+  .in-space .hero-copy {
+    font-size: 15.5px;
+    line-height: 1.5;
+  }
+
+  .in-space .hero-inner .hero-actions {
+    margin-top: 6px;
+  }
+
+  .in-space .hero-exec {
+    gap: 10px;
+    margin-top: 0;
+  }
+
+  .in-space .hero-inner :is(.btn, .hero-exec-what) {
+    min-height: 42px;
+  }
+
+  .in-space .legend {
+    display: none;
+  }
+
+  .js.in-space .beat-vision .vision-screen {
+    padding-block: 14px 16px;
+  }
+
+  .js.in-space .beat-vision :is(.kicker, .beat-title) {
+    margin-bottom: 6px;
+  }
+
+  .js.in-space .beat-vision .hero-actions {
+    margin-top: 22px;
+  }
+
+  .js.in-space .beat-vision .btn {
+    min-height: 40px;
+  }
+
+  .js.in-space .beat-vision .proof div {
+    padding: 11px 16px 12px;
+  }
 }
 
 /* (the page itself keeps its place when these are laid out another way: app.js, backThere) */
@@ -4152,11 +4275,6 @@ html[data-sound="on"] .sound-bars i {
   border-top-color: transparent;
 }
 
-.in-space .seat {
-  border-radius: 9px;
-  corner-shape: bevel;
-}
-
 /* What is pressed or typed in, once there is a key or a well of the ship's behind it
    (flight-objects.js, key): the page's own keeps its word, and goes down with it. */
 /* (their housings are wider than they are) */
@@ -4188,11 +4306,6 @@ html[data-sound="on"] .sound-bars i {
   translate: 0 1.5px;
 }
 
-.in-space .is-key .social-icon {
-  background: none;
-  clip-path: none;
-}
-
 .in-space .is-key:focus-visible {
   outline: 2px solid var(--foam);
   outline-offset: 7px;
@@ -4221,10 +4334,6 @@ html[data-sound="on"] .sound-bars i {
 
 .in-space .detail-info {
   padding: 34px 34px 36px;
-}
-
-.in-space .close-btn {
-  border-radius: 9px;
 }
 
 .in-space .close-btn.is-key:hover {
@@ -4262,11 +4371,10 @@ html[data-sound="on"] .sound-bars i {
 }
 
 /* the way in to AI Governada: a key as the others are, its two lines on it */
-.in-space .hero-exec {
-  gap: 3px;
-  margin: 2px 0 0;
-  padding: 10px 26px 11px 22px;
-  border-left-color: transparent;
+
+/* (its sign has air of its own at the left) */
+.in-space .btn:not(.pilot-btn) > .btn-icon {
+  margin-left: -6px;
 }
 
 /* (its housing clear of the last line over it) */
@@ -4391,6 +4499,11 @@ html[data-sound="on"] .sound-bars i {
     padding: 14px 26px;
   }
 
+  /* (the guide keeps to the right of them) */
+  .in-space:not(.on-stage) .hero-inner {
+    max-width: min(640px, 100% - 112px);
+  }
+
   .in-space:not(.on-stage) .seat-panel {
     margin-top: 30px;
     padding: 24px 28px 26px;
@@ -4500,11 +4613,6 @@ html.gate:is(.gate-3d, :not(.gate-ready)) :is(main, .topbar) {
   transition-duration: 0.28s;
 }
 
-.gate-3d .gate-actions .is-key {
-  border-radius: 9px;
-  corner-shape: bevel;
-}
-
 .gate-3d .gate-actions .is-key:focus-visible {
   outline: 1.5px solid rgba(233, 241, 247, 0.6);
   outline-offset: 9px;
@@ -4555,13 +4663,16 @@ html.gate:is(.gate-3d, :not(.gate-ready)) :is(main, .topbar) {
 .in-space .route-n {
   width: 36px;
   height: 32px;
-  border-radius: 8px;
-  corner-shape: bevel;
+  border-radius: 11px;
 }
 
 .in-space .route-bar .route-n.is-key {
   background: none;
   box-shadow: none;
+}
+
+.in-space .route-bar button:not(.is-here) .route-n {
+  color: #f7fafd;
 }
 
 .in-space .route-bar button {
@@ -4860,15 +4971,6 @@ html.gate:is(.gate-3d, :not(.gate-ready)) :is(main, .topbar) {
     gap: 18px;
   }
 
-  .on-stage .hero-exec {
-    padding: 9px 16px 10px 18px;
-    white-space: nowrap;
-  }
-
-  .on-stage .hero-exec-what {
-    font-size: min(17px, 4.35vw);
-  }
-
   .on-stage .route-n {
     width: 31px;
     height: 31px;
@@ -5086,37 +5188,20 @@ html.gate:is(.gate-3d, :not(.gate-ready)) :is(main, .topbar) {
 .social {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 18px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .social-link {
-  --cut: 9px;
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 4px;
   min-height: 46px;
-  padding: 0 18px 0 6px;
-  background: rgba(5, 8, 16, 0.55);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
-  clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
+  padding: 0 20px 0 9px;
   font-size: var(--t-note);
   text-decoration: none;
-  transition:
-    box-shadow 0.3s ease,
-    background-color 0.3s ease;
-}
-
-.social-link:hover {
-  background: rgba(255, 179, 92, 0.08);
-  box-shadow: inset 0 0 0 1px var(--amber);
-}
-
-.social-link:focus-visible {
-  outline: none;
-  box-shadow: inset 0 0 0 2px var(--amber);
 }
 
 .social-icon {
@@ -5124,9 +5209,7 @@ html.gate:is(.gate-3d, :not(.gate-ready)) :is(main, .topbar) {
   place-items: center;
   width: 34px;
   height: 34px;
-  background: rgba(255, 179, 92, 0.12);
-  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
-  color: var(--amber);
+  color: var(--amber-hi);
   font-size: var(--t-label);
 }
 
@@ -5610,15 +5693,7 @@ html.gate:is(.gate-3d, :not(.gate-ready)) :is(main, .topbar) {
   place-items: center;
   width: 44px;
   height: 44px;
-  border: 1px solid var(--line-strong);
-  border-radius: 50%;
-  background: rgba(11, 18, 32, 0.92);
-  color: var(--foam);
   cursor: pointer;
-  transition:
-    transform 0.35s var(--ease-out),
-    border-color 0.3s ease,
-    color 0.3s ease;
 }
 
 .close-btn svg {
@@ -5631,9 +5706,7 @@ html.gate:is(.gate-3d, :not(.gate-ready)) :is(main, .topbar) {
 }
 
 .close-btn:hover {
-  border-color: var(--amber);
-  color: var(--amber);
-  transform: rotate(90deg);
+  color: var(--amber-hi);
 }
 
 .scene-hint {
@@ -6330,6 +6403,13 @@ html.gate :is(.hud-pod, .nav-link, .eyebrow, .hero-actions, .legend, .scroll-cue
   }
 }
 
+/* (its last line at the left, clear of the one that says how to fly) */
+@media (min-width: 1025px) and (max-width: 1180px) {
+  .contact .footer {
+    text-align: left;
+  }
+}
+
 @media (min-width: 901px) and (max-height: 660px) {
   .contact {
     padding-bottom: 12px;
@@ -6914,10 +6994,6 @@ html.is-detail:has(.is-air[open]) .avatar-stage:not(.is-over) {
     line-height: 1.55;
   }
 
-  .on-stage .hero-exec-what {
-    font-size: min(15px, 3.9vw);
-  }
-
   .on-stage .story-title,
   .has-flight .work-title {
     font-size: 26px;
@@ -7233,25 +7309,17 @@ html.is-detail:has(.is-air[open]) .avatar-stage:not(.is-over) {
   position: absolute;
   bottom: clamp(20px, 3.6vh, 34px);
   left: var(--gutter);
-  padding: 9px 14px;
-  border: 0;
-  background: rgba(4, 7, 14, 0.66);
-  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
-  color: var(--ink-soft);
+  min-height: 40px;
+  padding: 0 14px 0 18px;
   font: 500 var(--t-note) / 1.2 var(--font-sans);
   cursor: pointer;
   pointer-events: auto;
 }
 
-.duel-exit:hover {
-  color: var(--foam);
-}
-
 .duel-exit kbd {
-  margin-left: 6px;
-  padding: 1px 6px;
-  border: 1px solid var(--line-strong);
-  border-radius: 3px;
+  margin-left: 8px;
+  padding: 2px 6px;
+  background: #2a3342;
   font: inherit;
   font-size: var(--t-label);
 }
@@ -7312,7 +7380,7 @@ html.is-detail:has(.is-air[open]) .avatar-stage:not(.is-over) {
   text-shadow: none;
 }
 
-/* (its plate is drawn behind it: flight-duel.js) */
+/* (the key itself is drawn behind it: flight-duel.js) */
 .duel-key {
   width: 240px;
   height: 64px;
@@ -7424,10 +7492,8 @@ html.is-detail:has(.is-air[open]) .avatar-stage:not(.is-over) {
   left: 0;
   min-width: 34px;
   padding: 3px 8px;
-  border: 1.5px solid var(--amber, #ffb35c);
-  border-radius: 4px;
-  background: rgb(4 6 12 / 0.55);
-  color: #ffe2bd;
+  border-radius: 9px;
+  box-shadow: inset 0 0 0 1.5px var(--amber), 0 0 0 1px #0a0e15, 0 0 0 3.5px #171e2a, 0 0 0 4.5px rgba(150, 171, 199, 0.5);
   font: inherit;
   font-size: 17px;
   font-weight: 600;
@@ -7436,9 +7502,8 @@ html.is-detail:has(.is-air[open]) .avatar-stage:not(.is-over) {
 }
 
 .duel-tip kbd {
-  padding: 1px 6px;
-  border: 1px solid var(--line-strong);
-  border-radius: 3px;
+  margin: 0 2px;
+  padding: 1px 7px;
   font: inherit;
   font-size: var(--t-label);
 }
@@ -7611,10 +7676,8 @@ html.is-detail:has(.is-air[open]) .avatar-stage:not(.is-over) {
 .tour-say kbd {
   display: inline-block;
   min-width: 1.7em;
-  margin-right: 4px;
+  margin-right: 6px;
   padding: 0 6px;
-  border: 1px solid var(--line-strong);
-  border-radius: 4px;
   font: inherit;
   font-size: 0.82em;
   text-align: center;
@@ -7643,17 +7706,13 @@ html.is-detail:has(.is-air[open]) .avatar-stage:not(.is-over) {
   position: absolute;
   right: calc(var(--gutter) + 0.4vw);
   bottom: max(calc((clamp(46px, 8.4vh, 92px) - 40px) / 2), 2px);
-  min-height: 40px;
-  padding: 8px 18px;
-  border: 1px solid var(--line-strong);
-  border-radius: 3px;
-  background: none;
-  color: var(--ink-soft);
+  min-height: 38px;
+  padding: 0 22px;
   font: 500 var(--t-text) / 1.2 var(--font-sans);
   cursor: pointer;
   opacity: 0;
   visibility: hidden;
-  transition: opacity 0.4s ease 0.5s, visibility 0s, color 0.2s ease, border-color 0.2s ease;
+  transition: opacity 0.4s ease 0.5s, visibility 0s;
 }
 
 .tour.is-on .tour-skip {
@@ -7662,19 +7721,12 @@ html.is-detail:has(.is-air[open]) .avatar-stage:not(.is-over) {
   pointer-events: auto;
 }
 
-.tour-skip:hover {
-  border-color: currentColor;
-  color: var(--foam);
-}
-
 .tour.is-asked .tour-skip {
   animation: tour-ask 0.9s var(--ease-out);
 }
 
 @keyframes tour-ask {
   20% {
-    border-color: currentColor;
-    color: var(--foam);
     transform: scale(1.14);
   }
 }
@@ -7699,5 +7751,123 @@ html.is-detail:has(.is-air[open]) .avatar-stage:not(.is-over) {
   .tour-skip {
     min-height: 44px;
     bottom: max(calc((clamp(46px, 8.4vh, 92px) - 44px) / 2), env(safe-area-inset-bottom, 0px), 1px);
+  }
+}
+
+/* ---------- the screens of the start, of what he is about and of the contact, on a phone or a
+   tablet held upright ----------
+   The start's is at the head of it, under the line that says how to fly; the guide on its pad,
+   and the constellation, under that. */
+@media (max-width: 1024px) {
+  .on-stage .hero-inner {
+    inset: calc(var(--topbar-h) + 44px) 14px 206px;
+    gap: 13px;
+    width: auto;
+    max-width: 620px;
+    margin: auto;
+    padding: 26px 30px 28px;
+  }
+
+  .on-stage .hero-title {
+    font-size: 42px;
+  }
+
+  .on-stage .hero-inner .hero-actions {
+    flex-wrap: nowrap;
+    gap: 16px;
+    margin: 5px 2px 0;
+  }
+
+  .on-stage .hero-inner .btn {
+    flex: 1 1 auto;
+    min-height: 44px;
+    padding: 0 8px;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+  }
+
+  .on-stage .hero-exec {
+    gap: 11px;
+    justify-self: stretch;
+    margin: 2px 2px 0;
+  }
+
+  .on-stage .hero-exec-what {
+    justify-content: center;
+    justify-self: stretch;
+    min-height: 44px;
+    padding: 0 8px;
+    font-size: min(17px, 4vw);
+    white-space: nowrap;
+  }
+
+  .on-stage .contact-screen .contact-copy {
+    max-width: none;
+  }
+
+  .on-stage .beat-vision .hero-actions {
+    gap: 18px;
+    margin: 22px 3px 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .on-stage .hero-inner {
+    margin: 0;
+    padding: 17px 18px 18px;
+  }
+
+  .on-stage .hero-inner .eyebrow {
+    font-size: min(10.5px, 2.75vw);
+    letter-spacing: 0.05em;
+    white-space: nowrap;
+  }
+
+  .on-stage .hero-title {
+    font-size: min(31px, 7.9vw);
+  }
+
+  .on-stage .hero-inner .btn {
+    font-size: min(11px, 2.85vw);
+  }
+
+  .on-stage .hero-copy {
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  .on-stage .vision-screen {
+    padding: 13px 16px 14px;
+  }
+
+  .on-stage .beat-vision .vision-screen .beat-title {
+    margin-bottom: 3px;
+    font-size: 32px;
+  }
+
+  .on-stage .vision-screen .beat-lead {
+    margin-bottom: 13px;
+    font-size: 17px;
+  }
+
+  .on-stage .beat-vision .vision-screen .beat-copy {
+    font-size: 13px;
+    line-height: 1.4;
+  }
+
+  .on-stage .beat-vision .hero-actions {
+    margin-top: 17px;
+  }
+
+  .on-stage .contact-screen {
+    margin: 0 -2px 28px;
+    padding: 18px 18px 20px;
+  }
+}
+
+/* (on its side, the guide keeps to the right of the contact's too) */
+@media (max-width: 900px) {
+  .in-space:not(.on-stage) .contact-screen {
+    max-width: min(640px, 100% - 112px);
   }
 }

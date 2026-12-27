@@ -2,8 +2,8 @@
 # their own. Sizes are its own; flight-objects.js says how big and where each one stands.
 from kit import *
 
-ALL = ['wheel', 'forge', 'comb', 'mind', 'drone', 'gate', 'decks', 'levels', 'table', 'dish', 'pad', 'slate', 'key', 'bits', 'relic', 'nave']
-REACH = {'wheel': 2.6, 'forge': 2.0, 'comb': 2.2, 'mind': 2.4, 'drone': 0.5, 'gate': 1.4, 'decks': 1.6, 'levels': 1.4, 'table': 1.2, 'dish': 2.2, 'pad': 1.6, 'slate': 0.25, 'key': 0.16, 'bits': 0.16, 'relic': 0.45, 'nave': 1.7}  # how far around a point looks for what shades it
+ALL = ['wheel', 'forge', 'comb', 'mind', 'drone', 'gate', 'decks', 'levels', 'table', 'dish', 'pad', 'slate', 'key', 'bits', 'relic', 'nave', 'torre']
+REACH = {'torre': 1.1, 'wheel': 2.6, 'forge': 2.0, 'comb': 2.2, 'mind': 2.4, 'drone': 0.5, 'gate': 1.4, 'decks': 1.6, 'levels': 1.4, 'table': 1.2, 'dish': 2.2, 'pad': 1.6, 'slate': 0.25, 'key': 0.16, 'bits': 0.16, 'relic': 0.45, 'nave': 1.7}  # how far around a point looks for what shades it
 
 
 def sectors(n, M, r0, r1, nr, na, a0=0.0, a1=TAU, gap=0.035, thick=(0.03, 0.09), mats=((WHITE, 8), (GRAPHITE, 2), (METAL, 1)), skip=0.05, seg=3, bevel=0.018):
@@ -843,9 +843,8 @@ def slate():
 
 
 # ---------------------------------------------------------------------------
-# The keys: what is pressed on the page is a key of the ship's own. A housing, its corners
-# cut like the page's buttons, and a cap that goes down in it; and a well, for what is
-# typed. Built 4 by 1, and drawn out to the size each has on the page (as the slates are).
+# The keys: what is pressed on the page is a key of the ship's own. A housing, and a cap that
+# goes down in it; and a well, for what is typed. Built 4 by 1, and drawn out to the size each has on the page (as the slates are).
 def cut(X, Y, e, a, b):
     """the outline, e further out: a off the top left and bottom right corners, b off the others"""
     a, b, x, y = a + e * 0.586, b + e * 0.586, X + e, Y + e
@@ -880,26 +879,25 @@ def strokeline(pts, w):
     return side(pts) + side(pts[::-1])
 
 
+def soft(X, Y, e, r, n=9):
+    """the outline of a box with round corners, e further out"""
+    x, y, r = X + e, Y + e, max(r + e, 0.01)
+    return [(sx * (x - r) + r * math.cos(t), sy * (y - r) + r * math.sin(t))
+            for q, (sx, sy) in enumerate(((1, 1), (-1, 1), (-1, -1), (1, -1)))
+            for t in ((q + k / n) * math.pi / 2 for k in range(n + 1))]
+
+
 def key():
-    X, Y, a, b = 2.0, 0.5, 0.2, 0.05
-    out = lambda e: cut(X, Y, e, a, b)
+    # (nothing of a screen's about it, whose corners are cut, with claws and a line of light:
+    # a cap of steel, round at its corners and proud of a plain ring. Built 4 by 2, for the
+    # round of its corners to be clear of its middle)
+    X, Y, r = 2.0, 1.0, 0.36
+    out = lambda e: soft(X, Y, e, r)
     n = Node('base', 151)
-    # (light comes up round the cap, and there is a line of it along the rim)
-    loft(n, [(0.09, -0.32, GRAPHITE), (0.17, -0.25, GRAPHITE), (0.17, -0.03, METAL), (0.135, 0.02, GRAPHITE), (0.108, 0.024, AMBER), (0.088, 0.024, GRAPHITE), (0.05, 0.02, GRAPHITE), (0.035, 0.0, AMBER), (0.035, -0.12, DARK), (0.035, -0.22, DARK)], out, GRAPHITE, DARK)
-    for s in (1, -1):
-        # the claws on its cut corners
-        c = Vector((s * (X + 0.09 - a / 2), -s * (Y + 0.09 - a / 2), 0))
-        n.box(T(c.x, c.y, -0.05) @ RZ(math.pi / 4), a * 1.414 + 0.20, 0.13, 0.20, WHITE, 0.022)
-        n.box(T(s * (X - a - 0.18), -s * (Y + 0.12), -0.06), 0.42, 0.12, 0.18, WHITE, 0.022)
-        n.box(T(s * (X + 0.12), -s * (Y - a - 0.02), -0.06), 0.12, 0.20, 0.18, WHITE, 0.022)
-        n.cyl(T(s * (X - a - 0.28), -s * (Y + 0.12), 0.03), 0.026, 0.016, 8, METAL, 0.004)
-        # and what holds it, on the others
-        n.box(T(-s * (X - 0.24), -s * (Y + 0.13), -0.09), 0.36, 0.09, 0.16, GRAPHITE, 0.02)
-        n.box(T(-s * (X - 0.24), -s * (Y + 0.13), -0.006), 0.22, 0.022, 0.012, AMBER, 0.003)
-    for s in (1, -1): n.box(T(s * (X + 0.16), 0, -0.12), 0.09, 0.12, 0.14, METAL, 0.018)
-    n.clutter(T(0, 0, -0.30) @ RX(math.pi), 1.0, 0.5, 5, (0.08, 0.2), (0.04, 0.1))
+    loft(n, [(0.05, -0.30, GRAPHITE), (0.135, -0.24, GRAPHITE), (0.150, -0.20, GRAPHITE), (0.150, -0.035, METAL), (0.128, -0.004, METAL), (0.104, 0.004, GRAPHITE), (0.060, -0.004, GRAPHITE), (0.034, -0.030, DARK), (0.030, -0.24, DARK)], out, GRAPHITE, DARK)
     c = Node('cap', 152)
-    loft(c, [(-0.014, -0.20, GRAPHITE), (-0.014, 0.065, METAL), (-0.032, 0.092, METAL), (-0.056, 0.105, DARK)], out, GRAPHITE, DARK)
+    loft(c, [(-0.012, -0.22, GRAPHITE), (-0.012, 0.100, METAL), (-0.022, 0.134, METAL), (-0.044, 0.155, METAL), (-0.070, 0.162, DARK)], out, GRAPHITE, DARK)
+    X, Y = 2.0, 0.5
     w = Node('well', 153)
     hole = lambda e: cut(X, Y, e, 0.12, 0.12)
     loft(w, [(0.10, -0.10, GRAPHITE), (0.10, 0.015, METAL), (0.078, 0.042, GRAPHITE), (0.022, 0.042, METAL), (0.0, 0.026, AMBER), (-0.012, 0.005, GRAPHITE), (-0.05, -0.07, DARK)], hole, GRAPHITE, None)
@@ -1539,3 +1537,188 @@ def nave():
             b.box(F @ T(0.035, 0, 0.22) @ RY(-0.30), 0.04, 0.06, 0.16, GRAPHITE, 0.01)
         pieces += [a, b]
     return pieces
+
+
+# ---------------------------------------------------------------------------
+# The launch tower: it stands on the rim of the pad and holds the screen of the start. Its
+# foot, two kinds of storey (as many of them, one on the other, as the screen is high), its
+# head, the arm that grips the screen by its edge, and the lift that goes up and down it.
+# The screen is on its -x side; what is seen of it from the start is its -y side.
+# ---------------------------------------------------------------------------
+TORRE = dict(w=0.56, bay=1.5, foot=1.0)
+def torre():
+    W, H, G = TORRE['w'], TORRE['bay'], TORRE['foot']
+    I = Matrix()
+
+    # ---- the foot ----
+    f = Node('foot', 401)
+    oct1 = lambda x, y, c: [(-x + c, -y), (x - c, -y), (x, -y + c), (x, y - c), (x - c, y), (-x + c, y), (-x, y - c), (-x, -y + c)]
+    f.plate(T(0, 0, -0.55), oct1(1.05, 1.0, 0.35), 0.5, GRAPHITE, 0.05)
+    f.plate(T(0, 0, -0.05), oct1(1.25, 1.2, 0.4), 0.28, WHITE, 0.06)
+    f.plate(T(0, 0, 0.23), oct1(1.10, 1.05, 0.36), 0.07, GRAPHITE, 0.02)
+    f.skin(T(0, 0, 0.30), 1.9, 1.8, 0.42, 0.03, (0.015, 0.04), ((WHITE, 4), (GRAPHITE, 5), (METAL, 1)), 0.10)
+    f.lamp(T(0, -1.20, 0.10) @ RX(math.pi / 2), 1.35, 0.06)
+    for s in (1, -1): f.lamp(T(s * 1.25, 0, 0.10) @ RZ(s * math.pi / 2) @ RX(math.pi / 2), 1.2, 0.05)
+    # what it holds on to the pad by: four claws, each on its ram
+    for sx in (1, -1):
+        for sy in (1, -1):
+            F = T(sx * 1.18, sy * 1.02, 0) @ RZ(math.atan2(sy, sx))
+            f.box(F @ T(0.20, 0, 0.02), 0.62, 0.34, 0.30, GRAPHITE, 0.05)
+            f.box(F @ T(0.52, 0, -0.16), 0.22, 0.44, 0.66, WHITE, 0.06, 2, (0.8, 0.8))
+            f.box(F @ T(0.50, 0, -0.52), 0.34, 0.52, 0.12, METAL, 0.03)
+            f.tube([F @ Vector((0.02, 0.10, 0.26)), F @ Vector((0.34, 0.10, 0.30)), F @ Vector((0.50, 0.10, 0.14))], 0.035, 8, METAL)
+            f.tube([F @ Vector((0.02, -0.10, 0.26)), F @ Vector((0.34, -0.10, 0.30)), F @ Vector((0.50, -0.10, 0.14))], 0.035, 8, COPPER)
+            f.box(F @ T(0.52, 0, 0.19), 0.10, 0.20, 0.03, AMBER, 0.006)
+    # the first storey's walls: buttresses, and the hall the lift stands in
+    for sx in (1, -1):
+        for sy in (1, -1):
+            f.box(T(sx * W, sy * W, 0.62), 0.24, 0.24, 0.72, WHITE, 0.05, 2, (0.72, 0.72))
+            f.bar((sx * 0.98, sy * 0.92, 0.30), (sx * (W + 0.03), sy * (W + 0.03), 0.96), 0.09, METAL, 0.01)
+    f.box(T(0, 0.10, 0.64), 0.80, 0.70, 0.66, GRAPHITE, 0.04)
+    f.skin(T(0, 0.455, 0.64) @ RX(-math.pi / 2), 0.72, 0.58, 0.24, 0.02, (0.015, 0.035))
+    f.windows(T(0, -0.255, 0.72) @ RX(math.pi / 2), 4, 0.17, 0.10, 0.20, 0.9)
+    f.box(T(0, 0, G - 0.03), 2 * W + 0.30, 2 * W + 0.30, 0.09, GRAPHITE, 0.02)
+    # a house of machines beside it, away from the screen
+    M = T(1.02, 0.18, 0.62)
+    f.box(M, 0.62, 1.05, 0.66, WHITE, 0.07, 2)
+    f.skin(M @ T(0.31, 0, 0) @ RZ(math.pi / 2) @ RX(math.pi / 2), 0.92, 0.52, 0.26, 0.02, (0.015, 0.04))
+    f.windows(M @ T(0, -0.53, 0.08) @ RX(math.pi / 2), 3, 0.17, 0.10, 0.17, 0.85)
+    for k in range(3): f.cyl(M @ T(-0.16 + k * 0.16, 0.18, 0.33), 0.06, 0.20 + 0.05 * k, 12, METAL, 0.01)
+    f.whip(M @ T(0.18, -0.30, 0.33), 0.8, 0.014)
+    # what feeds the pad: hoses, down and away toward it
+    for k in range(3):
+        y = -0.86 + k * 0.13
+        f.tube([(0.62, y, 0.34), (0.90, y - 0.10, 0.44), (1.26, y - 0.28, 0.40), (1.62, y - 0.42, 0.06), (1.86, y - 0.50, -0.34)], 0.042, 9, (COPPER, METAL, GRAPHITE)[k])
+        f.cyl(T(0.62, y, 0.29), 0.075, 0.07, 12, METAL, 0.01)
+    f.clutter(T(0, 0, -0.55) @ RX(math.pi), 1.7, 1.6, 14, (0.14, 0.42), (0.08, 0.30))
+    f.bell(T(0, 0, -0.60) @ RX(math.pi), 0.30, 0.42)
+
+    # ---- a storey: legs, braces, floor, pipes, the rails of the lift ----
+    def storey(n, kind):
+        for sx in (1, -1):
+            for sy in (1, -1):
+                n.box(T(sx * W, sy * W, H / 2), 0.13, 0.13, H, WHITE if sy < 0 else GRAPHITE, 0.022)
+                n.box(T(sx * W, sy * W, 0.10), 0.20, 0.20, 0.13, GRAPHITE, 0.03)
+                n.box(T(sx * W, sy * W, H - 0.10), 0.19, 0.19, 0.10, METAL, 0.03)
+        for z in (0.04, H * 0.52):
+            for s in (1, -1):
+                n.box(T(0, s * W, z), 2 * W, 0.07, 0.08, METAL, 0.012)
+                n.box(T(s * W, 0, z), 0.07, 2 * W, 0.08, METAL, 0.012)
+        # (braced: a cross on each side but the lift's)
+        for s in (1, -1):
+            n.bar((s * W, -W, 0.08), (s * W, W, H * 0.50), 0.046, METAL, 0.006)
+            n.bar((s * W, W, 0.08), (s * W, -W, H * 0.50), 0.046, METAL, 0.006)
+            n.bar((s * W, -W, H * 0.55), (s * W, W, H - 0.05), 0.046, METAL, 0.006)
+            n.bar((s * W, W, H * 0.55), (s * W, -W, H - 0.05), 0.046, METAL, 0.006)
+        n.bar((-W, W, 0.08), (W, W, H - 0.06), 0.046, METAL, 0.006)
+        n.bar((W, W, 0.08), (-W, W, H - 0.06), 0.046, METAL, 0.006)
+        # the lift's rails, up its front, with their light
+        for s in (1, -1):
+            n.box(T(s * 0.27, -W - 0.05, H / 2), 0.055, 0.09, H, GRAPHITE, 0.012)
+            n.box(T(s * 0.27, -W - 0.105, H / 2), 0.022, 0.02, H * 0.86, METAL, 0.004)
+        n.box(T(-W - 0.075, -W, H / 2), 0.022, 0.035, H * 0.70, AMBER, 0.005)
+        n.box(T(W + 0.075, -W, H / 2), 0.022, 0.035, H * 0.70, AMBER, 0.005)
+        # pipes up its back
+        for k in range(4):
+            x = -0.36 + k * 0.15
+            n.tube([(x, W + 0.09, 0), (x, W + 0.09, H)], 0.036 + 0.010 * (k & 1), 9, (METAL, COPPER, WHITE, METAL)[k])
+        for z in (0.35, 1.08): n.box(T(-0.135, W + 0.06, z), 0.66, 0.05, 0.07, GRAPHITE, 0.012)
+        # a floor half way, and what is on it
+        n.box(T(0, 0.10, H * 0.52), 2 * W - 0.10, 2 * W - 0.30, 0.03, GRAPHITE, 0.006)
+        if kind == 0:
+            n.box(T(0.06, 0.18, 0.44), 0.66, 0.46, 0.60, WHITE, 0.05, 2)
+            n.skin(T(0.06, -0.05, 0.44) @ RX(math.pi / 2), 0.58, 0.52, 0.20, 0.018, (0.012, 0.03), ((WHITE, 6), (GRAPHITE, 3), (METAL, 1)))
+            n.cyl(T(-0.20, 0.16, H * 0.54), 0.15, 0.48, 18, METAL, 0.05)
+            n.cyl(T(0.16, 0.16, H * 0.54), 0.15, 0.48, 18, WHITE, 0.05)
+            n.box(T(-0.02, 0.0, H * 0.54 + 0.24), 0.70, 0.05, 0.06, GRAPHITE, 0.01)
+        else:
+            # (one with people in it: a gallery about it, a rail, windows)
+            n.box(T(0, 0.14, 0.42), 0.88, 0.66, 0.62, GRAPHITE, 0.05)
+            n.windows(T(0, -0.20, 0.46) @ RX(math.pi / 2), 4, 0.19, 0.12, 0.24, 0.9)
+            for s in (1, -1): n.windows(T(s * 0.445, 0.14, 0.46) @ RZ(s * math.pi / 2) @ RX(math.pi / 2), 3, 0.18, 0.11, 0.22, 0.8)
+            n.plate(T(0, 0, 0.0), [(-W - 0.34, -W + 0.10), (-W - 0.34, W + 0.10), (-W - 0.14, W + 0.34), (W + 0.14, W + 0.34), (W + 0.34, W + 0.10), (W + 0.34, -W + 0.10), (W + 0.10, -W - 0.02), (-W - 0.10, -W - 0.02)], 0.05, WHITE, 0.015)
+            rail = [(-W - 0.31, -W + 0.12), (-W - 0.31, W + 0.09), (-W - 0.13, W + 0.31), (W + 0.13, W + 0.31), (W + 0.31, W + 0.09), (W + 0.31, -W + 0.12)]
+            for z in (0.17, 0.29): n.tube([(x, y, z) for x, y in rail], 0.013, 6, METAL)
+            for (x, y), (u, v) in zip(rail, rail[1:]):
+                m = max(1, round(math.hypot(u - x, v - y) / 0.24))
+                for q in range(m): n.bar((x + (u - x) * q / m, y + (v - y) * q / m, 0.04), (x + (u - x) * q / m, y + (v - y) * q / m, 0.30), 0.018, METAL)
+            for s in (1, -1): n.lamp(T(s * (W + 0.345), 0, 0.02) @ RZ(s * math.pi / 2) @ RX(math.pi / 2), 0.7, 0.03)
+            n.dish(T(W + 0.12, 0.22, H * 0.74) @ RZ(0.5) @ RY(1.15), 0.24, 0.30)
+            n.cyl(T(-0.10, 0.16, H * 0.54), 0.19, 0.44, 20, WHITE, 0.06)
+    b0 = Node('bay0', 411); storey(b0, 0)
+    b1 = Node('bay1', 417); storey(b1, 1)
+
+    # ---- its head: the machines of the lift, a gallery, a boom over the screen ----
+    h = Node('head', 423)
+    h.plate(I, oct1(0.98, 0.98, 0.30), 0.09, WHITE, 0.02)
+    h.box(T(0, 0, -0.03), 2 * W + 0.24, 2 * W + 0.24, 0.10, GRAPHITE, 0.02)
+    h.box(T(0.06, 0.06, 0.42), 1.16, 1.02, 0.62, WHITE, 0.09, 2)
+    h.skin(T(0.06, 0.575, 0.42) @ RX(-math.pi / 2), 1.0, 0.48, 0.24, 0.02, (0.015, 0.04))
+    h.windows(T(0.06, -0.455, 0.44) @ RX(math.pi / 2), 5, 0.19, 0.12, 0.22, 0.95)
+    h.windows(T(0.645, 0.06, 0.44) @ RZ(math.pi / 2) @ RX(math.pi / 2), 4, 0.19, 0.12, 0.22, 0.85)
+    h.box(T(0.06, 0.06, 0.76), 1.24, 1.10, 0.07, GRAPHITE, 0.02)
+    h.lamp(T(0.06, -0.49, 0.76) @ RX(math.pi / 2), 0.95, 0.035)
+    h.clutter(T(0.12, 0.10, 0.795), 0.8, 0.7, 10, (0.10, 0.28), (0.06, 0.20))
+    pts = [(-0.94, -0.62), (-0.62, -0.94), (0.62, -0.94), (0.94, -0.62), (0.94, 0.62), (0.62, 0.94), (-0.62, 0.94), (-0.94, 0.62)]
+    for z in (0.22, 0.36): h.tube([(x, y, z) for x, y in pts], 0.013, 6, METAL)
+    for (x, y), (u, v) in zip(pts, pts[1:]):
+        m = max(1, round(math.hypot(u - x, v - y) / 0.26))
+        for q in range(m + 1): h.bar((x + (u - x) * q / m, y + (v - y) * q / m, 0.08), (x + (u - x) * q / m, y + (v - y) * q / m, 0.37), 0.018, METAL)
+    # (the mast, its lamp: low, there is the page's menu over it)
+    h.cyl(T(0.06, 0.06, 0.79), 0.17, 0.10, 18, GRAPHITE, 0.02)
+    h.truss((0.06, 0.06, 0.88), (0.06, 0.06, 1.20), 0.17, 2, 0.013, METAL)
+    h.cyl(T(0.06, 0.06, 1.20), 0.12, 0.05, 16, GRAPHITE, 0.01)
+    h.cyl(T(0.06, 0.06, 1.25), 0.085, 0.13, 16, AMBER, 0.03)
+    h.cyl(T(0.06, 0.06, 1.38), 0.10, 0.035, 16, METAL, 0.01)
+    h.whip(T(0.06, 0.06, 1.41), 0.26, 0.010)
+    h.whip(T(0.52, 0.42, 0.79), 0.55, 0.010)
+    h.dish(T(0.50, -0.22, 0.98) @ RZ(-0.7) @ RY(0.75), 0.22, 0.30)
+    h.cyl(T(0.50, -0.22, 0.78), 0.04, 0.20, 10, METAL, 0.005)
+    # the boom: out over the screen, stays to its mast, two hooks on it
+    B = 0.52
+    h.box(T(-0.62, 0.06, B), 0.30, 0.56, 0.44, GRAPHITE, 0.05)
+    h.box(T(-0.80, 0.06, B), 0.12, 0.36, 0.32, WHITE, 0.04, 2)
+    h.truss((-0.84, 0.06, B), (-4.4, 0.06, B), 0.21, 14, 0.017, METAL)
+    h.box(T(-4.48, 0.06, B), 0.24, 0.32, 0.32, WHITE, 0.05, 2)
+    h.box(T(-4.48, -0.105, B), 0.12, 0.02, 0.16, AMBER, 0.006)
+    h.box(T(-2.40, 0.06, B), 0.26, 0.32, 0.32, WHITE, 0.05, 2)
+    h.box(T(-2.40, -0.105, B), 0.12, 0.02, 0.16, AMBER, 0.006)
+    h.tube([(0.02, 0.06, 1.17), (-2.40, 0.06, B + 0.16)], 0.015, 5, METAL)
+    h.tube([(0.02, 0.06, 1.17), (-4.44, 0.06, B + 0.16)], 0.015, 5, METAL)
+    for k in range(7): h.box(T(-1.10 - k * 0.48, -0.085, B), 0.20, 0.020, 0.024, AMBER, 0.004)
+
+    # ---- the arm: out of the tower's side, and the hand that has the screen by its edge ----
+    a = Node('arm', 431)  # (from the tower's own side, x = 0, to the edge of the screen, x = -1)
+    a.box(T(0.02, 0, 0), 0.16, 0.86, 0.62, GRAPHITE, 0.04)
+    a.box(T(-0.10, 0, 0), 0.14, 0.52, 0.44, WHITE, 0.05, 2)
+    for s in (1, -1):
+        a.bar((-0.10, s * 0.17, 0.13), (-0.72, s * 0.17, 0.13), 0.065, WHITE, 0.012)
+        a.bar((-0.10, s * 0.17, -0.13), (-0.72, s * 0.17, -0.13), 0.065, WHITE, 0.012)
+        for k in range(3):
+            x = -0.14 - k * 0.19
+            a.bar((x, s * 0.17, -0.13), (x - 0.19, s * 0.17, 0.13), 0.030, METAL)
+        a.box(T(-0.42, s * 0.212, 0.13), 0.40, 0.014, 0.024, AMBER, 0.003)
+    a.tube([(-0.05, 0.0, 0.20), (-0.30, 0.0, 0.28), (-0.62, 0.0, 0.24), (-0.80, 0.0, 0.10)], 0.030, 8, COPPER)
+    a.tube([(-0.05, 0.0, -0.20), (-0.30, 0.0, -0.28), (-0.62, 0.0, -0.24), (-0.80, 0.0, -0.10)], 0.024, 8, METAL)
+    a.cyl(T(-0.12, 0, 0) @ RY(-math.pi / 2), 0.075, 0.36, 16, METAL, 0.01)
+    a.cyl(T(-0.46, 0, 0) @ RY(-math.pi / 2), 0.048, 0.30, 16, METAL, 0.008)
+    a.box(T(-0.78, 0, 0), 0.16, 0.50, 0.66, GRAPHITE, 0.05)
+    for s in (1, -1):
+        a.box(T(-0.93, s * 0.25, 0), 0.34, 0.10, 0.56, WHITE, 0.035, 2)
+        a.box(T(-1.08, s * 0.195, 0), 0.10, 0.05, 0.50, METAL, 0.012)
+        a.box(T(-0.92, s * 0.306, 0), 0.05, 0.014, 0.34, AMBER, 0.004)
+        for z in (0.2, -0.2): a.cyl(T(-0.84, s * 0.29, z) @ RX(s * -math.pi / 2), 0.030, 0.03, 8, METAL, 0.006)
+
+    # ---- the lift: a cabin on its rails, someone in it ----
+    l = Node('lift', 437)
+    l.box(T(0, 0, 0), 0.50, 0.40, 0.70, WHITE, 0.08, 2)
+    l.box(T(0, -0.205, 0.06), 0.36, 0.02, 0.40, WINDOW, 0.01)
+    l.box(T(0, -0.215, 0.06), 0.02, 0.02, 0.42, GRAPHITE, 0.004)
+    for s in (1, -1):
+        l.box(T(s * 0.255, 0.0, 0.06), 0.02, 0.24, 0.36, WINDOW, 0.01)
+        l.box(T(s * 0.27, 0.215, 0), 0.10, 0.07, 0.60, GRAPHITE, 0.015)
+    for z in (0.37, -0.37): l.box(T(0, 0, z), 0.54, 0.44, 0.06, GRAPHITE, 0.015)
+    l.box(T(0, -0.222, -0.24), 0.30, 0.016, 0.028, AMBER, 0.004)
+    l.box(T(0, -0.222, 0.36), 0.36, 0.016, 0.022, AMBER, 0.004)
+    l.cyl(T(0, 0.02, 0.40), 0.09, 0.07, 14, METAL, 0.01)
+    return [f, b0, b1, h, a, l]

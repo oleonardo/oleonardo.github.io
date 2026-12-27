@@ -5,6 +5,8 @@
 // (flight-scene.js, inlay); what is light, drawn right on it. The words are the page's.
 import * as THREE from 'three';
 import { thin, slab, place3 } from './flight-rivals.js';
+import { DECK_TONE } from './flight-kit.js';
+import { GLASS_VS, FACE_FS, CUTS } from './flight-objects.js';
 
 const V3 = THREE.Vector3;
 const TAU = Math.PI * 2;
@@ -225,25 +227,37 @@ export function createDuel({ space, host, hear, on }) {
     boss.scene.add(m);
     boss.U = m.material.uniforms;
   }
-  // (the two keys at the end of it: the one to go on with alight)
+  // (the two keys at the end of it, the ship's own: the one to go on with alight)
   const keys = [0, 1].map((i) => {
-    const P = panel(KEY), x = (v) => v - KEY[0] / 2, y = (v) => KEY[1] / 2 - v;
-    const list = [
-      [skew(212, 42, 9, 12, 2.4), 1, 7, place3(0, 0, -5)],
-      [skew(214, 3.6, 13, 1, 1), 2, 6, place3(5, 22, 0)], [skew(214, 3.6, 13, 1, 1), 2, 6, place3(-5, -22, 0)],
-      [skew(13, 50, 15, 13, 1.8), 0, 8, place3(x(17), 0, 0)], [skew(13, 50, 15, 13, 1.8), 0, 8, place3(x(KEY[0] - 17), 0, 0)],
-    ];
-    for (const s of [-1, 1]) list.push([new THREE.CylinderGeometry(2.6, 2.6, 4, 12), 2, 5, place3(s * 104 + (s > 0 ? 3 : 3), 15, 8, Math.PI / 2)], [new THREE.CylinderGeometry(2.6, 2.6, 4, 12), 2, 5, place3(s * 104 - 3, -15, 8, Math.PI / 2)]);
-    const m = new THREE.Mesh(thin(list, 0.12), metal(0.05));
-    m.frustumCulled = false;
-    P.scene.add(m);
-    P.U = m.material.uniforms;
-    P.cell = i ? null : cellsOf(P, 1, [186, 33, 8], 9, () => [0, 0, 4], [1.0, 0.56, 0.17]);
+    const P = panel(KEY);
     P.el = el.querySelectorAll('.duel-key')[i];
-    P.hot = 0;
-    P.k = 0;
+    P.hot = P.k = P.down = 0;
     return P;
   });
+  kit.load('key').then((B) => {
+    keys.forEach((P, i) => {
+      const un = 46, half = new THREE.Vector2(KEY[0] / 2 - 9, KEY[1] / 2 - 9), g = new THREE.Group();
+      const [base, cap] = ['base', 'cap'].map((name) => {
+        const mat = metal(B.k, { SLATE: 1 }), m = new THREE.Mesh(B.nodes.find((q) => q.name === name).geo, mat);
+        Object.assign(mat.uniforms, { uHalf: { value: half }, uBase: { value: new THREE.Vector2(2, 1) }, uUnit: { value: un } });
+        m.scale.setScalar(B.k);
+        m.frustumCulled = false;
+        g.add(m);
+        return m;
+      });
+      const U = { uHalf: { value: half.clone().addScalar(-0.052 * un) }, uCut: { value: new THREE.Vector2(...CUTS.key) }, uUnit: { value: un }, uTime: clock, uOn: { value: 1 }, uFill: { value: i ? 0 : 1 }, uHot: { value: 0 }, uSeed: { value: i * 0.4 }, uEnv: kit.env, uDeck: kit.deck };
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ vertexShader: GLASS_VS, fragmentShader: `precision highp float;\n${DECK_TONE}\n${FACE_FS}`, uniforms: U }));
+      face.frustumCulled = false;
+      g.add(face);
+      P.scene.add(g);
+      P.set = () => {
+        U.uHot.value = 0.8 * P.hot;
+        base.material.uniforms.uHot.value = cap.material.uniforms.uHot.value = P.hot;
+        cap.position.z = -0.15 * P.down * un;
+        face.position.z = (0.186 - 0.15 * P.down) * un;
+      };
+    });
+  }).catch(() => {});
   // (its helmet, in the socket: the very one that goes along the menu)
   let helm = null;
   kit.load('bits').then((B) => {
@@ -364,8 +378,8 @@ export function createDuel({ space, host, hear, on }) {
     for (const P of keys) {
       P.k += (over - P.k) * damp(over ? 4 : 9, dt);
       P.hot += ((P.el.matches(':hover, :focus-visible') ? 1 : 0) - P.hot) * damp(12, dt);
-      P.U.uHot.value = 0.25 + 0.9 * P.hot;
-      if (P.cell) P.cell.uGain.value = 0.45 * P.hot;
+      P.down += ((P.el.matches(':active') ? 1 : 0) - P.down) * damp(26, dt);
+      if (P.set) P.set();
       P.fresh = P.k > 0.01;
     }
     if (H.call > 0 && (H.call -= dt) <= 0) callEl.classList.remove('is-on');
@@ -485,7 +499,7 @@ export function createDuel({ space, host, hear, on }) {
       if (P.y + P.h > 0) space.inlay(P);
     }
     for (const P of keys) {
-      if (!P.r || !P.r.width || P.k < 0.01) continue;
+      if (!P.set || !P.r || !P.r.width || P.k < 0.01) continue;
       P.w = P.r.width * dpr;
       P.h = P.r.height * dpr;
       P.x = P.r.left * dpr;

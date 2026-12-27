@@ -257,6 +257,18 @@
       const x = W * 0.74, top = bar + H * 0.036, foot = H * 0.84 - Math.min(H * 0.46, 420) * 1.06 - H * 0.042, h = Math.min(foot - top, H * 0.32);
       return { x, y: foot - h / 2, h };
     }
+    if (spaced()) {
+      // (under the start's screen, by the guide)
+      const b = el.heroInner, t = b.offsetTop + b.offsetHeight + 18, f = $('.scroll-cue').getBoundingClientRect().top + window.scrollY - 12, w = W - 132;
+      // (and the ring round its first star, which is higher than it)
+      const h = Math.max(1, Math.min((f - t) / 1.1, (w - 20) / WIDE, H * 0.26));
+      return { x: 16 + (w - 16) / 2, y: (t + 0.1 * h + f) / 2, h };
+    }
+    if (worn) {
+      // (a phone on its side: over the guide, beside that screen)
+      const l = el.heroInner.getBoundingClientRect().right + 22, r = W - 14, t = bar + 62, f = H * 0.6, h = Math.max(1, Math.min(f - t, (r - l) / WIDE));
+      return { x: (l + r) / 2, y: (t + f) / 2, h };
+    }
     const at = (q) => { const r = el.heroInner.querySelector(q).getBoundingClientRect(), sy = window.scrollY; return { top: r.top + sy, bottom: r.bottom + sy, right: r.right }; };
     const head = at('.eyebrow').top - 20, ways = [...el.heroInner.querySelectorAll('.hero-actions .btn')].map((n) => n.getBoundingClientRect().right);
     let best = null;
@@ -284,18 +296,19 @@
     if (mode) {
       flight.furnish({
         flow: mode === 'flow',
+        hero: el.heroInner, vision: $('.vision-screen'), info: $('.contact-screen'),
         years: el.items, phases: el.phases, layers: $('#layers'), levels: el.levels, seat: $('.seat-panel'), form: $('#terminal'), cases: el.projectCards, proof: $$('.proof > div'),
         stage: el.orbitStage, beats: el.beats, bar: el.bar, head: $('.story-head'), rail: el.railBox, ways: [[el.railBox, 'story'], [el.orbitRail, 'orbit'], [el.ring, 'years']], last: $('.social'), foot: $('.footer'),
-        trims: [...$$('.legend-dot').map((n) => [n, n.classList.contains('is-teal') ? 'bulbt' : 'bulb', 'hero']), [$('.scroll-cue-line'), 'beam', 'hero'],
+        trims: [[$('.scroll-cue-line'), 'beam', 'hero'],
           ...$$('.beat .help').map((n) => [n, 'lamp', `beat${el.beats.indexOf(n.closest('.beat'))}`])],
         // what is pressed: where it is, and whether it is the lit one
         keys: [['.hero', 'hero'], ['.beat-vision', 'vision'], ['.beat-seat', 'seat'], ['.contact', 'contact'], ['.free-bar', 'ship']]
-          .flatMap(([sel, at]) => $$(`${sel} :is(.btn, .seat, .social-link, .hero-exec)`).map((n) => [n, at, { lit: n.classList.contains('btn-amber'), dim: n.id === 'terminal-submit-btn' }])).concat($$('.land-btn').map((n) => [n, 'offer', { lit: true }]), $$('.dock-btn').map((n) => [n, 'dock', { lit: n.classList.contains('btn-amber'), d: 27.4 }])),
+          .flatMap(([sel, at]) => $$(`${sel} :is(.btn, .seat, .social-link, .hero-exec-what)`).map((n) => [n, at, { hand: n.closest('a, button'), lit: n.classList.contains('btn-amber'), dim: n.id === 'terminal-submit-btn' }])).concat($$('.land-btn').map((n) => [n, 'offer', { lit: true }]), $$('.dock-btn').map((n) => [n, 'dock', { lit: n.classList.contains('btn-amber'), d: 27.4 }])),
         stops: $$('.route-bar button'),
         letters: $$('.flight-hint kbd'),
         wells: $$('.field :is(input, textarea)'),
         // the shade under the text (as the style sheet has it: [on a desktop, on a tall screen])
-        shades: [[$('.hero'), [0, 1]], [el.orbitStage, [2, 3]], [$('.story-stage'), [-1, 3]], [$('.contact-info'), [-1, 6]], [el.orbitRail, [-1, 8], () => !!flight && flight.at > 9.95],
+        shades: [[el.orbitStage, [2, 3]], [$('.story-stage'), [-1, 3]], [el.orbitRail, [-1, 8], () => !!flight && flight.at > 9.95],
           [el.workStage, [4, 5], () => el.workStage.matches('.is-live.is-pinned:not(.is-away)')]],
         work: el.workStage,
         scenes: [el.welcome, el.detail],
@@ -306,7 +319,7 @@
 
   function clearInlineStyles() {
     el.heroInner.style.translate = '';
-    el.items.concat(el.beats, el.levels, [el.workStage, el.orbitStage, el.ring]).forEach((node) => {
+    el.items.concat(el.beats, el.levels, [el.heroInner, $('.vision-screen'), $('.contact-screen'), el.workStage, el.orbitStage, el.ring]).forEach((node) => {
       node.style.transform = '';
       node.style.opacity = '';
       node.style.visibility = '';
@@ -1235,11 +1248,11 @@
     const at = [];
     for (let k = 0; k <= 5; k++) for (const x of [r.left - 6, r.right + 4]) at.push([x, r.top - 6 + ((r.height + 12) * k) / 5]);
     return (cover = at.some(([x, y]) =>
-      document.elementsFromPoint(x, y).some((n) => n.matches('.capsule, .btn:not(.pilot-btn), .social-link, .seat, input, textarea, .eyebrow, .hero-title, .hero-copy, .contact-info > *') && !n.closest('.free-hud'))));
+      document.elementsFromPoint(x, y).some((n) => n.matches('.capsule, .btn:not(.pilot-btn), .social-link, .seat, input, textarea, .eyebrow, .hero-title, .hero-copy, .contact-info > *, .contact-screen > *') && !n.closest('.free-hud'))));
   }
   // What goes up behind the menu, where the page has a scroll of its own, goes out before it
   // gets there: the names of the menu have nothing written behind them.
-  const fades = [$('.hero-inner'), $('.contact-info'), $('#terminal')], flows = [...fades, ...$$('.story-head, .tl-card, .beat > *')];
+  const fades = [$('.hero-inner'), $('.contact-screen'), $('.social'), $('#terminal')], flows = [...fades, ...$$('.story-head, .tl-card, .beat > *')];
   let fadeY = -1;
   function fadeUnder(on) {
     const flow = !layout.pins;
@@ -1591,7 +1604,7 @@
       // the hero's text, nearer than the sky behind it; the ring, about the card in front
       if (L.desktop) {
         if (!spaced()) el.ring.style.transform = `rotateX(${pitch.toFixed(3)}deg) rotateY(${yaw.toFixed(3)}deg)`;
-        el.heroInner.style.translate = `${(-look.x * 9).toFixed(2)}px ${(look.y * 6).toFixed(2)}px`;
+        if (!spaced()) el.heroInner.style.translate = `${(-look.x * 9).toFixed(2)}px ${(look.y * 6).toFixed(2)}px`;
       }
     }
     for (const P of plates) {

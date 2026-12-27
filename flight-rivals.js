@@ -16,12 +16,12 @@ const TAU = Math.PI * 2;
 // is seen to take aim (s); burst, every: so many shots, that far apart; rest: till it does so
 // again; shot: how long it takes to arrive, how hard; dive: how long that takes
 export const KINDS = {
-  scout: { name: 'Batedor', tall: 12.5, r: 6.1, hp: 110, pace: 130, pull: 270, far: 270, tell: 0.70, burst: 3, every: 0.12, rest: 2.1, shot: [0.86, 8], cells: 0.4 },
-  hunter: { name: 'Caçador', tall: 15.5, r: 7.4, hp: 200, pace: 165, pull: 330, far: 290, tell: 0.62, burst: 4, every: 0.10, rest: 2.4, shot: [0.78, 8], dive: 0.92, cells: 0.8 },
-  guard: { name: 'Blindado', tall: 19, r: 9.2, hp: 280, pace: 80, pull: 150, far: 300, tell: 0.85, burst: 1, every: 0.3, rest: 2.8, shot: [1.08, 16], cells: 1.5 },
-  boss: { name: 'Agente Zero', tall: 52, r: 27, hp: 4000, pace: 110, pull: 260, far: 480, tell: 0.8, burst: 0, every: 0, rest: 1.1, shot: [0.96, 9], cells: 0 },
+  scout: { name: 'Batedor', tall: 16, r: 7.8, hp: 98, pace: 170, pull: 400, far: 430, tell: 0.70, burst: 3, every: 0.12, rest: 2.1, shot: [0.86, 8], cells: 0.4 },
+  hunter: { name: 'Caçador', tall: 20, r: 9.6, hp: 176, pace: 215, pull: 490, far: 460, tell: 0.62, burst: 4, every: 0.10, rest: 2.4, shot: [0.78, 8], dive: 0.92, cells: 0.8 },
+  guard: { name: 'Blindado', tall: 25, r: 12, hp: 245, pace: 120, pull: 260, far: 480, tell: 0.85, burst: 1, every: 0.3, rest: 2.8, shot: [1.08, 16], cells: 1.5 },
+  boss: { name: 'Agente Zero', tall: 64, r: 33, hp: 3050, pace: 150, pull: 400, far: 760, tell: 0.8, burst: 0, every: 0, rest: 1.1, shot: [0.96, 9], cells: 0 },
   // (what feeds that one while its shield is up: it stands where it is, and turns)
-  relay: { name: 'Retransmissor', tall: 26, r: 14, hp: 90, pace: 0, pull: 0, far: 0, tell: 1, burst: 0, every: 0, rest: 9, shot: [0, 0], cells: 1 },
+  relay: { name: 'Retransmissor', tall: 32, r: 17, hp: 90, pace: 0, pull: 0, far: 0, tell: 1, burst: 0, every: 0, rest: 9, shot: [0, 0], cells: 1 },
 };
 
 // ---------- their own pieces ----------

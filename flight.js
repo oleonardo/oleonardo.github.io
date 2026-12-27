@@ -1324,7 +1324,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // (loading its core it hangs where it is; and a moment longer, once that has gone off)
     want *= (1 - ramp(nova.k, 0.02, 0.55)) * ramp(nova.go, 0.6, 1.5);
     if (fight.wild) want *= mix(1, 0.62, fight.k); // (thick with what is left of those before him)
-    if (inThere) want *= 1.18 * (1 - 0.34 * ramp(hard, 0.6, 1) * (fast ? 0.6 : 1)); // (it is a large place, and they are quick)
+    if (inThere) want *= (fight.wild ? 1.18 : 1.42) * (1 - 0.34 * ramp(hard, 0.6, 1) * (fast ? 0.6 : 1)); // (it is a large place, and they are quick)
     if (fight.down) want = 0;
     let yv = mx * G.turn * (soft ? mix(1, swift, 0.5) : swift), pv = my * G.climb * (soft ? 1 : swift);
     if (course) {
@@ -1434,7 +1434,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // (nothing brings it back from far off the road: what there is out there, it is up to him)
     beyond.off = astray(ship.p, beyond.on);
     // (in among those out of control nobody leaves by its edge: it is turned round into it again)
-    const shut = inThere && !fight.free && !fight.wild ? ramp(dA, ARENA.r - 330, ARENA.r - 70) : 0;
+    const shut = inThere && !fight.free && !fight.wild ? ramp(dA, ARENA.r - 560, ARENA.r - 110) : 0;
     if (shut > 0) {
       a.subVectors(ARENA.c, ship.p);
       yv = mix(yv, clamp(wrapPi(yawOf(a) - ship.yaw) * 1.6, -1.5, 1.5), shut);
@@ -1620,7 +1620,10 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // itself: how far off it is, is that, and no spring's)
     const in1 = nova.near, back1 = nova.go < 1.9 ? ramp(nova.go, 0, 0.10) * (1 - ramp(nova.go, 0.5, 1.9)) : 0;
     cam.D -= nova.off0;
-    ease(mix(mix(mix(mix(12, 15.5, k), 8.6 - 0.8 * brk.load, stop) - (relics.taking && !relics.handed ? 1.8 : 0) + clamp(ship.push * 0.011, -1.6, 2.6) * (1 - 0.7 * stop), mix(view.tall ? 9 : 8, view.tall ? 8.2 : wings1 || !W.handed ? 6.6 : mix(5.3, 6.4, W === weather ? ramp(W.t, W.HIT - 0.1, W.HIT + 0.7) : 0), face1), near1), view.tall ? 8.2 : 7.4, in1), (clamp(ship.yawV * 0.15, -0.22, 0.22) + (view.tall ? 0.10 : 0.13) * round2 - (view.tall ? 0.17 : 0.10) * by1) * (1 - face1) * (1 - in1), mix(mix((view.tall ? -0.06 : -0.12) - (view.tall ? 0.17 : 0.23) * by1 + clamp(ship.pitchV * 0.13, -0.14, 0.14), view.tall ? mix(0.04, -0.20, face1) : -0.02, near1), -0.03, in1), nova.go < 1.6 ? 2.2 : Math.max(e0 * (1 - in1), 3.4 * in1), dt); // (tall: under the card with its name)
+    // (among those out of control it is looked at from farther back, and from higher up: who is
+    // about, and what comes from them, is over its head and not behind it)
+    const duel = inThere && !fight.wild ? 1 : 0, back2 = duel * (view.tall ? 3.8 : 5);
+    ease(mix(mix(mix(mix(12, 15.5, k) + back2, 8.6 - 0.8 * brk.load, stop) - (relics.taking && !relics.handed ? 1.8 : 0) + clamp(ship.push * 0.011, -1.6, 2.6) * (1 - 0.7 * stop), mix(view.tall ? 9 : 8, view.tall ? 8.2 : wings1 || !W.handed ? 6.6 : mix(5.3, 6.4, W === weather ? ramp(W.t, W.HIT - 0.1, W.HIT + 0.7) : 0), face1), near1), view.tall ? 8.2 : 7.4, in1), (clamp(ship.yawV * 0.15, -0.22, 0.22) + (view.tall ? 0.10 : 0.13) * round2 - (view.tall ? 0.17 : 0.10) * by1) * (1 - face1) * (1 - in1), mix(mix((view.tall ? -0.06 : -0.12) - (duel ? (view.tall ? 0.20 : 0.28) * (0.6 + 0.4 * by1) : (view.tall ? 0.17 : 0.23) * by1) + clamp(ship.pitchV * 0.13, -0.14, 0.14), view.tall ? mix(0.04, -0.20, face1) : -0.02, near1), -0.03, in1), nova.go < 1.6 ? 2.2 : Math.max(e0 * (1 - in1), 3.4 * in1), dt); // (tall: under the card with its name)
     nova.off0 = nova.off;
     cam.D += nova.off;
     // (a narrow screen sees more to its sides then)
@@ -1978,7 +1981,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (H.been.size === 1) relics.link(muzzle, to, 0.8, ship.p); else relics.link(H.from, to, 1.5);
     if (hit) space.shots.strike(hit, u1, 5);
     H.from = o.p.clone();
-    let n = null, best = 190;
+    let n = null, best = fight.on ? 280 : 190;
     if (--H.left > 0) for (const q of prey()) {
       if (q.gone || q.k < 0.35 || H.been.has(q)) continue;
       const far = b.subVectors(q.p, o.p).length() - q.r;
@@ -2472,7 +2475,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   };
 
   // (heard as far off as it is)
-  const from1 = (id, p, k = 1, rate = 1) => sfx(id, { gain: k * clamp(1.12 - p.distanceTo(ship.p) / 640, 0.10, 1), rate });
+  const from1 = (id, p, k = 1, rate = 1) => sfx(id, { gain: k * clamp(1.12 - p.distanceTo(ship.p) / (fight.on ? 1000 : 640), 0.10, 1), rate });
   Object.assign(space.shots.on, {
     hit(o, p) { from1('rock-hit', p, 0.9, 1.15 - Math.min(0.3, o.r * 0.02)); },
     broke(o, p) { shake = Math.max(shake, clamp((1.5 * o.r) / (10 + p.distanceTo(ship.p) * 0.16), 0, 0.85)); from1('rock-break', p, 1, clamp(1.28 - o.r * 0.028, 0.72, 1.25)); },
@@ -2870,10 +2873,10 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   function voyageAt(x, L, own1 = 1) {
     if (x > 5 && x < 6) voyage.cross(x - 5, gate, V); else voyage.pose(x, V);
     // a step aside, so that what is near slides over what is far; and a slow drift, never
-    // quite the same. (Less of it past the gate: the cards there have keys under them, and
-    // the rail, that keep still)
+    // quite the same. (Less of it at the start, whose screen is as wide as there is room for, and
+    // past the gate: the cards there have keys under them, and the rail, that keep still)
     const e = own1 * (x > 5 && x < 6 ? smooth((x - 5.8) / 0.2) : 1), far = x > 10 ? smooth(x - 10) : 0;
-    const near0 = view.tall ? 0.9 : x > 5 ? 1.1 : 3.2, wide = mix(near0, 34, far), up = mix(x > 5 ? 0.6 : 1, 1, far);
+    const start = 1 - smooth(x / 0.8), near0 = view.tall ? mix(0.9, 0.5, start) : x > 5 ? 1.1 : mix(3.2, 0.8, start), wide = mix(near0, 34, far), up = mix(x > 5 ? 0.6 : 1, 1, far);
     V.step.set((L.x + 0.30 * Math.sin(clock * 0.17)) * wide, (L.y * 0.7 + 0.24 * Math.sin(clock * 0.13 + 1)) * wide * up, 0).multiplyScalar(e).applyQuaternion(V.q);
     if (own1 === 1) V.p.add(V.step);
   }
@@ -3856,13 +3859,14 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   controls.bar.append(gauge);
   let fitFor = '', fitAs = '';
   const foot1 = document.querySelector('.footer p') || document.querySelector('footer p'); // (and at the end of the page, what is written there)
+  const rail1 = document.querySelector('.orbit-rail'); // (nor on the beats of AI Governada, all along its page)
   function fit(list) {
-    const over = api.pinned && stage.classList.contains('is-live'), ends = !!foot1 && !abroad() && s > 10.3, as = `${view.w} ${over} ${ends} ${document.fonts ? document.fonts.status : ''} ${list[0]}`;
+    const over = api.pinned && stage.classList.contains('is-live'), ends = !!foot1 && !abroad() && s > 10.3, beats = !!rail1 && !view.tall && !abroad() && s > 5.5 && s <= 10.3, as = `${view.w} ${over} ${ends} ${beats} ${document.fonts ? document.fonts.status : ''} ${list[0]}`;
     if (as === fitFor) return fitAs;
     const stops1 = over ? route.querySelector('ol').getBoundingClientRect() : null, edge = controls.bar.getBoundingClientRect().right;
     let foots = null;
     if (ends) { const words = document.createRange(); words.selectNodeContents(foot1); foots = words.getBoundingClientRect(); }
-    const room = edge - (stops1 && stops1.width && getComputedStyle(route.parentNode).visibility !== 'hidden' ? stops1.right + 28 : foots && foots.width ? foots.right + 20 : view.w - edge);
+    const room = edge - (stops1 && stops1.width && getComputedStyle(route.parentNode).visibility !== 'hidden' ? stops1.right + 28 : foots && foots.width ? foots.right + 20 : beats ? rail1.getBoundingClientRect().right + 20 : view.w - edge);
     fitFor = as;
     for (fitAs of list) { gauge.innerHTML = fitAs; if (gauge.getBoundingClientRect().width <= room) break; }
     gauge.textContent = '';
@@ -4106,8 +4110,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     aim(ship.yaw, ship.pitch, b);
     for (const f of den.foes) {
       if (f.gone || f.k < 0.5) continue;
-      const d = c.subVectors(f.p, ship.p).length(), off = Math.acos(clamp(c.dot(b) / Math.max(d, 1), -1, 1)), k = off + d / 1100;
-      if (d < 430 && off < 0.85 && k < best) { best = k; n = f; }
+      const d = c.subVectors(f.p, ship.p).length(), off = Math.acos(clamp(c.dot(b) / Math.max(d, 1), -1, 1)), k = off + d / 1700;
+      if (d < 700 && off < 0.85 && k < best) { best = k; n = f; }
     }
     return n;
   }
@@ -4202,6 +4206,9 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     along(START.p, TRACK.rings[0].p);
     for (let i = 0; i < TRACK.line.length - 8; i += 8) along(TRACK.line[i], TRACK.line[i + 8]);
     along(zoneFrom(), ARENA.c);
+    // (that one is a place of its own size: it is from its edge that it is counted)
+    const d1 = Math.max(0, p.distanceTo(ARENA.c) - ARENA.r + 1500);
+    if (d1 < off) { off = d1; if (o) o.copy(ARENA.c); }
     return off;
   }
   // Where they are at it: ahead, or as good as, and a long way from everything.
@@ -4304,7 +4311,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   function stepFight(dt, real) {
     const f = fight;
     // (made on the way there: by the end of the page, or anywhere near)
-    if (!arena.asked && (s > 8 || (mode === 'hand' && ship.p.distanceTo(ARENA.c) < 6500)) && born >= 1) arena.prepare(space.renderer, space.camera);
+    if (!arena.asked && (s > 8 || (mode === 'hand' && ship.p.distanceTo(ARENA.c) < ARENA.r + 5000)) && born >= 1) arena.prepare(space.renderer, space.camera);
     f.k += ((f.on ? 1 : 0) - f.k) * damp(3, real);
     beyond.air += ((mode === 'hand' && !pass && !tour.on ? 0.42 * ramp(beyond.off, WILD.rim - 300, WILD.deep) : 0) - beyond.air) * damp(1.6, real);
     if (beyond.air < 1e-3) beyond.air = 0;
@@ -4400,7 +4407,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   }
   // Its wings, thrown open as it rolls: a ring of them goes out from it, and whoever that
   // reaches is cut, once.
-  const REAP = { T: 0.34, r: 130, hard: 30 };
+  const REAP = { T: 0.34, r: 215, hard: 30 };
   function stepReap(dt) {
     const Q = fight.reap;
     guide.slash = (guide.slash || 0) * (1 - damp(3.6, dt));

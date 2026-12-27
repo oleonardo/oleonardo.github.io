@@ -99,7 +99,7 @@ void main() {
 
 // ---------- the face of a key: a block of light, or dark glass lit from its edges ----------
 export const FACE_FS = `
-uniform vec2 uHalf, uCut; // (its corners: the top left and bottom right ones, the others)
+uniform vec2 uHalf, uCut; // (its corners: the top left and bottom right ones, the others; or 0, and how round they are: a cap)
 uniform float uUnit, uTime, uOn, uFill, uHot, uSeed;
 uniform samplerCube uEnv;
 varying vec2 vQ;
@@ -108,6 +108,12 @@ float hash(vec2 p) { p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345
 void main() {
   vec2 q = vQ / uUnit, h = uHalf / uUnit, e = h - abs(q);
   float cut = q.x * q.y < 0.0 ? uCut.x : uCut.y, near = min(min(e.x, e.y), (e.x + e.y - cut) * 0.707);
+  bool cap = uCut.x == 0.0;
+  vec2 k = max(uCut.y - e, 0.0), dir = e.x < e.y ? vec2(sign(q.x), 0.0) : vec2(0.0, sign(q.y));
+  if (cap) {
+    near = min(e.x, e.y);
+    if (k.x > 0.0 && k.y > 0.0) { near = uCut.y - length(k); dir = k / length(k) * sign(q); }
+  }
   if (near < 0.0) discard;
   float px = max(length(fwidth(q)), 1e-4);
   vec3 L = normalize(vL);
@@ -118,19 +124,31 @@ void main() {
   vec3 c = mix(vec3(0.0065, 0.009, 0.0145), vec3(0.015, 0.0155, 0.020), clamp(q.y / h.y * 0.5 + 0.5, 0.0, 1.0));
   c += amber * (0.016 * mesh + 0.10 * exp(-near * 15.0)) * (0.55 + 1.5 * uHot);
   c += amber * 0.055 * uHot * (0.6 + 0.4 * smoothstep(-h.y, h.y, -q.y));
+  // a cap: steel of the night's blue, polished, the sky in its upper half and a thread of silver
+  // round it, brightest where the light comes from; of what is chosen or pointed at, a lit one
+  float up1 = q.y / h.y * 0.5 + 0.5, round1 = exp(-near * near * 130.0);
+  if (cap) {
+    float grain = hash(vec2(floor(q.y / max(px, 0.011)), 3.0)) - 0.5, over = dir.y * 0.5 + 0.5;
+    float rim = 1.0 - smoothstep(0.012, 0.012 + px * 1.6, abs(near - 0.022));
+    c = mix(vec3(0.0085, 0.0125, 0.0235), vec3(0.030, 0.043, 0.074), smoothstep(0.05, 1.0, up1)) * (1.0 + 0.05 * grain);
+    c += vec3(0.022, 0.032, 0.052) * smoothstep(0.50, 0.55, up1 + 0.03 * q.x / h.x) * (0.45 + 0.55 * up1); // (the sky, down to its horizon)
+    c *= 1.0 + 0.55 * uHot;
+    c = mix(c, mix(vec3(0.62, 0.74, 0.92) * mix(0.16, 1.05, over * over), vec3(1.15, 0.50, 0.13), uHot), rim);
+  }
   // lit: thick, with the lamps behind it, brighter over each
   float lamp = 0.5 + 0.5 * cos(deep.x * 8.0), at = exp(-pow(deep.y / h.y * 1.1, 2.0));
-  vec3 lit1 = vec3(1.13, 0.335, 0.082) * (0.80 + 0.16 * at + 0.05 * lamp * at + 0.20 * uHot) * (1.0 - 0.10 * mesh);
-  lit1 *= mix(0.62, 1.0, smoothstep(0.0, 0.075, near));
+  vec3 lit1 = vec3(1.13, 0.335, 0.082) * (0.80 + 0.16 * at + 0.05 * lamp * at + 0.20 * uHot) * (cap ? 1.0 : 1.0 - 0.10 * mesh);
+  lit1 *= cap ? 1.0 + round1 * (dir.y > 0.0 ? 0.26 * dir.y : 0.44 * dir.y) : mix(0.62, 1.0, smoothstep(0.0, 0.075, near));
   float sweep = fract(uTime * 0.11 + uSeed) * 3.4 - 1.2;
   lit1 += vec3(0.35, 0.20, 0.09) * exp(-pow((q.x / h.x - q.y * 0.25 / h.y - sweep) * 5.0, 2.0)) * 0.55;
-  c = mix(c, lit1, uFill);
+  if (cap) c = c * pow(1.0 - uFill, 3.0) + lit1 * uFill; // (its lamps, turned down: no grey in them)
+  else c = mix(c, lit1, uFill);
   // the sky on it, and the light along its upper edge
   vec3 N = normalize(cross(dFdx(vW), dFdy(vW))), V = normalize(-vW);
   if (dot(N, V) < 0.0) N = -N;
   vec3 R = reflect(-V, N), r = textureLod(uEnv, R, 1.5).rgb;
-  c += r * r * 4.0 * (0.05 + 0.5 * pow(1.0 - max(dot(N, V), 0.0), 5.0));
-  c += vec3(0.10, 0.11, 0.13) * (1.0 - smoothstep(0.012, 0.012 + px * 1.5, abs(h.y - q.y - 0.02))) * (0.4 + 1.6 * uFill);
+  c += r * r * 4.0 * ((cap ? 0.14 : 0.05) + 0.5 * pow(1.0 - max(dot(N, V), 0.0), 5.0));
+  if (!cap) c += vec3(0.10, 0.11, 0.13) * (1.0 - smoothstep(0.012, 0.012 + px * 1.5, abs(h.y - q.y - 0.02))) * (0.4 + 1.6 * uFill);
   gl_FragColor = vec4(toScreen(c), 1.0) * uOn;
 }
 `;
@@ -168,7 +186,7 @@ void main() {
 }
 `;
 
-export const CUTS = { key: [0.232, 0.082], well: [0.09, 0.09] };
+export const CUTS = { key: [0, 0.31], well: [0.09, 0.09] };
 const GLOW_VS = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
 
 // ---------- motes that go along a way: the agents' work, and the road of the levels ----------
@@ -268,11 +286,11 @@ export function createObjects({ space, voyage, view, low }) {
     if (T.asked) return;
     T.asked = true;
     try {
-      const proto = await kit.load(T.name);
+      const [proto, more] = await Promise.all([kit.load(T.name), T.opt.and && T.opt.and() ? kit.load(T.opt.and()) : null]);
       const o = kit.make(proto, { many: T.opt.many || 0, own: !!T.opt.own });
       o.group.visible = false;
       scene.add(o.group);
-      if (T.opt.made) T.opt.made(o, T);
+      if (T.opt.made) T.opt.made(o, T, more);
       T.o = o;
       T.lay(o, T);
       T.cast = false;
@@ -461,7 +479,7 @@ export function createObjects({ space, voyage, view, low }) {
     const u = S.px, hx = -S.w / 2, hy = S.h / 2;
     const col = [[e[0] * u, e[1] * u, e[2] * u], [-e[4] * u, -e[5] * u, -e[6] * u], [e[0] * u * hx + e[4] * u * hy + e[12], e[1] * u * hx + e[5] * u * hy + e[13], e[2] * u * hx + e[6] * u * hy + e[14]]];
     if (col[2][2] > -0.5) return false; // (its corner is behind us)
-    const oy = S.oy + (S.beat ? ctx.shift || 0 : 0);
+    const oy = S.oy + (S.beat !== undefined ? ctx.shift || 0 : 0);
     const out = col.map(([x, y, z]) => { const w = -z; return [view.w / 2 * (x / (t * asp) + w) - S.ox * w, view.h / 2 * (w - y / t) - oy * w, w]; });
     const k = 1 / out[2][2];
     const m = `matrix3d(${N6(out[0][0] * k)},${N6(out[0][1] * k)},0,${N6(out[0][2] * k)},${N6(out[1][0] * k)},${N6(out[1][1] * k)},0,${N6(out[1][2] * k)},0,0,1,0,${N6(out[2][0] * k)},${N6(out[2][1] * k)},0,1)`;
@@ -530,7 +548,7 @@ export function createObjects({ space, voyage, view, low }) {
 
   function keyUp(K) {
     const piece = (name) => {
-      const n = keyed.nodes.find((x) => x.name === name), mat = kit.hull(keyed.k, { uHalf: K.half, uBase: { value: new THREE.Vector2(2, 0.5) }, uUnit: K.U.uUnit }, { SLATE: 1 });
+      const n = keyed.nodes.find((x) => x.name === name), mat = kit.hull(keyed.k, { uHalf: K.half, uBase: { value: new THREE.Vector2(2, name === 'well' ? 0.5 : 1) }, uUnit: K.U.uUnit }, { SLATE: 1 });
       const m = new THREE.Mesh(n.geo, mat);
       m.scale.setScalar(keyed.k);
       m.frustumCulled = false;
@@ -543,7 +561,7 @@ export function createObjects({ space, voyage, view, low }) {
   }
   // What a key has on it besides words: a sign, raised from its face; the sound's bars.
   // They are where the page draws them ([selector, piece, how large to its box, its base]).
-  const SIGNS = [['.btn-icon', (K) => (K.lit ? 'sgplay' : 'sgdart'), [0.5, 0.5]], [':scope > svg:not(.btn-icon)', () => 'sgx', [0.5, 0.5]], ['.sound-bars i', (K) => (K.lit ? 'sbard' : 'sbar'), [0.5, 2]]];
+  const SIGNS = [['.btn-icon', (K) => (K.lit ? 'sgplay' : 'sgdart'), [0.5, 0.5]], [':scope.close-btn > svg', () => 'sgx', [0.5, 0.5]], ['.sound-bars i', (K) => (K.lit ? 'sbard' : 'sbar'), [0.5, 2]]];
   function signUp(K) {
     if (!K.cap || !bits || K.signs) return;
     K.signs = [];
@@ -557,15 +575,28 @@ export function createObjects({ space, voyage, view, low }) {
     return how === 'armed' ? 0.5 : 0.25;
   };
   kit.load('key').then((proto) => { keyed = proto; keys.forEach(keyUp); }).catch((e) => console.warn('[space] key', e));
+  // Where something of a slate's page is on the slate itself, `lift` (px) out from its glass:
+  // drawn in toward the eye by that, so that it is seen just where the page has it.
+  // → how large a px of the page is there
+  const eyeAt = new V3(), onOut = new V3();
+  function setOn(S, b, lift, lens, out) {
+    onOut.set((b.x + b.w / 2 - S.w / 2) * S.px, (S.h / 2 - b.y - b.h / 2) * S.px, 0).applyQuaternion(S.q).add(S.p);
+    eyeAt.subVectors(lens.p, onOut);
+    const away = Math.max(eyeAt.dot(va.set(0, 0, 1).applyQuaternion(S.q)), 0.3 * eyeAt.length()), f = Math.min(0.2, (lift * S.px) / away);
+    out.copy(onOut).addScaledVector(eyeAt, f);
+    return S.px * (1 - f);
+  }
+  const hostOf = (K) => (!going && K.host && K.host.home ? K.host : null);
   function stepKey(K, dt, C) {
-    const near = K.base && !(asks && !door.keys.includes(K)) ? K.there(C) * (asks ? 1 : K.own ? C.fade : C.page) : 0;
+    const H = hostOf(K);
+    const near = K.base && !(asks && !door.keys.includes(K)) ? (H ? Math.min(H.on, H.text) : K.there(C) * (asks ? 1 : K.own ? C.fade : C.page)) : 0;
     let on = near, r = null;
     if (typing && K.there === spots.contact) K.on = 0;
     if (near > 0.004 || K.on > 0.004) {
       r = boxOf(K.el);
-      if (!r.width || r.right < -60 || r.left > view.w + 60 || r.top > view.h + 60 || r.bottom < -60) on = 0;
+      if (!H && (!r.width || r.right < -60 || r.left > view.w + 60 || r.top > view.h + 60 || r.bottom < -60)) on = 0;
     }
-    K.on += (on - K.on) * damp(14, dt);
+    K.on += (on - K.on) * damp(H ? 40 : 14, dt);
     if (Math.abs(on - K.on) < 2e-3) K.on = on;
     const vis = K.on > 0.004 && !!r && r.width > 0;
     K.group.visible = vis;
@@ -575,34 +606,48 @@ export function createObjects({ space, voyage, view, low }) {
     const el = K.kind === 'well' ? K.el : K.hand || K.el;
     const picked = el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-pressed') === 'true', focused = document.activeElement === el;
     K.held = Math.max(0, (K.held || 0) - dt);
-    K.hot += ((picked ? 1 : K.want || focused ? 0.8 : 0) - K.hot) * damp(9, dt);
+    // (and the one the story goes on with comes and goes)
+    const call = K.here && el.hasAttribute('data-next') ? 0.45 + 0.45 * Math.sin(clock.value * 2.6) : 0;
+    K.hot += ((picked ? 1 : K.want || focused ? 0.8 : call) - K.hot) * damp(9, dt);
     // (a chosen one stays half way down)
     K.down += ((K.press || K.held > 0 ? 1 : picked ? 0.42 : 0) - K.down) * damp(K.press || K.held > 0 ? 30 : 13, dt);
     // (a well is set in the console: it lights up, and does not turn, or as wide as it is its far end would go into the card)
     const give = K.kind === 'well' ? 0 : K.want;
     K.yaw += (give * K.tx * 0.13 - K.yaw) * damp(9, dt);
     K.pitch += (give * K.ty * 0.16 - K.pitch) * damp(9, dt);
-    const P = C.lens, u = (2 * K.d * th(P.fov)) / view.h, unit = K.unit || (slim() ? 36 : 46);
-    const keep = view.fov;
-    view.fov = P.fov;
-    seen(P, ((r.left + r.width / 2) / view.w) * 2 - 1, 1 - ((r.top + r.height / 2) / view.h) * 2, K.d, K.group.position);
-    view.fov = keep;
-    K.group.quaternion.copy(P.q).multiply(qa.setFromEuler(eul.set(K.pitch, K.yaw, 0, 'YXZ')));
+    const P = C.lens, unit = K.unit || (slim() ? 36 : 46), rx = r.left + r.width / 2, ry = r.top + r.height / 2;
+    let u = (2 * K.d * th(P.fov)) / view.h, full = 1;
+    if (H) {
+      // (on its slate, turned as that is; as large as it is laid out, not as it is seen)
+      const b = placeOf(K.el, H.el);
+      u = setOn(H, b, 15, P, K.group.position);
+      full = b.w / Math.max(1, r.width);
+      r = { left: 0, top: 0, width: b.w, height: b.h };
+      K.group.quaternion.copy(H.q);
+      K.eye = (K.eye || new V3()).subVectors(P.p, K.group.position).applyQuaternion(qa.copy(H.q).invert());
+    } else {
+      const keep = view.fov;
+      view.fov = P.fov;
+      seen(P, (rx / view.w) * 2 - 1, 1 - (ry / view.h) * 2, K.d, K.group.position);
+      view.fov = keep;
+      K.group.quaternion.copy(P.q);
+    }
+    K.group.quaternion.multiply(qa.setFromEuler(eul.set(K.pitch, K.yaw, 0, 'YXZ')));
     const U = K.U, un = unit * u;
     U.uUnit.value = un;
     K.half.value.set((r.width / 2) * u, (r.height / 2) * u);
-    const well = K.kind === 'well', inset = well ? 0.045 : 0.056;
+    const well = K.kind === 'well', inset = well ? 0.045 : 0.052;
     U.uHalf.value.copy(K.half.value).addScalar(-inset * un);
     U.uOn.value = K.on;
     U.uHot.value = K.hot;
     if (K.dim) U.uFill.value += ((el.disabled ? 0.35 : 1) - U.uFill.value) * damp(6, dt);
-    if (K.here) U.uFill.value += ((el.hasAttribute('aria-current') ? 1 : el.hasAttribute('data-next') ? 0.04 + 0.24 * (0.5 + 0.5 * Math.sin(clock.value * 2.6)) : 0) - U.uFill.value) * damp(6, dt);
-    const z = well ? -0.05 : 0.128 - 0.115 * K.down; // (clear of the cap: this far out in the space a hair's breadth is lost)
+    if (K.here) U.uFill.value += ((el.hasAttribute('aria-current') ? 1 : 0) - U.uFill.value) * damp(6, dt);
+    const z = well ? -0.05 : 0.186 - 0.15 * K.down; // (clear of the cap: this far out in the space a hair's breadth is lost)
     K.halo.material.uniforms.uHalf.value.copy(K.half.value).addScalar(1.3 * un);
     K.halo.material.uniforms.uK.value = K.on * (well ? 0.35 * K.hot : 0.55 * U.uFill.value + 0.55 * K.hot);
     K.halo.position.z = -0.34 * un;
     K.face.position.z = z * un;
-    if (K.cap) K.cap.position.z = -0.115 * K.down * un;
+    if (K.cap) K.cap.position.z = -0.15 * K.down * un;
     if (K.signs && K.signs.length) {
       if (!K.signed) { K.signed = true; K.el.classList.add('is-signed'); }
       let bar = 0;
@@ -618,8 +663,9 @@ export function createObjects({ space, voyage, view, low }) {
           sized(G.m, w * u, h * u, w * u);
         } else sized(G.m, q.height * u, q.height * u, q.height * u);
         // (nearer than the words beside it: drawn in to the middle by as much as that puts it out)
-        const up = z * un + 0.4 * u, near = up / K.d;
-        G.m.position.set((x - r.left - r.width / 2 - (x - view.w / 2) * near) * u, (r.top + r.height / 2 - y - (view.h / 2 - y) * near) * u, up);
+        const up = z * un + 0.4 * u, near = up / (H ? Math.max(K.eye.z, 1) : K.d);
+        if (H) G.m.position.set(mix((x - rx) * full * u, K.eye.x, near), mix((ry - y) * full * u, K.eye.y, near), up);
+        else G.m.position.set((x - rx - (x - view.w / 2) * near) * u, (ry - y - (view.h / 2 - y) * near) * u, up);
         V.uGhost.value = 1 - K.on;
         V.uLit.value = K.lit ? 0.4 : 0.55 + 0.45 * K.hot;
         V.uHot.value = 0.5 * K.hot;
@@ -920,6 +966,12 @@ export function createObjects({ space, voyage, view, low }) {
       out.push({ name: n.classList.contains('is-human') ? 'lamp' : 'lampt', x: b.x - 0.5, y: b.y + a, w: 4, h: b.h - a - z, u: 21, up: true, lit: (dt) => { L.k += ((n.classList.contains('is-on') ? 1 : 0) - L.k) * damp(8, dt); return 0.13 + 0.87 * L.k; } });
       if (i) seam({ x: b.x, w: b.w }, b.y + 0.5, 0.05);
     });
+    if (S.kind === 'hero') {
+      all('.legend-dot').forEach((n) => { const b = placeOf(n, host), teal = n.classList.contains('is-teal'); bulb(b.x + b.w / 2, b.y + b.h / 2, 13, () => 0.85 + 0.15 * Math.sin(clock.value * 2.1 + (teal ? 0 : 2)), teal ? 'bulbt' : 'bulb'); });
+      all('.hero-actions').forEach((n) => { const b = placeOf(n, host), v = placeOf(S.el.querySelector('.hero-copy'), host); seam({ x: b.x, w: host.offsetWidth - b.x * 2 }, (v.y + v.h + b.y - 7) / 2, 0.16); }); // (the ring of a key is that much over it)
+    }
+    if (S.kind === 'vision') all('.beat-copy').forEach((n) => { const b = placeOf(n, host), v = placeOf(S.el.querySelector('.beat-lead'), host); seam({ x: b.x, w: host.offsetWidth - b.x * 2 }, (v.y + v.h + b.y) / 2, 0.16); });
+    if (S.kind === 'info') all('.contact-copy').forEach((n) => { const b = placeOf(n, host), v = placeOf(S.el.querySelector('.contact-title'), host); seam({ x: b.x, w: host.offsetWidth - b.x * 2 }, (v.y + v.h + b.y) / 2, 0.16); });
     if (S.kind === 'form') {
       all('.terminal-bar').forEach((n) => { const b = placeOf(n, host); seam({ x: b.x + 14, w: b.w - 28 }, b.y + b.h - 0.5, 0.10); });
       by('.terminal-dots i', 11, (i) => (i ? 0.05 : 0.55));
@@ -1135,23 +1187,47 @@ export function createObjects({ space, voyage, view, low }) {
   // 0 · the pad it sets off from
   // ---------------------------------------------------------------------------
   // (its own up is the planet's: `tip` of it is seen from above)
+  const TIP = 0.40; // (the pad's own)
   const lie = (o, P, tip, spin = 0) => o.group.quaternion.copy(P.q).multiply(qa.setFromEuler(eul.set(tip, spin, 0, 'XYZ')));
   thing('pad', [-1, 0.95], (o, T) => {
     voyage.pose(0, P0);
     // (on a phone, in the corner where the guide stands)
     // (and on one on its side too: clear of the words)
-    const at = view.tall ? [1 - 128 / view.w, -0.965] : going ? [1 - 128 / view.w, -1.06] : [0.48, -0.80];
-    seen(P0, at[0], at[1], 24, o.group.position);
-    lie(o, P0, 0.40, 0.7);
+    padAt(P0, o.group.position);
+    lie(o, P0, TIP, 0.7);
     o.group.scale.setScalar(view.tall ? 0.72 : going ? 1.35 : 2.0);
     ball(o, T);
     T.top = o.group.position.clone();
     T.d = 24;
+    raise(o, T);
   }, (o, t, dt, T) => {
+    const W = T.tower;
+    if (W && W.group.visible) {
+      const gone = clamp01((W.gone || 0) + (ctx.aside ? dt : -dt) / 1.5);
+      if (gone !== (W.gone || 0)) {
+        W.gone = gone;
+        goRound(o, T);
+        T.ball.c.copy(W.foot).addScaledVector(mast.up, mast.k * (W.top + 2) * 0.4).lerp(T.c, 0.42);
+        T.cast = shadowT < 0.032;
+      }
+      // its lift: up, a while there, down again
+      const w = (t / 34) % 1, u = ramp(w, 0.06, 0.40) - ramp(w, 0.56, 0.90);
+      W.nodes.lift.position.set(0, mix(TOWER.foot + 0.48, W.top, u), TOWER.w + 0.32);
+      va.set(-1.5, W.top * 0.72, 5.2).multiplyScalar(mast.k).applyQuaternion(W.q).add(W.foot);
+      lampOf(W.U, 1, va, vb.copy(WORK).multiplyScalar(1.25), 11 * mast.k);
+      lampOf(W.U, 2, T.c, vb.set(1.0, 0.55, 0.22).multiplyScalar(1.5), T.r * 0.8);
+      W.U.uHot.value = 0.25;
+    }
     // (lit by the jets over it)
     va.set(0, 1, 0).applyQuaternion(o.group.quaternion).multiplyScalar(1.6).add(T.c);
     lampOf(o.U, 1, va, vb.set(1.0, 0.55, 0.22).multiplyScalar(2.2 + 0.5 * Math.sin(t * 23) * Math.sin(t * 7.3)), T.r * 0.7);
-  }, { still: true });
+  }, { still: true, and: () => (view.tall || going ? '' : 'torre'), made: (o, T, more) => {
+    if (!more) return;
+    T.tower = kit.make(more);
+    T.tower.bays = [];
+    o.group.add(T.tower.group);
+    o.all.push(...T.tower.all);
+  } });
 
   // ---------------------------------------------------------------------------
   // 6 to 10 · AI Governada
@@ -1175,7 +1251,7 @@ export function createObjects({ space, voyage, view, low }) {
     const P = B[0];
     // (on a phone a little to the left: the key that takes off is up at the right)
     seen(P, view.tall ? -0.11 : 0.48, view.tall ? roomY(0, 0.34) + 0.03 : 0.02, 46, o.group.position);
-    o.group.scale.setScalar(view.tall ? 2.72 * fits(0, 330, 0.62, 1.05) : 4.5);
+    o.group.scale.setScalar(view.tall ? 2.72 * fits(0, 330, 0.5, 1.05) : 4.5 * clamp(view.w / view.h / 1.5, 0.8, 1)); // (clear of the screen beside it)
     o.group.quaternion.copy(P.q).multiply(qa.setFromEuler(eul.set(Math.PI / 2 - 0.12, 0, 0.30, 'YXZ')));
     ball(o, T);
     G0.c.copy(T.c);
@@ -1324,18 +1400,20 @@ export function createObjects({ space, voyage, view, low }) {
   thing('dish', [10.25, 12], (o, T) => {
     voyage.pose(11, P0);
     // (between the last thing on that side and the foot of the page, as large as there is
-    // room for, with the page all the way down; on a phone at the right of the words, under
-    // the key that takes off)
-    let y = 0.55, k = 0.46;
-    if (!view.tall) {
+    // room for, with the page all the way down; on a phone under the screen with the words, by
+    // the ways to reach him)
+    let y = 0.1, k = 0.5;
+    if (view.tall) {
+      if (held && groups.info) y = 1 - (2 * (groups.info[0].el.getBoundingClientRect().bottom - groups.info[0].el.closest('section').getBoundingClientRect().top + 25 + 0.137 * k * view.h)) / view.h;
+    } else {
       const down = document.documentElement.scrollHeight - window.innerHeight - window.scrollY;
-      const end = held && groups.last ? groups.last.getBoundingClientRect().bottom - down + 24 : view.h;
+      const end = held && groups.last ? groups.last.getBoundingClientRect().bottom - down + 38 : view.h;
       const foot = held && groups.foot ? groups.foot.getBoundingClientRect().top - down - 6 : view.h;
       k = Math.min(0.84, (foot - end) / (view.h * 0.324)); // (it is .137 h over where it stands, and .187 under)
       y = 1 - 2 * (end / view.h + 0.137 * k);
       if (k < 0.5) k = 1e-4;
     }
-    seen(P0, view.tall ? 0.73 : -0.58, y, 60 * FAR, o.group.position);
+    seen(P0, view.tall ? 0.28 : -0.58, y, 60 * FAR, o.group.position);
     o.group.scale.setScalar(k * FAR);
     lie(o, P0, 0.12, 0.5);
     ball(o, T);
@@ -1417,6 +1495,9 @@ export function createObjects({ space, voyage, view, low }) {
     groups.beats = dom.beats;
     groups.bar = dom.bar;
     groups.head = dom.head;
+    groups.hero = [slate(dom.hero, { kind: 'hero', i: 0, unit: 92 })];
+    groups.vision = [slate(dom.vision, { kind: 'vision', i: 0, beat: 0, unit: 78 })];
+    groups.info = [slate(dom.info, { kind: 'info', i: 0, unit: 78 })];
     groups.years = dom.years.map((el, i) => slate(el, { kind: 'year', i, card: el.querySelector('.tl-card') }));
     groups.phases = dom.phases.map((el, i) => slate(el, { kind: 'phase', i, beat: 1, unit: 62 }));
     groups.levels = levelSlates = dom.levels.map((el, i) => slate(el, { kind: 'level', i, beat: 3, unit: 58 }));
@@ -1456,7 +1537,7 @@ export function createObjects({ space, voyage, view, low }) {
     groups.work = dom.work;
     // (and the ship's own: to fly it, to come down; they go with no part of the page)
     Object.assign(spots, { ship: (C) => C.keys, help: (C) => C.help, offer: (C) => C.offer, dock: (C) => ramp(C.dock, 0.5, 1) });
-    for (const [el, at, opt] of dom.keys) key(el, 'key', spots[at], { ...opt, own: at === 'ship' || at === 'offer' || at === 'dock' || at === 'work' });
+    for (const [el, at, opt] of dom.keys) key(el, 'key', spots[at], { ...opt, host: at === 'hero' ? groups.hero[0] : null, own: at === 'ship' || at === 'offer' || at === 'dock' || at === 'work' });
     // (the worlds' numbers, small ones: the lit one is where the ship is)
     for (const el of dom.stops) key(el.querySelector('.route-n'), 'key', spots.work, { hand: el, here: true, unit: 28, own: true });
     dom.letters.forEach((el) => { const i = dom.cases.findIndex((c) => c.contains(el)); key(el, 'key', (C) => (C.near === i ? 1 : 0), { unit: 23, code: 'KeyE', d: 28.8, own: true }); });
@@ -1470,7 +1551,7 @@ export function createObjects({ space, voyage, view, low }) {
 
   const YEAR_AT = { d: [40, 40], x: [0.355, 0.5], y: [0.535, 0.70], yaw: [0.17, 0] };
   // (a phone's frames are slighter)
-  const UNIT = { year: [96, 62], phase: [62, 54], level: [58, 54], layers: [70, 54], seat: [74, 56], form: [84, 60], case: [76, 58], gift: [66, 54], dock: [72, 56], proof: [40, 30], film: [84, 46], sheet: [80, 56], door: [84, 58] };
+  const UNIT = { hero: [84, 56], vision: [78, 54], info: [80, 56], year: [96, 62], phase: [62, 54], level: [58, 54], layers: [70, 54], seat: [74, 56], form: [84, 60], case: [76, 58], gift: [66, 54], dock: [72, 56], proof: [40, 30], film: [84, 46], sheet: [80, 56], door: [84, 58] };
   function measure() {
     for (const k of Object.keys(room)) delete room[k];
     origin();
@@ -1479,8 +1560,8 @@ export function createObjects({ space, voyage, view, low }) {
     const free = (key, top, foot) => { const h = Math.max(60, foot - top), c = (top + foot) / 2; room[key] = { y: 1 - (c / view.h) * 2, h, top, foot }; };
     const bar = Math.max(0, boxOf(groups.bar).bottom);
     const box = (sel, i) => { const n = groups.beats[i].querySelector(sel); return n ? placeOf(n, groups.stage) : null; };
-    const v = box('.kicker', 0), c0 = box('.beat-head', 1), p1 = groups.phases[0], t2 = box('.beat-title', 2), c3 = box('.beat-head', 3), v4 = box('.kicker', 4);
-    free(0, bar, v.y);
+    const v = box('.vision-screen', 0), c0 = box('.beat-head', 1), p1 = groups.phases[0], t2 = box('.beat-title', 2), c3 = box('.beat-head', 3), v4 = box('.kicker', 4);
+    free(0, bar, v.y - 12);
     free(1, c0.y + c0.h, placeOf(p1.el, groups.stage).y - 12);
     free(2, t2.y + t2.h, placeOf(groups.layers[0].el, groups.stage).y - 12);
     free(3, c3.y + c3.h, placeOf(levelSlates[0].el, groups.stage).y - 12);
@@ -1544,12 +1625,14 @@ export function createObjects({ space, voyage, view, low }) {
         S.side = va.set(1, 0, 0).applyQuaternion(P0.q).clone();
         S.q0 = S.q.clone();
       }
-      for (const S of [...groups.phases, ...groups.layers, ...groups.levels, ...groups.seat]) {
+      layHero();
+      layInfo();
+      for (const S of [...groups.vision, ...groups.phases, ...groups.layers, ...groups.levels, ...groups.seat]) {
         const b = S.box = placeOf(S.el, groups.stage), pad = S.kind === 'seat' ? 0 : 0;
         S.ox = b.x;
         S.oy = b.y;
-        const n = S.kind === 'phase' ? 1 : 1.5, side = view.tall ? 0 : S.beat === 4 || S.beat === 2 ? 0.05 : (n - S.i) * (S.kind === 'phase' ? 0.10 : 0.07);
-        stand(S, B[S.beat], b.x + b.w / 2, b.y + b.h / 2, b.w + pad, b.h + pad, S.kind === 'level' ? 38 : 32, side, S.kind === 'seat' ? 0 : -0.03);
+        const n = S.kind === 'phase' ? 1 : 1.5, side = view.tall ? 0 : S.beat === 0 ? 0.07 : S.beat === 4 || S.beat === 2 ? 0.05 : (n - S.i) * (S.kind === 'phase' ? 0.10 : 0.07);
+        stand(S, B[S.beat], b.x + b.w / 2, b.y + b.h / 2, b.w + pad, b.h + pad, S.kind === 'level' ? 38 : 32, side, S.kind === 'seat' || S.kind === 'vision' ? 0 : -0.03);
         S.home = S.p.clone();
         S.q0 = S.q.clone();
         S.px0 = S.px;
@@ -1573,6 +1656,118 @@ export function createObjects({ space, voyage, view, low }) {
         const rise = vb.dot(upv);
         p.addScaledVector(upv, (clamp01(e) - clamp(k, 0, 1)) * rise + (k < 0 || k > 1 ? -(k - clamp01(k)) * rise : 0) + 1.6);
       });
+    }
+  }
+
+  // The start's own: held up over the pad by the tower that stands on its rim. It is as far
+  // off as has the tower's foot just there (the pad is seen from above: farther off is higher
+  // up on the screen); on a tall screen, with no tower, over the pad.
+  const TOWER = { w: 0.56, bay: 1.5, foot: 1.0, arm: 1.3, reach: 0.95, boom: 0.52 };
+  const mast = { on: false, k: 1, n: 0, high: 1.5, arm: 0, c: new V3(), q: new THREE.Quaternion(), foot: new V3(), up: new V3(), x: new V3(), z: new V3() };
+  const padAt = (P, out) => { const at = view.tall ? [1 - 128 / view.w, -0.965] : going ? [1 - 128 / view.w, -1.06] : [0.48, -0.80]; return seen(P, at[0], at[1], 24, out); };
+  function layHero() {
+    const S = groups.hero[0], P = voyage.pose(0, P1), el = S.el, w = el.offsetWidth, h = el.offsetHeight, x = el.offsetLeft, y = el.offsetTop;
+    const px = (p) => { va.copy(p).sub(P.p).applyQuaternion(qa.copy(P.q).invert()); return view.w / 2 * (1 + va.x / -va.z / (th() * (view.w / view.h))); };
+    const at = (d) => {
+      // (turned, its near side is seen farther out: that is what is to be at x)
+      let cx = x + w / 2;
+      for (let i = 0; i < 3; i++) {
+        stand(S, P, cx, y + h / 2, w, h, d, view.tall ? 0 : 0.10, view.tall ? -0.03 : 0.05);
+        if (!view.tall) cx += x - px(vb.set(-S.w / 2 * S.px, -S.h / 2 * S.px, 0).applyQuaternion(S.q).add(S.p));
+      }
+    };
+    mast.on = !view.tall;
+    if (view.tall) at(30); else {
+      const base = padAt(P, new V3()), e = new V3(), rim = 3.8 * 2;
+      mast.up.set(0, 1, 0).applyQuaternion(P.q.clone().multiply(qa.setFromEuler(eul.set(TIP, 0, 0, 'XYZ'))));
+      // (as large as the lane between the screen and the guide has room for)
+      const lane = 0.74 * view.w - 0.31 * Math.min(view.h * 0.46, 420) - (x + w), k1 = clamp(lane / 2.95, 34, 62);
+      for (let d = 25; d <= 38; d += 0.25) {
+        at(d);
+        const k = (mast.k = k1 * S.px);
+        mast.x.set(1, 0, 0).applyQuaternion(S.q);
+        mast.x.addScaledVector(mast.up, -mast.x.dot(mast.up)).normalize();
+        e.set((w / 2) * S.px, 0, 0).applyQuaternion(S.q).add(S.p);
+        mast.c.copy(e).addScaledVector(mast.x, (TOWER.w + 0.06 + TOWER.reach * TOWER.arm) * k);
+        mast.arm = va.subVectors(mast.c, base).dot(mast.up);
+        mast.foot.copy(mast.c).addScaledVector(mast.up, -mast.arm);
+        if (mast.foot.distanceTo(base) > rim + 0.75 * k && va.subVectors(mast.foot, base).dot(vb.set(0, 0, 1).applyQuaternion(P.q)) < 0) break;
+      }
+      mast.z.crossVectors(mast.x, mast.up);
+      mast.q.setFromRotationMatrix(M.makeBasis(mast.x, mast.up, mast.z));
+      // (and as high as has its boom clear of the screen's upper edge)
+      const k = mast.k, ta = th(), py = (p) => { va.copy(p).sub(P.p).applyQuaternion(qa.copy(P.q).invert()); return va.y / -va.z / ta; };
+      const top = py(e.set(0.18 * w * S.px, (h / 2 + 16) * S.px, 0).applyQuaternion(S.q).add(S.p)) + (0.30 * k1 * 2) / view.h;
+      let a = 2 * k, b = 30 * k;
+      for (let i = 0; i < 24; i++) { const m = (a + b) / 2; if (py(e.copy(mast.foot).addScaledVector(mast.up, m + TOWER.boom * k).addScaledVector(mast.x, -2.4 * k)) < top) a = m; else b = m; }
+      // (all of it under the names of the menu: where there is no room, its boom is behind the screen)
+      const roof = 1 - 128 / view.h;
+      let c = 2 * k, d1 = 30 * k;
+      for (let i = 0; i < 24; i++) { const m = (c + d1) / 2; if (py(e.copy(mast.foot).addScaledVector(mast.up, m + 1.67 * k)) < roof) c = m; else d1 = m; }
+      const tall1 = Math.min(a, c) - TOWER.foot * k;
+      mast.n = Math.max(1, Math.round(tall1 / (TOWER.bay * k)));
+      mast.high = tall1 / (mast.n * k);
+    }
+    S.ox = x;
+    S.oy = y;
+    S.home = S.p.clone();
+    S.q0 = S.q.clone();
+  }
+  // The tower, once it is read, on its rim: in the pad's own frame, that has it cast its shadow
+  // on that.
+  function raise(o, T) {
+    const W = T.tower;
+    if (!W) return;
+    W.group.visible = mast.on;
+    T.ball = null;
+    if (!mast.on) return;
+    o.group.updateMatrixWorld(true);
+    goRound(o, T);
+    const N = W.nodes, sy = mast.high / TOWER.bay;
+    for (const g of W.bays) g.visible = false;
+    for (let i = 0; i < mast.n; i++) {
+      let g = W.bays[i];
+      if (!g) { const m = N[i % 3 === 1 ? 'bay1' : 'bay0'].userData.mesh; g = W.bays[i] = new THREE.Group(); g.add(new THREE.Mesh(m.geometry, m.material)); g.children[0].scale.copy(m.scale); W.group.add(g); }
+      g.visible = true;
+      g.position.set(0, TOWER.foot + i * mast.high, 0);
+      g.scale.set(1, sy, 1);
+      g.rotation.y = 0;
+    }
+    N.bay0.visible = N.bay1.visible = false;
+    N.head.position.set(0, TOWER.foot + mast.n * mast.high, 0);
+    // (its arm is on a joint: it holds the screen as that is turned)
+    N.arm.position.set(-(TOWER.w + 0.06), mast.arm / mast.k, 0);
+    N.arm.quaternion.copy(mast.q).invert().multiply(groups.hero[0].q0);
+    N.arm.scale.setScalar(TOWER.arm);
+    W.top = TOWER.foot + mast.n * mast.high - 0.5;
+    const half = (mast.k * (W.top + 2)) / 2;
+    T.ball = { c: W.foot.clone().addScaledVector(mast.up, half * 0.8).lerp(T.c, 0.42), r: half + T.r * 0.62 };
+  }
+  // It is on a rail round the pad: where the screen is, it holds that; while the guide throws
+  // his film there, it has gone round behind, clear of it.
+  function goRound(o, T) {
+    const W = T.tower;
+    W.foot = W.foot || new V3();
+    W.q = W.q || new THREE.Quaternion();
+    qa.setFromAxisAngle(mast.up, -1.72 * smooth(W.gone || 0));
+    W.foot.copy(mast.foot).sub(o.group.position).applyQuaternion(qa).add(o.group.position);
+    W.q.copy(mast.q).premultiply(qa);
+    M.compose(W.foot, W.q, mS1.setScalar(mast.k)).premultiply(W1a.copy(o.group.matrixWorld).invert()).decompose(W.group.position, W.group.quaternion, W.group.scale);
+  }
+  const P1 = spot(), mS1 = new V3(), W1a = new THREE.Matrix4();
+
+  // The contact's two, where they hang for who comes by in flight: as they are at the end of
+  // the page. (On the page itself they are where that has them.)
+  function layInfo() {
+    voyage.pose(11, P1);
+    const sec = groups.info[0].el.closest('section'), y0 = Math.min(sec.offsetTop, document.documentElement.scrollHeight - view.h);
+    for (const S of [groups.info[0], groups.form[0]]) {
+      const b = placeOf(S.el, null), was = [S.p.clone(), S.q.clone(), S.px, S.w, S.h];
+      stand(S, P1, b.x + b.w / 2, b.y - y0 + b.h / 2, b.w, b.h, 30, view.tall ? 0 : S.kind === 'info' ? 0.10 : -0.10, 0);
+      S.hung = { p: S.p.clone(), q: S.q.clone(), px: S.px, w: b.w, h: b.h, x: b.x, y: b.y, x1: new V3(1, 0, 0).applyQuaternion(P1.q), y1: new V3(0, 1, 0).applyQuaternion(P1.q) };
+      [S.px, S.w, S.h] = [was[2], was[3], was[4]];
+      S.p.copy(was[0]);
+      S.q.copy(was[1]);
     }
   }
 
@@ -1639,8 +1834,9 @@ export function createObjects({ space, voyage, view, low }) {
         main = T;
         T.cast = true;
         T.o.group.updateMatrixWorld(true);
-        kit.cast(T.o.group, T.c, T.r);
-        for (const U of T.o.all) { U.uShadowK.value.x = 1; U.uShadowK.value.z = (T.r * 2 / U.uShadowK.value.w) * 1.6; }
+        const K1 = T.ball || T;
+        kit.cast(T.o.group, K1.c, K1.r);
+        for (const U of T.o.all) { U.uShadowK.value.x = 1; U.uShadowK.value.z = (K1.r * 2 / U.uShadowK.value.w) * 1.6; }
       }
     }
 
@@ -1760,7 +1956,7 @@ export function createObjects({ space, voyage, view, low }) {
   function stepSlate(S, dt, C) {
     const s = C.s;
     let on = 0, text = 0, hot = 0;
-    const byPage = going || S.kind === 'form' || S.kind === 'case' || S.kind === 'gift' || S.kind === 'dock' || S.kind === 'proof' || !!S.D;
+    const byPage = going || S.kind === 'form' || S.kind === 'info' || S.kind === 'case' || S.kind === 'gift' || S.kind === 'dock' || S.kind === 'proof' || !!S.D;
     if (byPage) { /* see below */ } else if (S.kind === 'year') {
       const e = s - (S.i + 1);
       on = ramp(e, S.i ? -0.72 : -0.55, S.i ? -0.45 : -0.32) * (1 - ramp(e, 0.16, 0.34));
@@ -1771,7 +1967,13 @@ export function createObjects({ space, voyage, view, low }) {
       S.p.copy(S.home).addScaledVector(S.side, view.tall ? 0 : -15 * f);
       if (view.tall) S.p.addScaledVector(va.set(0, 1, 0).applyQuaternion(S.q0), -22 * f);
       S.q.copy(S.q0).multiply(qa.setFromEuler(eul.set(view.tall ? -0.9 * f : 0, view.tall ? 0 : 1.05 * f, 0)));
-    } else if (S.beat) {
+    } else if (S.kind === 'hero') {
+      // (left behind with its pad: its words go first)
+      const up1 = C.aside || (door && door.D.open()) ? 0 : C.free ? 1 : C.page === undefined ? 1 : C.page;
+      on = (1 - ramp(s, 0.42, 0.62)) * up1;
+      text = (1 - ramp(s, 0.10, 0.26)) * up1;
+      hot = 0.45;
+    } else if (S.beat !== undefined) {
       const off = Math.abs(C.b - S.beat), in6 = s > 5.5 && s < 11.2 ? 1 : 0, up1 = S.beat === 4 && s > 10 ? C.shift || 0 : 0;
       on = (1 - ramp(off, 0.1, 0.6)) * in6 * (S.box && S.box.y + S.box.h + up1 < -40 ? 0 : 1);
       if (S.beat === 4 && S.box) {
@@ -1808,18 +2010,18 @@ export function createObjects({ space, voyage, view, low }) {
       // Flown by hand: it hangs where it is, for whoever comes by to read, from its side and
       // near enough. (Its page is there to be laid over it when the page is at that place.)
       const d = va.subVectors(C.lens.p, S.home).length(), side = va.dot(vb.set(0, 0, 1).applyQuaternion(S.q0)) / Math.max(d, 1e-3);
-      const mine = S.kind === 'year' ? Math.abs(s - S.i - 1) < 0.2 : s > 5.9 && s < 10.1 && Math.abs(C.b - S.beat) < 0.1;
+      const mine = S.kind === 'hero' ? s < 0.2 : S.kind === 'year' ? Math.abs(s - S.i - 1) < 0.2 : s > 5.9 && s < 10.1 && Math.abs(C.b - S.beat) < 0.1;
       const k = 1 - ramp(d, 300, 420), dealt = view.tall && (S.beat === 1 || S.beat === 3) ? on : 1;
-      on = Math.max(mine && S.beat ? on : 0, k * (dealt || (mine ? 0 : 1)));
-      text = mine ? Math.min(view.tall && S.beat ? text : 1, ramp(side, 0.25, 0.5) * (1 - ramp(d, 95, 150))) : 0;
+      on = Math.max(mine && S.beat !== undefined ? on : 0, k * (dealt || (mine ? 0 : 1)));
+      text = mine ? Math.min(view.tall && S.beat !== undefined ? text : 1, ramp(side, 0.25, 0.5) * (1 - ramp(d, 95, 150))) : 0;
       hot = Math.max(hot * 0.6, 0.35 * k);
     }
     if (byPage) {
       // (moved about by the page: it stands behind wherever that has it)
-      const there = (S.kind === 'form' && typing) || (S.kind === 'film' && S.D.el.classList.contains('is-holo')) ? false : S.D ? S.D.since > (S.kind === 'film' ? (S.D.el.classList.contains('is-air') ? 0.78 : 0.30) : S.D.el.classList.contains('is-air') ? 0.24 : 0.05) : S.kind === 'case' ? C.near === S.i : S.kind === 'gift' ? C.gift >= 0 : S.kind === 'dock' ? C.dock > 0 : C.free ? false : going ? !C.aside : S.kind === 'form' ? s > 10.05 : s > 5.5 && C.b < 0.5;
+      const there = (S.kind === 'form' && typing) || (S.kind === 'film' && S.D.el.classList.contains('is-holo')) ? false : S.D ? S.D.since > (S.kind === 'film' ? (S.D.el.classList.contains('is-air') ? 0.78 : 0.30) : S.D.el.classList.contains('is-air') ? 0.24 : 0.05) : S.kind === 'case' ? C.near === S.i : S.kind === 'gift' ? C.gift >= 0 : S.kind === 'dock' ? C.dock > 0 : C.free ? false : going ? !C.aside : S.kind === 'form' || S.kind === 'info' ? s > 10.05 : s > 5.5 && C.b < 0.5;
       on = text = there ? (S.kind === 'proof' && !going ? (1 - ramp(C.b, 0.1, 0.5)) * (C.page === undefined ? 1 : C.page) : 1) : 0;
       if (S.kind === 'form' && typing) S.on = 0;
-      hot = S.kind === 'form' ? 0.4 : S.kind === 'proof' ? (S.i === 2 ? 0.75 : 0.15) : S.kind === 'film' ? 0.8 : 0.6;
+      hot = S.kind === 'form' || S.kind === 'info' ? 0.4 : S.kind === 'proof' ? (S.i === 2 ? 0.75 : 0.15) : S.kind === 'film' ? 0.8 : 0.6;
       if (there || S.on > 0.01) {
         const r = boxOf(going && S.card ? S.card : S.el);
         if (going && S.kind !== 'case' && S.kind !== 'gift' && S.kind !== 'dock' && !S.D) hot = clamp01(1.2 - 1.7 * Math.abs((r.top + r.height / 2) / view.h - 0.55));
@@ -1832,6 +2034,25 @@ export function createObjects({ space, voyage, view, low }) {
           view.fov = keep;
         }
       }
+    }
+    const hangs = !!S.hung && C.free;
+    if (hangs) {
+      // (the contact's, for who comes by in flight: where they are at the end of the page)
+      const H = S.hung, d = va.subVectors(C.lens.p, H.p).length(), side = va.dot(vb.set(0, 0, 1).applyQuaternion(H.q)) / Math.max(d, 1e-3);
+      on = 1 - ramp(d, 300, 420);
+      text = s > 10.8 ? ramp(side, 0.25, 0.5) * (1 - ramp(d, 95, 150)) : 0;
+      hot = 0.35 * on;
+      S.p.copy(H.p);
+      // (the end of the page is seen with its head turned from how it is flown: each of them has
+      // turned about its own middle to be read level, and comes round again as one lands there.
+      // What the eye leans in a bend does not count)
+      const lean = (up) => Math.atan2(-up.dot(H.x1), up.dot(H.y1)), level = lean(vb.set(0, 1, 0)), wrap = (r) => r - TAU * Math.round(r / TAU);
+      const off = wrap(lean(vb.set(0, 1, 0).applyQuaternion(C.lens.q)) - level), dead = 0.6;
+      const roll = Math.abs(level) < dead + 0.2 ? 0 : level + Math.sign(off) * Math.max(0, Math.abs(off) - dead) * (Math.abs(level) / (Math.abs(level) - dead));
+      S.q.copy(H.q).premultiply(qa.setFromAxisAngle(vb.copy(H.x1).cross(H.y1), clamp(roll, -Math.PI, Math.PI)));
+      Object.assign(S, { px: H.px, w: H.w, h: H.h, ox: H.x, oy: H.y - window.scrollY });
+      S.U.uUnit.value = S.unit * S.px;
+      S.U.uHalf.value.set((S.w / 2) * S.px, (S.h / 2) * S.px);
     }
     if (asks && S !== door.S) on = text = 0;
     S.on += (on - S.on) * damp(S.kind === 'case' || S.kind === 'gift' || S.kind === 'dock' ? 9 : 14, dt);
@@ -1853,13 +2074,19 @@ export function createObjects({ space, voyage, view, low }) {
     if (vis) setIn(S, dt);
     if (S.kind === 'proof') stepMini(S, dt);
     if (S.kind === 'gift') stepGift(S, C);
-    if (byPage) return;
+    if (S.hung && C.free !== S.freed) {
+      S.freed = C.free;
+      S.el.inert = C.free;
+      S.last = S.wasO = '';
+      Object.assign(S.el.style, C.free ? { transformOrigin: '0 0', transition: 'none' } : { transformOrigin: '', transition: '', transform: '', opacity: '', visibility: '', pointerEvents: '' });
+    }
+    if (byPage && !hangs) return;
     // and its text
     const st = S.el.style, show = vis && S.text > 0.01 && overlay(S, C.lens);
     // (flown by hand it was hidden from here; back on the page it is the page's own to show
     // again, on any screen: left out on a tall one, the seat's words never came back)
-    if (S.beat && C.free !== S.freed) { S.freed = C.free; S.wasO = ''; if (!C.free) st.opacity = st.visibility = st.pointerEvents = ''; }
-    if (S.kind === 'year' || C.free || (view.tall && (S.beat === 1 || S.beat === 3))) {
+    if (S.beat !== undefined && C.free !== S.freed) { S.freed = C.free; S.wasO = ''; if (!C.free) st.opacity = st.visibility = st.pointerEvents = ''; }
+    if (S.kind === 'year' || S.kind === 'hero' || C.free || (view.tall && (S.beat === 1 || S.beat === 3))) {
       const o = show ? S.text.toFixed(3) : '0';
       if (o !== S.wasO) { S.wasO = o; st.opacity = o; st.visibility = show ? 'visible' : 'hidden'; st.pointerEvents = S.text > 0.6 && !C.free ? 'auto' : 'none'; }
     }
