@@ -7279,6 +7279,34 @@ html.is-detail:has(.is-air[open]) .avatar-stage:not(.is-over) {
   color: #7df0dc;
   font-weight: 600;
 }
+.duel-sides {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.duel-sides.is-on {
+  opacity: 1;
+}
+
+.duel-sides kbd {
+  position: absolute;
+  top: 0;
+  left: 0;
+  min-width: 34px;
+  padding: 3px 8px;
+  border: 1.5px solid var(--amber, #ffb35c);
+  border-radius: 4px;
+  background: rgb(4 6 12 / 0.55);
+  color: #ffe2bd;
+  font: inherit;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+}
+
 .duel-tip kbd {
   padding: 1px 6px;
   border: 1px solid var(--line-strong);

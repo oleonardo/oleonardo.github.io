@@ -109,6 +109,17 @@ void main() {
     a = smoothstep(vK.w, vK.w * 0.25, t) * smoothstep(9.0, 0.0, abs(r - vK.z)) * (0.45 + 0.55 * smoothstep(2.4, 0.6, abs(r - vK.z)));
     gl_FragColor = vec4(vC.rgb * a * vC.a, a * vC.a * 0.6);
     return;
+  } else if (k == 8) { // it comes, from there: y which way, z how far out, w how near it is (0 to 1)
+    float r = length(vU), t = abs(mod(atan(vU.y, vU.x) - vK.y + 9.42477796, 6.28318531) - 3.14159265), wide = 0.62 - 0.22 * vK.w;
+    vec2 q = rot(-vK.y) * vU;
+    float s = 7.0 + 5.0 * vK.w, x1 = vK.z - 6.0 - q.x, tip1 = max(max(-x1, x1 - s), (abs(q.y) - (s - x1) * 0.95) * 0.72);
+    d = min(max(abs(r - vK.z) - 1.3 - 1.7 * vK.w, (t - wide) * r), tip1);
+    under = 0.35 * smoothstep(9.0, 0.0, d);
+  } else if (k == 9) { // over to a side, now: y how far out, z how long since (0 to 1)
+    vec2 q = vec2(abs(vU.x) - vK.y - 16.0 * vK.z, vU.y);
+    d = 1e3;
+    for (int i = 0; i < 2; i++) { float x = float(i) * 13.0; d = min(d, min(seg(q, vec2(x + 9.0, 0.0), vec2(x, 13.0)), seg(q, vec2(x + 9.0, 0.0), vec2(x, -13.0))) - 2.1); }
+    under = 0.4 * smoothstep(8.0, 0.0, d);
   } else if (k == 6) { // what mends him: y how large, z how much it calls
     float s = vK.y, r = length(vU);
     d = min(box(vU, vec2(s * 0.46, s * 0.15)), box(vU, vec2(s * 0.15, s * 0.46))) - 0.8;
@@ -142,6 +153,7 @@ export function createDuel({ space, host, hear, on }) {
     <div class="duel-boss"><span>Agente Zero</span><i></i></div>
     <div class="duel-call" aria-hidden="true"><strong></strong><p></p></div>
     <p class="duel-tip" aria-hidden="true"></p>
+    <div class="duel-sides" aria-hidden="true"><kbd>Q</kbd><kbd>E</kbd></div>
     <button type="button" class="duel-exit" tabindex="-1">Sair <kbd>Esc</kbd></button>
     <div class="duel-end"><strong></strong><p></p><dl></dl><div class="duel-keys"><button type="button" class="duel-key is-first" data-duel="back">Voltar ao contato</button><button type="button" class="duel-key" data-duel="again">Jogar de novo</button></div></div>`;
   host.append(el);
@@ -294,6 +306,7 @@ export function createDuel({ space, host, hear, on }) {
   // (all that was being said: it no longer matters)
   function hush() { callEl.classList.remove('is-on'); tipEl.classList.remove('is-on'); H.call = H.tip = 0; }
   const dark = (on1) => el.classList.toggle('is-dark', on1);
+  const sidesEl = el.querySelector('.duel-sides'), sideKeys = [...sidesEl.children];
   // (from: which way on the screen, rad)
   function blow(from, n) { H.blows.push({ a: from, t: 0, k: clamp(0.55 + n / 22, 0.55, 1.2) }); if (H.blows.length > 4) H.blows.shift(); H.shake = 1; }
   // (one of them is down: marked where that was, and by the sight)
@@ -304,7 +317,7 @@ export function createDuel({ space, host, hear, on }) {
   const gained = () => { H.gain = 1; };
 
   // I: { on, G: the fight, foes, w, h, dpr, project, eye: the head's own frame, sight: where that is, touch, guide }
-  const p3 = new V3(), box = { life: null, boss: null, t: 0 };
+  const p3 = new V3(), off3 = new V3(), box = { life: null, boss: null, t: 0 };
   function step(dt, I) {
     const G = I.G, want = I.on ? 1 : 0;
     H.k += (want - H.k) * damp(want ? 5 : 7, dt);
@@ -383,12 +396,13 @@ export function createDuel({ space, host, hear, on }) {
       const x = (p3.x * 0.5 + 0.5) * I.w, y = (0.5 - p3.y * 0.5) * I.h, r = (f.K.tall * 0.62 * I.h * 0.5) / I.tan / Math.max(1, p3.z), k = T.k * seenK, load = f.load > 0.01 ? f.load : 0;
       if (p3.z > 1 && x > 8 && x < I.w - 8 && y > 30 && y < I.h - 8) {
         if (f.kind === 'boss') { if (load > 0.01) put(5, x, y, r * 1.5 + 40, r * (1.35 - 0.35 * load), load, 0, RED, k * 0.9); continue; }
-        const s = clamp(r, 15, 120), mine = f === I.lock;
-        put(0, x, y, s + 4, s, Math.max(6, s * 0.34), mine ? 1.0 : 0.75, RED, k * (mine ? 1 : 0.72));
+        const s = clamp(r, 15, 120), mine = f === I.lock, bare = f.mode === 'spent' ? 1 : 0;
+        put(0, x, y, s + 4, s, Math.max(6, s * 0.34), mine || bare ? 1.0 : 0.75, bare ? HOT : RED, k * (mine || bare ? 1 : 0.72));
         put(1, x, y + s + 9, Math.max(17, s * 0.7) + 4, Math.max(17, s * 0.7), share, T.trail, RED, k);
-        if (load) put(5, x, y, s * 1.9 + 6, s * (1.7 - 0.5 * load), load, 0, HOT, k);
+        if (load) put(5, x, y, s * 1.9 + 6, s * (1.55 - 0.4 * load), load, 0, RED, k * 0.8);
       } else {
         // (out of sight: at the edge, on the way there)
+        if (G.threats && G.threats.some((o) => o.by === f)) continue; // (round him it already says so)
         const [ex, ey, t] = rim(x, y);
         put(2, ex, ey, 34, t, load, 0, load ? HOT : RED, k * (load ? 0.75 + 0.25 * Math.sin(clock.value * 22) : 0.85));
       }
@@ -426,6 +440,27 @@ export function createDuel({ space, host, hear, on }) {
       const R1 = clamp((B1.tall * 0.62 * I.h * 0.5) / I.tan / p3.z, 22, I.touch ? 60 : 92);
       put(7, (p3.x * 0.5 + 0.5) * I.w, (0.5 - p3.y * 0.5) * I.h, R1 * 2.4 + 8, B1.t / B1.T, R1, B1.last, HOT, H.k);
     }
+    // (what is on its way to him: from where, closing on him; and when to be gone)
+    let now = 0;
+    if (seenK > 0.01 && G.threats) {
+      I.project(I.at, p3);
+      const rx = (p3.x * 0.5 + 0.5) * I.w, ry = (0.5 - p3.y * 0.5) * I.h, base = clamp((3.4 * I.h * 0.5) / I.tan / Math.max(1, p3.z), I.touch ? 38 : 60, I.touch ? 44 : 84);
+      now = 0;
+      for (const o of G.threats) {
+        I.project(o.p, p3);
+        off3.subVectors(o.p, I.at);
+        const q = off3.length() || 1, x = off3.dot(I.R) / q, y = off3.dot(I.U) / q, hid = p3.z < 1;
+        const to = hid || Math.hypot(x, y) > 0.35 ? Math.atan2(-y + (hid ? 0.3 : 0), x) : Math.atan2((0.5 - p3.y * 0.5) * I.h - ry, (p3.x * 0.5 + 0.5) * I.w - rx);
+        const u = 1 - clamp01(o.due / Math.min(1.2, o.T)), hot = o.due < 0.62 ? 1 : 0, r = I.touch ? base * (2.75 - 0.5 * smooth(u)) : Math.max(base * 1.25 + 44, 168 + 30) + 58 * (1 - smooth(u)); // (outside of what says which way to go)
+        put(8, rx, ry, r + 16, to, r, u, hot ? HOT : RED, seenK * clamp01(u * 5) * (hot ? 1 : 0.8));
+        if (hot && o.due > 0) now = Math.max(now, 1 - o.due / 0.62);
+      }
+      if (now > 0) put(9, rx, ry, base * 1.25 + 60, base * 1.25, now, 0, HOT, seenK * (I.slip ? 0 : 1) * clamp01(now * 9) * (0.86 + 0.14 * Math.sin(clock.value * 40)));
+    }
+    // (and by which key, till he has it in his hand)
+    const say9 = now > 0 && I.keys && !I.touch && !I.slip ? 1 : 0;
+    if (say9 !== H.say9) { H.say9 = say9; sidesEl.classList.toggle('is-on', !!say9); }
+    if (say9) { I.project(I.at, p3); const rx = (p3.x * 0.5 + 0.5) * I.w, ry = (0.5 - p3.y * 0.5) * I.h; sideKeys.forEach((k, i) => { k.style.transform = `translate(${(rx + (i ? 1 : -1) * 168).toFixed(1)}px, ${ry.toFixed(1)}px) translate(-50%, -50%)`; }); }
     if (H.hit > 0.03 && I.sight) put(3, I.sight[0], I.sight[1], 40, 9 + 9 * (1 - H.hit), 0, 0, H.hitHot ? HOT : WHITE, Math.min(1, H.hit * 1.6) * H.k);
     sg.instanceCount = Math.max(1, ns);
     sm.visible = ns > 0;

@@ -152,7 +152,7 @@ export function createArena({ scene, time, low, kit, shots }) {
   let plates = null, cage = [], heart = null;
   // Four docks that still answer, a way apart: flown through, what is in them mends the guide;
   // and it is a while before there is any more in that one.
-  const POD = { r: 47, gives: 34, rest: 34, take: 50 };
+  const POD = { r: 47, gives: 34, rest: 50, take: 50 };
   const pods = [[0.62, 0.30, 0.40], [-0.55, -0.26, 0.52], [-0.46, 0.34, -0.50], [0.52, -0.32, -0.50]].map((n) => ({ c: new V3(...n).multiplyScalar(RAD).add(C), n: new V3(-n[2], 0, n[0]).normalize(), rest: 0, k: 1, m: null, cell: null, U: null }));
   const RIBS = 14, ARC = 0.76, MID = 66, Q = ARENA.core / MID; // (what is in the middle: made at 66, and as large as it is to be)
   function build() {
@@ -419,6 +419,65 @@ export function createArena({ scene, time, low, kit, shots }) {
     if (bolts.length >= MOST) return;
     bolts.push({ p: from.clone(), v: dir.clone().multiplyScalar(pace), t: 0, life: 520 / pace + 0.6, hard, wide, by: f, long: clamp(pace * 0.045, 5, 15), near: 1e9, soft: 0, ...how });
   }
+  // ---------- how a blow of theirs comes ----------
+  // It is let go of at him as he goes: for T it comes on, in plain sight, wherever he turns; LET from
+  // him it goes on to where he was going, and turns no more. So flying on is no way out of it, and
+  // over to a side is: thrown there (leap) he shakes off all that is after him, at once. Later than
+  // SHARP it is worth more. CUE: when he is told that it is time.
+  const LET = 0.20, SHARP = 0.45, CUE = 0.62, turned = new V3(), sWas = new V3(), rel = new V3();
+  function throwAt(f, from, T, hard, wide, off = null, how = {}) {
+    rel.subVectors(S.p, from);
+    const pace = rel.length() / T;
+    fire(f, from, rel.normalize(), pace, hard, wide, { T, due: T, let: false, off, rel: new V3(), life: T + 1.1, long: clamp(pace * 0.075, 7, 18), ...how });
+  }
+  // (o: what comes: p, v, T, due, rel. ease: over 1, slow at first and then all at once. → still after him)
+  function close1(o, dt, last = LET, ease = 1) {
+    if (o.let || dt < 1e-7) { if (o.let) o.due -= dt; return false; }
+    const left = (due) => 1 - Math.pow(1 - clamp01(due / o.T), ease), q = left(o.due - dt) / Math.max(1e-4, left(o.due));
+    rel.subVectors(o.p, S.was);
+    if (o.off) rel.sub(o.off);
+    o.rel.copy(rel).multiplyScalar((q - 1) / dt);
+    o.v.copy(S.v).add(o.rel);
+    o.due -= dt;
+    if (o.due > last) { v1.copy(S.p).addScaledVector(rel, q); if (o.off) v1.add(o.off); o.v.subVectors(v1, o.p).divideScalar(dt); return true; }
+    o.let = true;
+    o.v.addScaledVector(turned, last * 0.5);
+    return false;
+  }
+  const v1 = new V3();
+  // (over to a side: what was after him no longer is)
+  function leapt() {
+    let best = 1e9, from = null;
+    const off = (o, p) => { if (o.let === undefined || o.due < -0.03) return; if (!o.let) { o.let = true; o.v.copy(S.v).add(o.rel); } if (o.lost) return; o.lost = true; if (o.due < best) { best = o.due; from = p; } };
+    for (const B of bolts) off(B, B.p);
+    for (const f of foes) if (!f.gone && f.blow) off(f.blow, f.p);
+    if (G.boss && G.boss.flock) for (const W of G.boss.flock) if (W.out === 3) off(W, W.p);
+    if (blast.on && !blast.met && blast.hard) { const t = blastDue(); if (t < best) { best = t; from = blast.c; } }
+    if (from) evade(from, best < SHARP);
+  }
+  function evade(from, sharp) {
+    if (G.clock - G.slid < 0.7) return;
+    G.slid = G.clock;
+    G.keen = sharp ? 2.4 : Math.max(G.keen, 1.0);
+    if (sharp) G.flow = Math.min(5, G.flow + 1);
+    if (sharp && G.life < G.max) gain(4); // (and it has some of its own back for that)
+    say('evade', from, sharp);
+  }
+  const blastDue = () => { a.subVectors(S.p, blast.c); const l = Math.max(1, a.length()); return (l - blast.R) / Math.max(50, 200 - a.dot(S.v) / l); };
+  // What is on its way to him, one for each that sent it, the soonest of what it sent.
+  function watch() {
+    const L = G.threats;
+    L.length = 0;
+    const add = (by, due, T, p) => { if (due < -0.02 || due > 1.35) return; const o = L.find((q) => q.by === by); if (!o) L.push({ by, due, T, p }); else if (due < o.due) { o.due = due; o.T = T; o.p = p; } };
+    if (G.on && G.state !== 'lost' && G.state !== 'won') {
+      for (const B of bolts) if (B.let !== undefined && !B.lost && (!B.off || B.off.lengthSq() < 9)) add(B.by, B.due, B.T, B.p);
+      for (const f of foes) if (!f.gone && f.blow && !f.blow.lost) add(f, f.blow.due, f.blow.T, f.p);
+      if (G.boss && G.boss.flock) for (const W of G.boss.flock) if (W.out === 3 && !W.met && !W.lost) add(W, W.due, W.T, W.p);
+      if (blast.on && !blast.met && blast.hard) add(blast, blastDue(), 1.3, blast.c);
+    }
+    // (told once for each; what comes right on its heels is the same)
+    for (const o of L) if (o.due < CUE && o.due > 0.1 && !S.slip && G.clock - G.cued > 0.42) { G.cued = G.clock; say('now', o); break; }
+  }
   const HEARTR = ARENA.core * 0.82, KEEP = 385; // (the heart itself, once its plates are off it; and how far out all that turns about it goes)
   const ax = new V3(), nx = new V3(), lx = new V3(), qx = new THREE.Quaternion();
   // Out of all that is solid in there: p, so large. → what it was against, or nothing; n: which way
@@ -488,7 +547,7 @@ export function createArena({ scene, time, low, kit, shots }) {
   // ---------- the fight ----------
   const on = { tell: null, shot: null, hit: null, kill: null, hurt: null, near: null, wave: null, clear: null, boss: null, gain: null, guard: null, won: null, lost: null, start: null, beam: null, core: null };
   const say = (what, ...x) => { if (on[what]) on[what](...x); };
-  const G = { on: false, state: 'none', t: 0, clock: 0, life: LIFE, max: LIFE, tough: 1, bite: 1, more: 0, wave: -1, waves: WAVES(low), left: 0, safe: 0, shield: 0, keen: 0, next: [], also: 0, gap: 0, held: false, fired: 0, struck: 0, kills: 0, boss: null, back: 0, phase: 0 };
+  const G = { on: false, state: 'none', t: 0, clock: 0, life: LIFE, max: LIFE, tough: 1, bite: 1, more: 0, wave: -1, waves: WAVES(low), left: 0, safe: 0, shield: 0, keen: 0, next: [], also: 0, gap: 0, held: false, fired: 0, struck: 0, kills: 0, boss: null, back: 0, phase: 0, turn: 0, slid: -9, cued: -9, flow: 0, threats: [] };
   const S = { p: new V3(), v: new V3(), F: new V3(0, 0, -1), Rt: new V3(1, 0, 0), Up: new V3(0, 1, 0), aim: new V3(0, 0, -1), was: new V3(), guard: false, armour: false, soft: false, dash: false, slip: false };
   // n: how much of what there is to be found he has come with. They have learnt from that: it is
   // still worth having, but it is no walk
@@ -498,8 +557,9 @@ export function createArena({ scene, time, low, kit, shots }) {
     const ease = Math.min(3, falls);
     G.tough = (1 + 0.24 * n) * (1 - 0.06 * ease);
     G.head = 1 + 0.045 * n; // (and the last of them most of all)
-    G.bite = (1.55 + 0.17 * n) * (1 - 0.10 * ease);
+    G.bite = (1.55 + 0.16 * n) * (1 - 0.10 * ease);
     G.held = false;
+    Object.assign(G, { turn: 0, slid: -9, cued: -9, flow: 0 });
     G.keen = 0;
     for (const o of pods) o.rest = 0;
     G.more = n >= 5 ? 1 : 0;
@@ -575,15 +635,18 @@ export function createArena({ scene, time, low, kit, shots }) {
   function hurt(hard, from, kind) {
     if (!G.on || G.state === 'lost' || G.state === 'won' || G.safe > 0) return false;
     // (out from under it, just as it came)
-    if (S.slip && kind !== 'wall') { if ((kind !== 'ram' || (G.boss && G.boss.act === 'ram')) && G.keen < 0.5) { G.keen = 1.8; say('evade', from); } return false; }
+    if (S.slip && kind !== 'wall') { if (kind !== 'ram') evade(from, true); return false; }
     if (S.guard && G.shield <= 0 && kind !== 'beam') { G.shield = 5; G.safe = 0.3; say('guard', from); return false; }
-    let n = hard * (kind === 'wall' ? 1 : G.bite) * (S.armour ? 0.72 : 1) * (S.soft ? 0.72 : 1);
+    let n = hard * (kind === 'wall' ? 1 : G.bite) * (S.armour ? 0.72 : 1) * (S.soft ? 0.86 : 1);
     // (the less there is left of him the less each takes: near the end it is long, not sudden)
     if (kind !== 'wall') n *= mix(0.5, 1, clamp01(G.life / 45));
     // (once, what would have been the end of him leaves him a chance)
     if (n >= G.life && !G.held) { G.held = true; G.life = 10; G.safe = 2; say('hurt', 6, from, kind); say('held'); return true; }
     G.life = Math.max(0, G.life - n);
-    G.safe = kind === 'beam' ? 0.22 : kind === 'ram' ? 0.8 : 0.34;
+    G.safe = kind === 'beam' ? 0.22 : kind === 'ram' || kind === 'blow' ? 0.8 : 0.5;
+    // (hit, he is given a moment before the next of them)
+    if (kind !== 'wall') G.flow = 0;
+    if (kind !== 'wall') G.turn = Math.max(G.turn, S.soft ? 1.4 : 1.2);
     say('hurt', n, from, kind);
     if (G.life <= 0) { G.state = 'lost'; G.t = 0; for (const B of beams) B.on = 0; say('lost'); }
     return true;
@@ -593,13 +656,14 @@ export function createArena({ scene, time, low, kit, shots }) {
   function wound(f, n, p, way, kind = '') {
     if (f.blade) return chip(f, n, way);
     if (f.gone || f.mode === 'rise' || (f.mode === 'in' && f.t < 0.35)) return false;
-    if (G.keen > 0 && kind === 'shot') n *= 1.6;
+    if (G.keen > 0 && kind === 'shot') n *= 1.5;
+    if (f.mode === 'spent') n *= 1.7;
     let kept = false;
     if (f.kind === 'boss' && G.link > 0) { f.shield = 1; f.wards = f.wards || []; ward(f, p); say('hit', f, p, 0, 'wall'); return true; }
     if (f.kind === 'boss') n *= f.bare > 0 ? 1 : 0.8;
     if (f.kind === 'guard' && kind === 'shot' && f.mode !== 'fire' && f.open < 0.3 && way.dot(f.f) < -0.35) { n *= G.left < 2 ? 0.6 : 0.3; f.wall = 1; kept = true; say('hit', f, p, n, 'wall'); } else {
       if (f.kind === 'boss' && f.bare > 0) n *= 2;
-      say('hit', f, p, n, f.bare > 0 || G.keen > 0 ? 'bare' : '');
+      say('hit', f, p, n, f.bare > 0 || G.keen > 0 || f.mode === 'spent' ? 'bare' : '');
     }
     f.hp -= n;
     f.hurt = 1;
@@ -635,6 +699,7 @@ export function createArena({ scene, time, low, kit, shots }) {
   function kill(f, way) {
     f.gone = 1;
     f.hp = 0;
+    f.blow = null;
     f.mode = 'die';
     f.t = 0;
     f.load = 0;
@@ -719,18 +784,16 @@ export function createArena({ scene, time, low, kit, shots }) {
     if (f.kind === 'boss') return palm(f, side, o);
     return o.set(0, -0.30, 0.06).applyQuaternion(m.quaternion).add(m.position).applyQuaternion(f.q).multiplyScalar(f.K.tall).add(f.p);
   }
-  // (at where the guide will be by then: more or less)
-  function toward(from, pace, sure, o) {
-    const far = o.subVectors(S.p, from).length();
-    o.addScaledVector(S.v, (far / pace) * sure);
-    return o.normalize();
-  }
-  const seen = (f) => a.subVectors(f.p, S.p).normalize().dot(S.F) > (S.soft ? 0.72 : 0.62);
+  // (how long before the next of them may take aim, by wave)
+  const GAPS = [2.0, 1.75, 1.55, 1.45];
+  GAPS.soft = [2.4, 2.0, 1.8, 1.7];
+  const seen = (f) => a.subVectors(f.p, S.p).normalize().dot(S.F) > (S.soft ? 0.80 : 0.72);
   let alone = 0, nextOut = null; // (how long he has had nobody before him; and who comes out for that)
   function think(f, dt, n) {
     const K = f.K, far = a.subVectors(S.p, f.p).length(), t = time.value + f.seed;
     f.t += dt;
     f.cool -= dt;
+    if (f.mode !== 'fire') f.blow = null;
     f.dodge -= dt;
     f.stun = Math.max(0, f.stun - dt);
     // where it would be: before the guide, where it can be seen to be; the hunters behind it too
@@ -766,31 +829,68 @@ export function createArena({ scene, time, low, kit, shots }) {
       f.v.addScaledVector(S.Rt, f.side * 120).addScaledVector(S.Up, (R() - 0.5) * 70);
       say('dodge', f);
     }
+    // (gone by him, it has to pull itself round before him: with nothing up, all that while)
+    if (f.mode === 'spent') {
+      f.load = 0;
+      want.copy(S.p).addScaledVector(S.F, 92).addScaledVector(S.Rt, f.side * 20).addScaledVector(S.Up, 7);
+      way.subVectors(want, f.p);
+      const l1 = way.length();
+      way.multiplyScalar(Math.min(330, l1 * 3.4) / Math.max(l1, 1)).add(S.v);
+      shy(f, 20, 7);
+      if (f.t > 2.1) { f.mode = 'off'; f.t = 0; f.cool = K.rest * 0.8; }
+      steer(f, dt, way, 480, 620);
+      return;
+    }
+    // (at him itself, fists first)
+    if (f.mode === 'fire' && f.blow) {
+      const B = f.blow;
+      close1(B, dt, 0.22, 1.7);
+      f.v.copy(B.v);
+      f.load = 1;
+      steer(f, dt, d.copy(f.v), 2e3, 1);
+      if (f.met > 60 || B.due < -0.42 || f.stun > 0) {
+        const by = B.due < 0 && !B.hit;
+        f.blow = null;
+        f.v.copy(S.v).addScaledVector(b.copy(B.rel).normalize(), 70);
+        f.mode = by || f.met > 60 ? 'spent' : 'off';
+        f.t = 0;
+        f.cool = K.rest;
+        f.side = R() < 0.5 ? -1 : 1;
+        if (f.mode === 'spent') { f.spin = f.side * TAU; f.dodge = 3; say('spent', f); }
+      }
+      return;
+    }
     // what it is about
     if (f.mode === 'in') { if (f.t > 1.1) f.mode = 'roam'; } else if (f.mode === 'roam') {
       const front = seen(f);
       if (f.kind === 'hunter' && !last && f.t > 6 + (f.seed % 4)) { f.chase = !f.chase; f.t = 0; f.side = R() < 0.5 ? -1 : 1; }
-      if (f.cool < 0 && f.stun <= 0 && far < K.far && n.hot < n.most && (front || G.back <= 0) && sees(f.p, S.p)) {
+      if (f.cool < 0 && G.turn <= 0 && f.stun <= 0 && far < K.far && n.hot < n.most && (front || (f.kind === 'hunter' && G.back <= 0)) && sees(f.p, S.p)) {
         f.mode = 'aim';
+        f.act = f.kind === 'hunter' && (!front || (f.n = (f.n || 0) + 1) % 2) ? 'dive' : 'shot';
+        // (one at a time: as far apart as he can be over to a side again)
+        G.turn = (S.soft ? GAPS.soft : GAPS)[Math.min(3, Math.max(0, G.wave))] * (1 - 0.07 * G.flow) + (G.life < 35 ? 0.4 : 0); // (and the better he is at it, the sooner)
         f.t = 0;
         f.front = front;
-        if (!front) G.back = 3.4;
+        if (!front) G.back = 7;
         n.hot++;
         say('tell', f);
       }
     } else if (f.mode === 'aim') {
       f.load = clamp01(f.t / K.tell);
-      if (f.stun > 0) { f.mode = 'off'; f.t = 0; f.cool = 1.2; } else if (f.t > K.tell) { f.mode = 'fire'; f.t = 0; f.shots = 0; }
+      if (f.stun > 0) { f.mode = 'off'; f.t = 0; f.cool = 1.2; } else if (f.t > K.tell + (f.act === 'dive' ? 0.12 : 0)) {
+        f.mode = 'fire';
+        f.t = 0;
+        f.shots = 0;
+        if (f.act === 'dive') { const T = K.dive * (S.soft ? 1.12 : 1) * mix(0.9, 1.15, clamp01(far / 220)); f.blow = { p: f.p, v: new V3(), rel: new V3(), T, due: T, let: false, hit: false }; say('dive', f); }
+      }
     } else if (f.mode === 'fire') {
       f.load = 1;
       while (f.shots < K.burst && f.t >= f.shots * K.every) {
-        const side = f.shots % 2 ? 1 : -1, [pace, hard] = K.shot;
+        const side = f.shots % 2 ? 1 : -1, [due, hard] = K.shot;
         muzzle(f, f.kind === 'guard' ? -1 : side, mz);
-        // (by those behind one's back it is less sure)
-        toward(mz, pace, 0.94, lead);
-        const err = (f.front ? 0.026 : 0.050) * (S.soft ? 1.4 : 1);
-        lead.x += (R() - 0.5) * 2 * err; lead.y += (R() - 0.5) * 2 * err; lead.z += (R() - 0.5) * 2 * err;
-        if (f.kind === 'guard') fire(f, mz, lead.normalize(), pace, hard, 1.7, { soft: 1.1, life: 4.2, long: 5 }); else fire(f, mz, lead.normalize(), pace, hard);
+        const T = due * (S.soft ? 1.12 : 1) * mix(0.9, 1.2, clamp01(far / 270));
+        if (f.kind === 'guard') throwAt(f, mz, T, hard, 1.9, null, { last: 0.13, long: 6 });
+        else throwAt(f, mz, T, hard, 1.0, new V3(R() - 0.5, R() - 0.5, R() - 0.5).multiplyScalar(1.3));
         f.kick = 1;
         f.shots++;
         say('shot', f);
@@ -1118,10 +1218,11 @@ export function createArena({ scene, time, low, kit, shots }) {
         if (W.out === 1) { W.p.lerpVectors(W.from, bx, k).addScaledVector(f.f, 16 * Math.sin(Math.PI * k)); if (k >= 1) { W.out = 2; W.t = 0; } } else W.p.lerp(bx, damp(9, dt));
         aim1 = a.subVectors(S.p, W.p).normalize();
       } else if (W.out === 3) {
-        if (W.t < 0.35) { a.subVectors(S.p, W.p).normalize(); W.v.lerp(a.multiplyScalar(W.pace), damp(S.soft ? 1.2 : 2.2, dt)).setLength(W.pace); }
+        close1(W, dt, LET, 1.25);
         c.copy(W.p);
         const go = W.v.length() * dt;
         way.copy(W.v).normalize();
+        d.copy(W.rel).normalize();
         const hit = wallAt(c, way, go + 6);
         W.p.addScaledVector(W.v, dt);
         if (hit || hooped(W.p)) {
@@ -1132,7 +1233,8 @@ export function createArena({ scene, time, low, kit, shots }) {
           continue;
         }
         // (its whole length goes by him)
-        const near = lineNear(S.p, c, W.p);
+        const near = lineNear(S.p, a.copy(c).add(S.p).sub(S.was), W.p);
+        way.copy(d); // (as he sees it come)
         if (near < 4.6 && !W.met) { W.met = true; if (hurt(11, c, 'blade')) shots.contact(a.copy(S.p).addScaledVector(way, -1.2), u.copy(way).negate(), way, S.v, 1.1, 1);
           // (and it glances off him: up, to a side, and back)
           if (!S.slip) {
@@ -1141,10 +1243,10 @@ export function createArena({ scene, time, low, kit, shots }) {
             W.v.copy(bx).setLength(W.pace * 0.7);
             Object.assign(W, { out: 4, t: 0 });
           }
-        } else if (near < 16 && !W.told) { W.told = true; say('near', { p: W.p }); if (S.slip && G.keen < 0.5) { G.keen = 1.8; say('evade', W.p); } }
+        } else if (near < 16 && !W.told) { W.told = true; say('near', { p: W.p }); }
         aim1 = way;
         glow.put(1, a.copy(W.p).addScaledVector(way, -44), b.copy(W.p).addScaledVector(way, 20), 1.7, 0.75 * ramp(W.p.distanceTo(eye1), 18, 90));
-        if (W.t > 1.7 || W.p.distanceTo(C) > RAD - 24) { if (W.p.distanceTo(C) > RAD - 24) rippleNet(W.p); Object.assign(W, { out: 4, t: 0 }); }
+        if (W.due < -0.7 || W.p.distanceTo(C) > RAD - 24) { if (W.p.distanceTo(C) > RAD - 24) rippleNet(W.p); Object.assign(W, { out: 4, t: 0 }); }
       } else if (W.out === 4) {
         if (W.t < 0) continue;
         a.set(...HANGH).applyQuaternion(f.q).multiplyScalar(f.K.tall).add(f.p).sub(W.p);
@@ -1225,6 +1327,7 @@ export function createArena({ scene, time, low, kit, shots }) {
     const far = b.length();
     let pull = K.pull;
     f.load = 0;
+    if (f.mode !== 'fire' || f.act !== 'ram') f.blow = null;
     if (f.mode === 'roam') {
       // (nothing of it comes from where he cannot see it: out of his sight it waits, and comes round
       // to it; kept waiting for long, it only shoots)
@@ -1240,7 +1343,7 @@ export function createArena({ scene, time, low, kit, shots }) {
         f.tell = TELL[f.act] / (0.92 + 0.08 * haste);
         f.hold = { ring: 'ring', ram: 'ram', shock: 'curl' }[f.act] || f.act;
         beam.dir.subVectors(S.p, f.p).normalize();
-        if (f.act === 'blades') loose(f, G.link > 0 ? 3 : low ? 4 : [4, 6, 8][ph]);
+        if (f.act === 'blades') loose(f, G.link > 0 ? 2 : low ? 3 : [3, 4, 6][ph]);
         say('tell', f);
       }
     } else if (f.mode === 'aim') {
@@ -1253,23 +1356,19 @@ export function createArena({ scene, time, low, kit, shots }) {
         f.shots = 0;
         if (f.act === 'beam') { beam.on = 1; say('beam', f); }
         if (f.act === 'cross') { beams[1].on = beams[2].on = 1; f.tip = R() * TAU; say('beam', f); }
-        if (f.act === 'ram') { f.v.copy(beam.dir).multiplyScalar(340); say('ram', f); }
+        if (f.act === 'ram') { const T = 0.95 * (S.soft ? 1.1 : 1); f.blow = { p: f.p, v: new V3(), rel: new V3(), T, due: T, let: false, hit: false }; say('ram', f); }
         if (f.act === 'shock') { f.hold = 'burst'; shock(f.p, 13); f.kick = 1; say('shock', f); }
       }
     } else if (f.mode === 'fire') {
       f.load = 1;
       let done = false, open1 = 2.4;
       if (f.act === 'fan') {
-        const n = 3 + ph, every = 0.34;
+        // (a row of them, across him, or up and down, or aslant: each one opens as it comes)
+        const n = 2 + ph, every = 0.82, m = low ? 5 : 7;
         while (f.shots < n && f.t >= f.shots * every) {
-          const m = low ? 5 : 7;
-          for (const side of [-1, 1]) {
-            muzzle(f, side, mz);
-            toward(mz, K.shot[0], 0.9 * ((f.shots % 3) / 2), lead);
-            a.crossVectors(lead, UP).normalize();
-            c.crossVectors(a, lead);
-            for (let i = 0; i < m; i++) { const k = i - (m - 1) / 2; if (side > 0 ? i % 2 : !(i % 2)) fire(f, mz, u.copy(lead).addScaledVector(a, k * 0.075).addScaledVector(c, (f.shots % 2 ? 1 : -1) * 0.018 * Math.abs(k)).normalize(), K.shot[0] * haste, K.shot[1], 0.95); }
-          }
+          const q = [0, Math.PI / 2, 0.7, -0.7][(f.shots + f.n) % 4];
+          a.copy(S.Rt).multiplyScalar(Math.cos(q)).addScaledVector(S.Up, Math.sin(q));
+          for (let i = 0; i < m; i++) { const k = i - (m - 1) / 2; muzzle(f, k < 0 ? -1 : k > 0 ? 1 : f.shots % 2 ? 1 : -1, mz); throwAt(f, mz, K.shot[0] / (0.9 + 0.1 * haste) * (S.soft ? 1.12 : 1), K.shot[1], k ? 0.95 : 1.4, k ? a.clone().multiplyScalar(k * 11) : null); }
           f.shots++;
           f.kick = 1;
           say('shot', f);
@@ -1277,17 +1376,17 @@ export function createArena({ scene, time, low, kit, shots }) {
         done = f.t > n * every + 0.1;
         open1 = 2.0;
       } else if (f.act === 'ring') {
-        const n = 2 + (ph > 1 ? 1 : 0), every = 0.55;
+        const n = 2 + (ph > 1 ? 1 : 0), every = 0.95;
         way.multiplyScalar(0.2);
         while (f.shots < n && f.t >= f.shots * every) {
           // (off the ring behind it: that is where they come from)
-          const m = low ? 14 : 22;
-          toward(f.p, 170, 0.6, lead);
+          // (it closes round him as it comes, and there is one in the middle of it)
+          const m = low ? 12 : 18, T = 1.15 / (0.9 + 0.1 * haste) * (S.soft ? 1.1 : 1);
+          lead.subVectors(S.p, f.p).normalize();
           a.crossVectors(lead, UP).normalize();
           c.crossVectors(a, lead);
-          for (let i = 0; i < m; i++) { const q = ((i + 0.5 * (f.shots % 2)) / m) * TAU, wide = 0.16 + 0.13 * (f.shots % 3); fire(f, mz.copy(f.p).addScaledVector(a, Math.cos(q) * 28).addScaledVector(c, Math.sin(q) * 28), u.copy(lead).addScaledVector(a, Math.cos(q) * (wide - 0.12)).addScaledVector(c, Math.sin(q) * (wide - 0.12)).normalize(), 165 * haste, 9, 1.1); }
-          mz.copy(f.p).addScaledVector(f.f, 12);
-          for (let i = 0; i < 3; i++) fire(f, mz, u.copy(lead).addScaledVector(a, (i - 1) * 0.03).normalize(), 165 * haste, 9, 1.1);
+          for (let i = 0; i < m; i++) { const q = ((i + 0.5 * (f.shots % 2)) / m) * TAU; v0.copy(a).multiplyScalar(Math.cos(q)).addScaledVector(c, Math.sin(q)); throwAt(f, mz.copy(f.p).addScaledVector(v0, 34), T, 9, 1.0, v0.clone().multiplyScalar(13)); }
+          throwAt(f, mz.copy(f.p).addScaledVector(f.f, 12), T, 11, 1.9);
           f.shots++;
           f.kick = 1;
           say('shot', f);
@@ -1295,16 +1394,16 @@ export function createArena({ scene, time, low, kit, shots }) {
         done = f.t > n * every;
       } else if (f.act === 'blades') {
         way.multiplyScalar(0.4);
-        const every = 0.46 / haste, two = ph > 1 && !low ? 2 : 1, L = f.flock, turns = Math.ceil(L.length / two);
+        const every = 0.80 / (0.8 + 0.2 * haste), two = ph > 1 && !low ? 2 : 1, L = f.flock, turns = Math.ceil(L.length / two);
         f.hold = f.t % every < every * 0.55 && f.shots ? 'throw' : 'blades';
         L.forEach((W, i) => { W.heat = W.out === 2 ? clamp01(1 - ((Math.floor(i / two) + 0.6) * every - f.t) / 0.5) : 0; });
         while (f.shots < turns && f.t >= (f.shots + 0.6) * every) {
           for (let j = 0; j < two; j++) {
             const W = L[f.shots * two + j];
             if (!W || W.out > 2) continue;
-            W.pace = (S.soft ? 250 : 300) * (0.94 + 0.06 * haste);
-            Object.assign(W, { out: 3, t: 0, met: false, told: false, heat: 0 });
-            toward(W.p, W.pace, 0.72 + 0.3 * j, W.v).multiplyScalar(W.pace);
+            const T = 0.86 / (0.9 + 0.1 * haste) * (S.soft ? 1.12 : 1);
+            W.pace = Math.max(200, W.p.distanceTo(S.p) / T);
+            Object.assign(W, { out: 3, t: 0, met: false, told: false, heat: 0, T, due: T, let: false, lost: false, rel: W.rel || new V3() });
             f.hand = W.side;
             say('throw', W);
           }
@@ -1343,18 +1442,24 @@ export function createArena({ scene, time, low, kit, shots }) {
         if (done) beams[1].on = beams[2].on = 0;
         open1 = 3.0;
       } else {
-        way.copy(beam.dir).multiplyScalar(350);
-        pull = 420;
+        const B = f.blow;
+        close1(B, dt, 0.28, 1.7);
+        if (B.let && !B.gone) { B.gone = true; B.v.setLength(Math.max(340, B.v.length())); }
+        f.v.copy(B.v);
         // (gone by, it ran itself into something: that is the best there is)
-        if (f.met > 130) { stun(f, 4.4); shots.puff(2, f.p, f.v, 20, 110, 0.7); say('slam', f); steer(f, dt, way.set(0, 0, 0), top, 300); return; }
-        done = f.t > 1.25;
+        steer(f, dt, d.copy(f.v), 2e3, 1);
+        if (f.met > 130) { f.blow = null; stun(f, 4.4); shots.puff(2, f.p, f.v, 20, 110, 0.7); say('slam', f); steer(f, dt, way.set(0, 0, 0), top, 300); return; }
         open1 = 1.8;
+        if (B.due > -0.55) return;
+        done = true;
+        f.blow = null;
+        f.v.setLength(Math.min(f.v.length(), 300));
       }
       if (done) { f.mode = 'rest'; f.t = 0; f.bare = G.link > 0 ? 0.01 : open1 / (0.9 + 0.1 * haste); if (!(G.link > 0)) say('bare', f); }
     } else if (f.mode === 'rest') {
       f.hold = G.link > 0 ? 'link' : 'rest';
       way.multiplyScalar(f.act === 'stun' ? 0.05 : 0.3);
-      if (f.bare <= 0) { f.mode = 'roam'; f.act = ''; f.t = 0; f.hold = G.link > 0 ? 'link' : 'idle'; f.cool = G.link > 0 ? 1.5 : K.rest / haste; }
+      if (f.bare <= 0) { f.mode = 'roam'; f.act = ''; f.t = 0; f.hold = G.link > 0 ? 'link' : 'idle'; f.cool = (G.link > 0 ? 1.5 : K.rest / haste) * (1 - 0.08 * G.flow); }
     }
     if (G.link > 0 && f.mode === 'roam' && f.hold === 'idle') f.hold = 'link';
     // (whatever it is at, it does not let him run into it: it gives way, and keeps him before its guns)
@@ -1366,8 +1471,8 @@ export function createArena({ scene, time, low, kit, shots }) {
   // Which side of him there is less coming: 1 his right, -1 his left.
   function clearer(Rt) {
     let k = 0;
-    for (const B of bolts) { a.subVectors(S.p, B.p); const along = a.dot(B.v) / Math.max(1, B.v.lengthSq()); if (along < 0 || along > 1.2) continue; b.copy(B.p).addScaledVector(B.v, along).sub(S.p).addScaledVector(S.v, -along); if (b.lengthSq() < 900) k -= b.dot(Rt) / (6 + b.length()); }
-    return k === 0 ? (R() < 0.5 ? -1 : 1) : Math.sign(k);
+    for (const o of G.threats) { b.subVectors(o.p, S.p); k -= (b.dot(Rt) / Math.max(1, b.length())) * (1.4 - o.due); }
+    return Math.abs(k) < 0.04 ? (R() < 0.5 ? -1 : 1) : Math.sign(k);
   }
 
   // ---------- how they look doing it ----------
@@ -1426,7 +1531,7 @@ export function createArena({ scene, time, low, kit, shots }) {
     P.head.quaternion.slerp(qa.setFromEuler(e1), damp(12, dt));
     P.head.position.copy(P.head.userData.home).addScaledVector(DOWN, 0.02 * f.hurt);
     // the arms: swept back in flight; up, and at him, to fire
-    const armed = f.mode === 'aim' || f.mode === 'fire' ? 1 : 0;
+    const armed = f.mode === 'aim' || f.mode === 'fire' ? 1 : 0; // (at him itself: both of them out ahead, all the way)
     f.arms += (armed - f.arms) * damp(armed ? 13 : 5, dt);
     for (const [m, side] of [[P.armL, 1], [P.armR, -1]]) {
       const sway = 0.06 * Math.sin(t * 2.1 + side);
@@ -1459,6 +1564,8 @@ export function createArena({ scene, time, low, kit, shots }) {
     }
     const far = f.p.distanceTo(eye);
     if (f.load > 0.02 && f.kind !== 'boss') for (const side of f.kind === 'guard' ? [-1] : [-1, 1]) { muzzle(f, side, mz); glow.put(4, mz, mz, T1 * (0.12 + 0.24 * f.load) * (0.85 + 0.15 * Math.sin(t * 70)), 0.4 + 0.9 * f.load); }
+    // (and along where: thin at first, and hard as it is about to)
+    if (f.mode === 'aim' && f.arms > 0.4) { muzzle(f, f.kind === 'guard' || f.act !== 'dive' ? -1 : 1, mz); if (f.act === 'dive') mz.copy(f.p); y3.subVectors(S.p, mz); glow.put(2, mz, z3.copy(mz).addScaledVector(y3, 1 - Math.min(0.5, 9 / Math.max(1, y3.length()))), 0.16 + 0.34 * f.load * f.load, 0.15 + 0.75 * f.load * f.load); }
     // (its eyes, from afar; and what of it is seen: fewer corners, the farther)
     P.head.getWorldPosition(y3);
     if (far > 60 && f.U.uGhost.value < 0.4) { y3.set(0, 0.165, 0.24).applyQuaternion(P.head.quaternion).add(P.head.position).applyQuaternion(f.q).multiplyScalar(T1).add(f.p); const facing = clamp01(a.subVectors(eye, f.p).normalize().dot(f.f) * 1.6); glow.put(4, y3, y3, T1 * 0.16, 0.34 * facing); }
@@ -1600,8 +1707,10 @@ export function createArena({ scene, time, low, kit, shots }) {
     U.uPxH.value = 1.6 / I.h;
     S.was.copy(S.p);
     S.p.copy(I.p); S.v.copy(I.v); S.F.copy(I.F); S.Rt.copy(I.R); S.Up.copy(I.U); S.aim.copy(I.aim);
+    if (dt > 1e-4) { v1.subVectors(S.v, sWas).divideScalar(dt).clampLength(0, 320); turned.lerp(v1, damp(9, dt)); sWas.copy(S.v); }
     Object.assign(S, { guard: I.guard, armour: I.armour, soft: I.soft, dash: I.dash, slip: I.slip });
     if (S.was.distanceTo(S.p) > 400) S.was.copy(S.p);
+    if (I.leap !== S.leap) { if (S.leap !== undefined && G.on) leapt(); S.leap = I.leap; }
     eye1.copy(I.eye);
     glow.start();
     if (!root.visible) { glow.done(); if (foes.length) clear(); return; }
@@ -1634,6 +1743,7 @@ export function createArena({ scene, time, low, kit, shots }) {
     stepBits(dt);
     stepCells(dt);
     stepPods(dt);
+    watch();
     glow.done();
   }
   function fight(dt, I) {
@@ -1642,6 +1752,7 @@ export function createArena({ scene, time, low, kit, shots }) {
     G.safe = Math.max(0, G.safe - dt);
     G.shield = Math.max(0, G.shield - dt);
     G.back -= dt;
+    G.turn -= dt;
     G.keen = Math.max(0, G.keen - dt);
     // (the guide's core, let go of: all of them get it, the nearer the sooner; as hard as they have
     // learnt to be, what is in the air and what feeds the last of them included)
@@ -1667,9 +1778,14 @@ export function createArena({ scene, time, low, kit, shots }) {
       const least = (f.kind === 'boss' ? (f.act === 'ram' && f.mode === 'fire' ? 25 : 19) : f.r * 0.85) + 2.2;
       if (f.mode !== 'rise' && f.mode !== 'in' && f.p.distanceTo(S.p) < least) {
         a.subVectors(S.p, f.p).normalize();
+        if (S.slip && !S.dash) continue; // (they go by each other)
         if (S.dash) wound(f, 60, f.p, b.copy(a).negate(), 'ram');
         else if (f.kind === 'relay' || (f.kind === 'boss' && f.bare > 0)) { if (S.v.dot(a) < -60) shots.contact(b.copy(f.p).addScaledVector(a, least - 2), a, c.copy(a).negate(), f.v, 1, 1); } // (open as it is, it only stops him)
-        else if (hurt(f.act === 'ram' && f.mode === 'fire' ? 22 : f.kind === 'boss' ? 7 : 11, f.p, 'ram')) f.v.addScaledVector(a, -60);
+        else {
+          const at = f.blow && f.mode === 'fire';
+          if (hurt(at ? (f.kind === 'boss' ? 20 : 12) : f.kind === 'boss' ? 7 : 11, f.p, at ? 'blow' : 'ram')) f.v.addScaledVector(a, -60);
+          if (at) { f.blow.hit = true; if (f.kind !== 'boss') f.blow.due = -9; }
+        }
         say('knock', f, a);
         if (f.kind === 'boss') f.v.addScaledVector(a, -90);
       }
@@ -1685,8 +1801,8 @@ export function createArena({ scene, time, low, kit, shots }) {
       const B = bolts[i];
       B.t += dt;
       if (B.t > B.life) { bolts.splice(i, 1); continue; }
-      const pace = B.v.length();
-      if (B.soft) { a.subVectors(S.p, B.p).normalize(); if (a.dot(B.v) > 0) B.v.lerp(a.multiplyScalar(pace), damp(B.soft, dt)).setLength(pace); }
+      close1(B, dt, B.last || LET);
+      const pace = Math.max(1, B.v.length());
       b.copy(B.p);
       // (what it has gone by him at, as he goes too)
       c.subVectors(b, S.was);
@@ -1697,16 +1813,19 @@ export function createArena({ scene, time, low, kit, shots }) {
       const W = wallAt(b, way, pace * dt + 1);
       if (W) { a.copy(b).addScaledVector(way, W.t); shots.contact(a, u.subVectors(a, W.o.c).normalize(), way, undefined, 1.3 + B.wide * 0.4, 1); bolts.splice(i, 1); continue; }
       if (hooped(B.p)) { shots.contact(B.p, u.copy(way).negate(), way, undefined, 1.3 + B.wide * 0.4, 1); bolts.splice(i, 1); continue; }
-      if (off < 1.75 + B.wide * 0.7 && G.on) {
+      way.copy(B.rel).normalize(); // (as he sees it come)
+      if (off < 1.75 + B.wide * 0.7 && G.on && !S.slip) {
         if (hurt(B.hard, b, 'shot')) shots.contact(a.copy(S.p).addScaledVector(way, -1.2), u.copy(way).negate(), way, S.v, 0.55 + B.wide * 0.3, 1);
         bolts.splice(i, 1);
         continue;
       }
-      if (S.slip && off < 7 && k > 0 && k < 1 && G.on && G.keen < 0.5) { G.keen = 1.8; say('evade', b); }
       if (off < 9 && !B.told && k > 0 && k < 1) { B.told = true; say('near', B); }
       if (B.p.distanceTo(C) > RAD) { rippleNet(B.p); bolts.splice(i, 1); continue; }
-      const long = Math.min(B.long, B.t * pace);
-      glow.put(1, a.copy(B.p).addScaledVector(way, -long), B.p, B.wide, Math.min(1, (B.life - B.t) * 4));
+      const long = Math.min(B.long, B.t * B.rel.length());
+      const seen1 = Math.min(1, (B.life - B.t) * 4) * (B.due < -0.1 ? 0.6 : 1);
+      glow.put(1, a.copy(B.p).addScaledVector(way, -long), B.p, B.wide, seen1);
+      // (the one that is meant for him, to be made out from afar)
+      if ((!B.off || B.off.lengthSq() < 9) && B.due > 0) { const w1 = Math.max(B.wide * 2.4, B.p.distanceTo(eye1) * 0.026); glow.put(4, B.p, B.p, w1, 0.75 * seen1); }
     }
   }
   function stepBeam(dt) {
@@ -1756,6 +1875,6 @@ export function createArena({ scene, time, low, kit, shots }) {
     get ready() { return !!stock; },
     get asked() { return asked; },
     get about() { return root.visible; },
-    dbg: { S, cells, pool, wave, call, kill, calm, walls, bones, cage, beams, blast, bits, near1, HEARTR, KEEP, solid, hooped, get open() { return open; }, hulls },
+    dbg: { S, bolts, cells, pool, wave, call, kill, calm, walls, bones, cage, beams, blast, bits, near1, HEARTR, KEEP, solid, hooped, get open() { return open; }, hulls },
   };
 }

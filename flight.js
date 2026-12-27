@@ -1893,7 +1893,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // follows from the other (rolled: how much of both is done, at u of the way), fast out of the first
   // instant and slower and slower into the last, so there is no edge to it anywhere.
   // T: how long that takes; d, far: how far over (with the power found)
-  const SLIP = { t: 0.46, rest: 1.15, soon: 0.8, T: 0.80, d: 62, far: 80, k: 3.0 };
+  const SLIP = { t: 0.50, rest: 0.95, soon: 0.72, T: 0.80, d: 62, far: 80, k: 3.0 };
   const rolled = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : 1 - Math.pow(1 - u, SLIP.k) * (1 + SLIP.k * u));
   const vault = { t: 9, side: 1, spin: 0, k: 0, out: 0 }; // (k: how much it is a roll, 0..1; out: how far off ahead of whoever looks)
   // (on every frame of a fight: over, by what of it is new)
@@ -1912,6 +1912,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     fight.slip = SLIP.t;
     fight.side1 = side;
     fight.leapt = clock;
+    fight.leaps++;
+    fight.taught = 9;
     fight.over.copy(R0.R).multiplyScalar((more ? SLIP.far : SLIP.d) * side);
     Object.assign(vault, { t: 0, side });
     gifts.rest = more ? SLIP.soon : SLIP.rest;
@@ -3344,7 +3346,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (fireKey) fireKey.step(dt, gun.by.has('key') ? 1 : 0, gun.idle < 0.25 ? 1 : 0);
     if (!dashKey && coarse.matches && dashes()) dashKey = createFire({ space, button: controls.dash, thrust: true });
     // (dark till it can again)
-    if (dashKey) dashKey.step(dt, gifts.dash < 0.16 || fight.slip > 0.34 ? 1 : 0, gifts.dash < 0.4 || fight.slip > 0.1 ? 1 : gifts.rest > 0 ? 0 : 0.45);
+    if (dashKey) dashKey.step(dt, gifts.dash < 0.16 || fight.slip > 0.34 ? 1 : 0, gifts.dash < 0.4 || fight.slip > 0.1 ? 1 : gifts.rest > 0 ? 0 : fight.on && G9.threats.some((o) => o.due < 0.62 && o.due > 0) ? 0.9 + 0.5 * Math.sin(clock * 34) : 0.45);
     // (its own light says how much of it there is: gone dark, coming back, ready)
     if (!novaKey && coarse.matches && got('core')) novaKey = createFire({ space, button: controls.nova, nova: true });
     if (novaKey) novaKey.step(dt, nova.by.has('key') ? 1 : 0, nova.k > 0.01 ? 0.4 + 0.6 * nova.k : nova.rest > 0 ? 0 : 0.42 + 0.58 * nova.ready, nova.k > 0.01 ? 2 + 14 * nova.k : nova.rest > 0 ? 0 : 0.5, nova.rest > 0 ? 0.42 * (1 - nova.rest / NOVA.gap) : 1);
@@ -3877,7 +3879,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   //   dark: on the way back to the start    left: just out of there: till he is clear of it
   const arena = space.arena, G9 = arena.G;
   const fight = {
-    on: false, down: false, free: false, dark: false, left: false, won: false, k: 0, t: 0, u: 0, side: 1, slow: 0, rate: 1, slip: 0, side1: 1, leapt: -9, over: new V3(), falls: 0, run: 0, ran: -99, booms: [], hurt: new THREE.Vector4(), low: 0, beat: 0, best: 0, back: null, lost: 0,
+    on: false, down: false, free: false, dark: false, left: false, won: false, k: 0, t: 0, u: 0, side: 1, slow: 0, rate: 1, slip: 0, side1: 1, leapt: -9, leaps: 0, taught: 0, sharp: 0, over: new V3(), falls: 0, run: 0, ran: -99, booms: [], hurt: new THREE.Vector4(), low: 0, beat: 0, best: 0, back: null, lost: 0,
     warn: () => { const n = carried(); return fight.won ? 'Entre para lutar de novo' : n ? [`Zona sem controle: se o robô cair, perde ${n > 1 ? `as ${n} melhorias` : 'a melhoria'}. Entre para lutar`, `Se cair lá dentro, perde ${n > 1 ? 'as melhorias' : 'a melhoria'}`] : ['Zona sem controle: entre para lutar', 'Entre para lutar']; },
     duel: createDuel({ space, host: document.body, hear, on: { exit: () => quit(), back: () => quit(), again: () => { if (fight.free) enterFight(); } } }),
   };
@@ -3963,7 +3965,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       if (o < -70) { arena.hurt(5, c.copy(ship.p).addScaledVector(a, -3), 'wall'); ship.speed *= 0.6; pace1.speed = 0; body.v.give += 3; sfx('land'); }
     }
   }
-  const A1 = { on: false, p: ship.p, v: ship.v, F: R0.F, R: new V3(), U: new V3(), aim: way1, guard: false, armour: false, soft: false, dash: false, slip: false, nova: space.nova, air: 0, hurt: fight.hurt };
+  const A1 = { on: false, p: ship.p, v: ship.v, F: R0.F, R: new V3(), U: new V3(), aim: way1, guard: false, armour: false, soft: false, dash: false, slip: false, leap: 0, nova: space.nova, air: 0, hurt: fight.hurt };
   function arena1() {
     A1.on = roams() || (s > 9.6 && !abroad());
     if (mode !== 'hand') A1.p = lens.p; else A1.p = ship.p;
@@ -3974,6 +3976,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     A1.soft = soft;
     A1.dash = gifts.dash < 0.7 || (fight.slip > 0 && got('thrust'));
     A1.slip = fight.slip > 0;
+    A1.leap = fight.leaps;
     A1.air = fight.k;
     return A1;
   }
@@ -4044,11 +4047,11 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   }
   // On the screen: what the fight says of itself.
   const on4 = new V3();
-  const D9 = { on: false, G: G9, foes: arena.foes, pods: arena.pods, at: ship.p, w: 0, h: 0, tan: 1, project, lock: null, sight: null, touch: false };
+  const D9 = { on: false, G: G9, foes: arena.foes, pods: arena.pods, at: ship.p, R: A1.R, U: A1.U, w: 0, h: 0, tan: 1, project, lock: null, sight: null, touch: false };
   function showFight(dt) {
     guide.blow.on = fight.on && !fight.down;
     guide.blow.worn = guide.blow.on && !fight.free ? clamp01((30 - G9.life) / 25) : 0;
-    Object.assign(D9, { on: fight.on || fight.dark, w: view.w, h: view.h, tan: tanV(lens.fov), lock: gun.lock, sight: sight.k ? sight.at : null, touch: coarse.matches });
+    Object.assign(D9, { on: fight.on || fight.dark, slip: fight.slip > 0, keys: fight.leaps < 6, w: view.w, h: view.h, tan: tanV(lens.fov), lock: gun.lock, sight: sight.k ? sight.at : null, touch: coarse.matches });
     fight.duel.step(dt, D9);
   }
   const tips = () => (coarse.matches ? ['Arraste para voar', 'botões para atirar e esquivar', ...(got('core') ? ['segure o núcleo'] : [])] : ['<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> voa', '<kbd>Espaço</kbd> atira', '<kbd>Shift</kbd> turbo', '<kbd>Q</kbd><kbd>E</kbd> esquiva', ...(got('core') ? ['segure <kbd>Botão direito</kbd> super ataque'] : [])]).join(' · ');
@@ -4106,14 +4109,35 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       guide.bump = 1;
       body.v.give += 3 + n * 0.12;
       body.v.roll += (x > 0 ? 1 : -1) * (3 + n * 0.16);
-      if (kind === 'ram') { boostT = 0; ship.speed *= 0.5; pace1.speed = 0; }
+      fight.sharp = 0;
+      if (kind === 'ram' || kind === 'blow') { boostT = 0; ship.speed *= 0.5; pace1.speed = 0; }
       if (n > 9) halts(n > 18 ? 0.09 : 0.05);
       dips(clamp(0.25 + n / 40, 0.3, 0.75), 0.18);
       buzz(clamp(Math.round(18 + n * 1.6), 20, 70));
       sfx('hurt', { gain: clamp(0.6 + n / 40, 0.6, 1), rate: 0.95 + 0.1 * Math.random() });
     },
     // (just in time: all of it slows for a moment, and what he fires then is worth more)
-    evade() { slowly(0.42, 0.42); fight.duel.tip('<b>Esquiva perfeita</b> tiros mais fortes', 1.5); sfx('duel-dodge'); guide.gift = Math.max(guide.gift || 0, 0.5); },
+    // (and it can go again at once; before that, it only gets by, and is there again a little sooner)
+    evade(from, sharp) {
+      if (!sharp) { fight.sharp = 0; gifts.rest = Math.min(gifts.rest, 0.62); return; }
+      fight.sharp++;
+      gifts.rest = Math.min(gifts.rest, 0.5);
+      slowly(0.36, 0.46);
+      fight.duel.tip(fight.sharp > 1 ? `<b>Esquiva perfeita ×${fight.sharp}</b> tiros mais fortes` : '<b>Esquiva perfeita</b> tiros mais fortes', 1.5);
+      sfx('duel-dodge', { rate: 0.7 * (1 + 0.06 * Math.min(6, fight.sharp - 1)) });
+      buzz(16);
+      guide.gift = Math.max(guide.gift || 0, 0.5);
+    },
+    // (it is time: heard, and seen round him; and the first few times, all of it waits for him)
+    now(o) {
+      sfx('duel-now');
+      if (fight.taught > 2 || gifts.rest > 0.1) return;
+      fight.taught++;
+      slowly(0.2, 1.1);
+      fight.duel.tip(coarse.matches ? '<b>Agora!</b> toque no botão de esquiva' : '<b>Agora!</b> <kbd>Q</kbd> ou <kbd>E</kbd> para esquivar', 2.2);
+    },
+    dive(f) { from1('dash', f.p, 1, 0.8); },
+    spent(f) { from1('duel-bare', f.p, 0.8, 1.15); if (!fight.spents) { fight.spents = true; fight.duel.tip('<b>Ele passou direto</b> atire enquanto está aberto', 2.4); } },
     held() { slowly(0.35, 0.7); fight.duel.tip(coarse.matches ? '<b>Vida crítica</b> voe até uma doca de reparo' : '<b>Vida crítica</b> siga a marca verde até uma doca de reparo', 4.5); shake = 1.3; sfx('low-life'); },
     mend(o) { from1('duel-mend', o.c, 1); shake = Math.max(shake, 0.25); },
     guard(from) { relics.guard(on4.subVectors(from, ship.p).normalize()); sfx('shield', { rate: 1.12 }); gifts.guard = 0; },

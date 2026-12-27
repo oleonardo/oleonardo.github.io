@@ -102,6 +102,7 @@
       'duel-life': { file: 'signal', gain: 0.32, cool: 0.12, rate: 1.25, vary: 0.03, with: [{ id: 'relic', gain: 0.14, rate: 1.5 }] },
       'duel-mend': { file: 'evolve', gain: 0.32, cool: 1, rate: 1.5, with: [{ id: 'wings', gain: 0.24, rate: 1.3, late: 0.1 }, { id: 'relic', gain: 0.2, rate: 1.1, late: 0.2 }] },
       'duel-dodge': { file: 'dash', gain: 0.28, cool: 0.4, rate: 0.7, with: [{ id: 'signal', gain: 0.24, rate: 1.6, late: 0.04 }] },
+      'duel-now': { file: 'signal', gain: 0.22, cool: 0.3, rate: 1.85, with: [{ id: 'land', gain: 0.16, rate: 1.5 }] }, // (over to a side, now)
       'duel-win': { file: 'relic', gain: 0.46, cool: 2, rate: 0.75, with: [{ id: 'evolve', gain: 0.38, rate: 0.9, late: 0.1 }, { id: 'wings', gain: 0.28, rate: 0.7, late: 0.5 }, { id: 'relic', gain: 0.32, rate: 1.12, late: 0.7 }, { id: 'relic', gain: 0.28, rate: 1.5, late: 1.2 }] },
       'duel-lose': { file: 'jet-off', gain: 0.5, cool: 2, rate: 0.5, with: [{ id: 'rock-break', gain: 0.5, rate: 0.6 }, { id: 'dissolve', gain: 0.4, rate: 0.5, late: 0.2 }, { id: 'thunder', gain: 0.3, rate: 0.4, late: 0.1 }] },
       'foe-load': { file: 'transmit', gain: 0.32, cool: 0.4, rate: 0.55, vary: 0.03 },
