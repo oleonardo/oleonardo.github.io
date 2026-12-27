@@ -199,16 +199,17 @@
   function backThere(sy, other) {
     const L = layout, A = L[place.id], m = other && place.mark;
     const y = Math.round(m ? (L.pins ? m.y() : m.n.getBoundingClientRect().top + window.scrollY - el.bar.getBoundingClientRect().bottom - 28) : A ? A.top + place.f * Math.max(0, A.h - L.vh) : place.f * L.story.top);
+    s.left = sy; // (none of this is the visitor's scroll, who may be out flying)
     if (Math.abs(y - sy) < 3) return;
     window.scrollTo({ top: y, behavior: 'instant' });
-    s.scrollY = window.scrollY;
+    s.scrollY = s.left = window.scrollY;
     s.snap = true;
   }
 
   let typing = false; // (a phone's keyboard is up: see setTyping)
   function measure() {
     if (typing) return;
-    const sy = window.scrollY, vw = layout.vw, was = layout.spaced, pinned = layout.pins;
+    const sy = window.scrollY, vw = layout.vw, vh = layout.vh, was = layout.spaced, pinned = layout.pins;
     const areas = () => ['story', 'work', 'orbit', 'contact'].forEach((k) => { layout[k] = box(el[k]); });
     const box = (node) => {
       const r = node.getBoundingClientRect();
@@ -226,7 +227,9 @@
     layout.spaced = spaced();
     layout.pins = layout.desktop || layout.spaced;
     areas();
-    if (vw && (vw !== layout.vw || !!was !== layout.spaced)) backThere(sy, !!pinned !== layout.pins);
+    // (a window made higher or lower too: every area is as high as that. Not where it is a phone's
+    // own bars that come and go)
+    if (vw && (vw !== layout.vw || !!was !== layout.spaced || (vh !== layout.vh && !touches.matches))) backThere(sy, !!pinned !== layout.pins);
     place.kept = false;
     place.tops = layout.pins ? [] : marks().map((m) => m.n.getBoundingClientRect().top + window.scrollY);
     painted.story = painted.year = painted.orbit = painted.warp = -1;
@@ -416,6 +419,7 @@
     snap: false, // (the next moment is there at once, not eased to)
     roam: false, // flown by hand: the page is out of sight, and follows (see startFlight)
     left: 0, // (and where it was left)
+    off: -1e4, // (and when: performance.now())
     glide: null, // the page on its way from one of its stops to another: { from, to, T, t, i, dir }
     scrolled: 0, // when it last moved
     focusTo: null, // (the section a link goes to, for the keyboard: once it is there)
@@ -924,7 +928,8 @@
     return [y, y];
   }
   const long = () => { const [a, b] = ends(); return b - a > 24; };
-  const room = (dir) => { const y = window.scrollY, [a, b] = ends(y); return dir > 0 ? b - y > 2 : y - a > 2; };
+  // (a sliver of it is no scroll to be got through before one is off)
+  const room = (dir) => { const y = window.scrollY, [a, b] = ends(y); return b - a > 24 && (dir > 0 ? b - y > 2 : y - a > 2); };
   function stopNow(list) {
     const y = window.scrollY, last = list.length - 1;
     if (y >= layout.contact.top - 4) return last;
@@ -1152,9 +1157,14 @@
         f.onGate = () => jumpTo('ai-governada');
         // By hand the page is out of sight (html.is-flying), and only follows: at each place
         // it comes to, it is at what that is on it, so that landing there is being there.
+        // (just off, what was there to read is still going out, and it moves only once that is gone)
+        const GONE = 300;
+        let later = null, laterT = 0;
         f.onFree = (on) => {
           s.roam = on;
           s.left = window.scrollY;
+          s.off = on ? performance.now() : -1e4;
+          if (!on && later) later();
           doc.classList.toggle('is-flying', on);
           const at = document.activeElement;
           if (on && at && at !== document.body && at.closest('main, .topbar')) at.blur();
@@ -1175,11 +1185,18 @@
         };
         f.onNext(f.next);
         f.onPlace = (o) => {
-          const y = Math.min(o.top(), doc.scrollHeight - layout.vh);
-          if (Math.abs(y - window.scrollY) > 1) window.scrollTo({ top: y, behavior: 'instant' });
-          s.scrollY = s.left = window.scrollY;
-          s.snap = true;
-          panel.wake();
+          clearTimeout(laterT);
+          later = () => {
+            clearTimeout(laterT);
+            later = null;
+            const y = Math.min(o.top(), doc.scrollHeight - layout.vh);
+            if (Math.abs(y - window.scrollY) > 1) window.scrollTo({ top: y, behavior: 'instant' });
+            s.scrollY = s.left = window.scrollY;
+            s.snap = true;
+            panel.wake();
+          };
+          const wait = s.roam ? GONE - (performance.now() - s.off) : 0;
+          if (wait > 0) laterT = setTimeout(() => { if (later) later(); }, wait); else later();
         };
         // (what is to stand in there is got ready on the way down)
         f.onEnter = (node) => fillProject(node.dataset.project);
@@ -1392,9 +1409,10 @@
     () => {
       s.scrollY = window.scrollY;
       // (scrolled on by the visitor: down, to wherever that is)
-      // (in the game that is the scrollbar; what a finger left running is not meant)
+      // (in the game that is the scrollbar; what a finger left running is not meant, nor what a
+      // window made smaller does by itself)
       s.scrolled = performance.now();
-      if (s.roam && flight && Math.abs(s.scrollY - s.left) > 24 && ((games() && touches.matches) || !flight.pull())) s.left = s.scrollY;
+      if (s.roam && flight && !place.kept && Math.abs(s.scrollY - s.left) > 24 && ((games() && touches.matches) || !flight.pull())) s.left = s.scrollY;
       markInput();
       wake();
       panel.wake();

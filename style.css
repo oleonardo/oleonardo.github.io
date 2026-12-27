@@ -6295,6 +6295,79 @@ html.gate :is(.hud-pod, .nav-link, .eyebrow, .hero-actions, .legend, .scroll-cue
   }
 }
 
+/* (side by side it is all on the screen, however low that is: a place one flies out of has no
+   scroll of its own to be got through first) */
+@media (min-width: 901px) and (max-height: 800px) {
+  .contact {
+    padding-top: calc(var(--topbar-h) + clamp(22px, 14vh - 64px, 48px));
+    padding-bottom: 18px;
+  }
+
+  .contact .footer {
+    padding-top: 26px;
+  }
+
+  .contact .terminal-bar {
+    padding-block: 9px;
+  }
+
+  .contact .terminal-body {
+    padding-block: 14px 12px;
+  }
+
+  .contact .terminal-form {
+    gap: 11px;
+    margin-top: 12px;
+  }
+
+  .contact .field textarea {
+    height: clamp(58px, 40vh - 206px, 104px);
+    min-height: 58px;
+  }
+
+  .contact .terminal-output {
+    margin-top: 8px;
+  }
+}
+
+@media (min-width: 901px) and (max-height: 660px) {
+  .contact {
+    padding-bottom: 12px;
+  }
+
+  .contact .footer {
+    padding-top: 18px;
+  }
+
+  .contact .terminal-form {
+    gap: 8px;
+    margin-top: 8px;
+  }
+
+  .contact .field {
+    gap: 5px;
+  }
+
+  .contact .field input,
+  .contact .field textarea {
+    padding-block: 8px;
+  }
+}
+
+@media (min-width: 901px) and (max-height: 625px) {
+  .contact {
+    padding-top: calc(var(--topbar-h) + 14px);
+  }
+
+  .contact .footer {
+    padding-top: 14px;
+  }
+
+  .contact .log-line:not(.is-key) {
+    display: none;
+  }
+}
+
 @media (max-width: 900px) {
   .contact-grid {
     grid-template-columns: 1fr;

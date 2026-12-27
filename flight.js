@@ -1095,7 +1095,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       let best = 1e9;
       for (const q of around) {
         if (q.left) continue;
-        const d = a.subVectors(q.c, ship.p).length(), ang = Math.acos(clamp(a.dot(F) / Math.max(d, 1e-3), -1, 1)), k = ang / 0.6 + d / (2600 * WIDE) - (q === aid.o ? 0.25 : 0);
+        const d = a.subVectors(q.c, ship.p).length(), ang = Math.acos(clamp(a.dot(F) / Math.max(d, 1e-3), -1, 1)), k = ang / 0.6 + d / (2600 * WIDE) - (q === aid.o ? 0.25 : 0) - (q === trail.next ? 0.4 : 0); // (where the story goes on, before what is by the way)
         if (ang > 0.6 || d > 4600 * WIDE || k >= best || behind(ship.p, q.c)) continue;
         best = k;
         o = q;
@@ -3710,9 +3710,12 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // ---------- where the story goes on ----------
   // To AI Governada it goes by the gate, from this side of that.
   const byGate = () => !!trail.next && trail.next.id === 'ai-governada' && trail.next.i === 0 && (abroad() ? a.subVectors(ship.p, GATE.c).dot(GATE.n) > 0 : s > 4.5 && s < 5.9);
+  // It goes on, and never back for one that was gone past: with none ahead it is over, but for an
+  // area nothing at all has been seen of (who came right to the contact by a link, say). The hero
+  // is where it sets off from, and no stop of it.
   function lead1() {
-    const all = chart.places, left = (o, i) => !trail.seen.has(i);
-    trail.next = all.find((o, i) => i > trail.at && left(o, i)) || all.find(left) || null;
+    const all = chart.places, left = (o, i) => !trail.seen.has(i), whole = (o, k) => k > 0 && !all.some((q, i) => q.id === o.id && trail.seen.has(i));
+    trail.next = all.find((o, i) => i > trail.at && left(o, i)) || all.find(whole) || null;
     choose(mode === 'hand' ? out.here : null);
     paintRoute();
     if (api.onNext) api.onNext(trail.next);
@@ -3725,15 +3728,16 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     try { sessionStorage.setItem('abissal_trail', `${[...trail.seen].join(',')}|${i}`); } catch (e) { /* private mode */ }
     lead1();
   }
-  // Seen is where one has stayed a moment: not what is flown past, nor what a link goes over.
+  // Seen is where one has stayed a moment: not what is flown past, nor what a link goes over. (A
+  // world that was flown to is, as soon as its card is up: who goes on at once has been there too)
   function stepTrail(dt, O) {
     const by = mode === 'hand', S = trail.step;
     let o = null;
     if (by) o = near >= 0 ? chart.world(near) : out.near && !out.near.ship && !course ? out.near : null;
     else if (mode === 'home') o = landing && landing.late && landing.s !== null ? chart.at(landing.s) : null;
     else if (mode === 'inside') o = chart.world(show.i);
-    else if (!coming && !O.jump && !O.shut) o = s > 4.6 && s < 5.4 ? (O.pinned && !leg ? chart.world(O.index) : null) : chart.places.find((q) => !q.world && Math.abs(q.s - s) < 0.2) || null;
-    if (o !== trail.o) { trail.o = o; trail.t = 0; } else if (o && (trail.t += dt) > (by ? 1.3 : 0.8)) been(o);
+    else if (!coming && !O.jump && !O.shut) o = s > 4.6 && s < 5.4 ? (near >= 0 ? chart.world(near) : null) : chart.places.find((q) => !q.world && Math.abs(q.s - s) < 0.2) || null;
+    if (o !== trail.o) { trail.o = o; trail.t = 0; } else if (o && (trail.t += dt) > (by ? 1.3 : o.world ? 0.25 : 0.8)) been(o);
     const N1 = trail.next, gate = byGate();
     if (gate !== trail.gate) { trail.gate = gate; if (!by || out.here) choose(by ? out.here : null); }
     S.goal = N1 ? (gate ? trail.door : N1) : null;
