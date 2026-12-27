@@ -33,6 +33,7 @@ import { HOOP } from './flight-gate.js';
 import { createPanel, createPlay, createRec, createThumb, createFire } from './flight-hud.js';
 import { createDuel } from './flight-duel.js';
 import { createTour } from './flight-tour.js';
+import { WILD } from './flight-wild.js';
 
 const V3 = THREE.Vector3;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -67,7 +68,6 @@ const FLY = {
   room: [170, 1450], // and that open it is: with the nearest place this near, and this far off
   swift: 0.72, // (and that much of it at full boost, which is as good as flat out as it is)
   stop: [0.42, 0.62], // (it is as good as there so long before it is, s, by hand and at full boost: it comes in at a pace to stop at)
-  stray: 2900, // this far off the road it is brought back
   wait: 0.55, // out of the timeline, before it sets off (s)
   // by thumb, or by the leaning of the phone (let: let go of, how long till it lands, s)
   soft: { cruise: 112, boost: 250, turn: 0.95, climb: 0.66, far: 5.4, let: 2.4 },
@@ -1323,6 +1323,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (weather.taking) want *= mix(1, 0.2, ramp(weather.t, 0, 0.3) * (1 - ramp(weather.t, weather.END - 1.2, weather.END - 0.3)) * (evo.cut ? 0 : 1));
     // (loading its core it hangs where it is; and a moment longer, once that has gone off)
     want *= (1 - ramp(nova.k, 0.02, 0.55)) * ramp(nova.go, 0.6, 1.5);
+    if (fight.wild) want *= mix(1, 0.62, fight.k); // (thick with what is left of those before him)
     if (inThere) want *= 1.18 * (1 - 0.34 * ramp(hard, 0.6, 1) * (fast ? 0.6 : 1)); // (it is a large place, and they are quick)
     if (fight.down) want = 0;
     let yv = mx * G.turn * (soft ? mix(1, swift, 0.5) : swift), pv = my * G.climb * (soft ? 1 : swift);
@@ -1389,7 +1390,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (ringed > 0) { to = lure; best = Math.max(best, 0.975); }
     // (in the fight the nose finds by itself the one it is all but on; and turned hard, it slows
     // and comes round shorter, so that nobody goes round and round one another)
-    const prize = inThere && !fight.free && !fight.down ? quarry() : null;
+    const prize = inThere && !fight.wild && !fight.free && !fight.down ? quarry() : null;
     if (inThere) { yv *= 1.18; pv *= 1.18; }
     if (prize) {
       a.copy(prize.p).addScaledVector(prize.v, prize.p.distanceTo(ship.p) / space.shots.SHOT.v).sub(ship.p);
@@ -1430,29 +1431,15 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       if (!my || by1) pv += clamp(dp * mix(1.3, 2.6, help), -mostP, mostP) * (my ? by1 : lets);
       if (!mx || by1) yv += clamp(dy * mix(1.1, 2.2, help), -mostY, mostY) * Math.max(help, ramp(best, 0.93, 0.975)) * (mx ? by1 : 1);
     } else if (!my && !course && !Y.free) pv -= ship.pitch * 0.5 * ramp(Y.level, 0.9, 2.4);
-    // too far from the road: brought round to it
-    // (and so are the turns off it, to the regions of weather)
-    let off = 1e9;
-    const along = (p, q) => {
-      b.subVectors(q, p);
-      const t = clamp01(a.subVectors(ship.p, p).dot(b) / b.lengthSq());
-      c.copy(p).addScaledVector(b, t);
-      const d = c.distanceTo(ship.p);
-      if (d < off) { off = d; U.copy(c); }
-    };
-    for (let i = 0; i < road.length - 1; i++) along(road[i], road[i + 1]);
-    for (const Z of weather.zones) along(Z.from, Z.c);
-    along(START.p, TRACK.rings[0].p);
-    for (let i = 0; i < TRACK.line.length - 8; i += 8) along(TRACK.line[i], TRACK.line[i + 8]);
-    along(zoneFrom(), ARENA.c);
+    // (nothing brings it back from far off the road: what there is out there, it is up to him)
+    beyond.off = astray(ship.p, beyond.on);
     // (in among those out of control nobody leaves by its edge: it is turned round into it again)
-    const shut = inThere && !fight.free ? ramp(dA, ARENA.r - 330, ARENA.r - 70) : 0, stray = course || (inThere && !shut) ? 0 : shut || clamp01((off - FLY.stray) / 160);
-    if (stray > 0) {
-      a.subVectors(shut ? ARENA.c : U, ship.p);
-      yv = mix(yv, clamp(wrapPi(yawOf(a) - ship.yaw) * 1.6, -1.5, 1.5), stray);
-      pv = mix(pv, clamp((pitchOf(a) - ship.pitch) * 1.6, -1.2, 1.2), stray);
+    const shut = inThere && !fight.free && !fight.wild ? ramp(dA, ARENA.r - 330, ARENA.r - 70) : 0;
+    if (shut > 0) {
+      a.subVectors(ARENA.c, ship.p);
+      yv = mix(yv, clamp(wrapPi(yawOf(a) - ship.yaw) * 1.6, -1.5, 1.5), shut);
+      pv = mix(pv, clamp((pitchOf(a) - ship.pitch) * 1.6, -1.2, 1.2), shut);
     }
-    lost = stray > 0.3 && !inThere;
     // (what it would only slide along, it goes round, well before; and off from in front of a
     // world, it comes round to the side of it, if the stick says nothing else)
     if (!course && go && out.face >= 0) {
@@ -1640,7 +1627,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     pull(cam, 'fov', swing, view.fov + (soft && view.tall ? 8 : 0) + 18 * k + (thrown ? 9 : 0) - 4 * brk.load - (view.tall ? 3 : 4) * in1 + 7 * back1, nova.go < 1 ? 11 : 6, 1, dt);
     ship.thrust += ((key.brake ? 0 : go || glides ? (fast ? 1.4 : 0.95) : 0.4) - ship.thrust) * damp(key.brake ? 18 : 6, dt);
   }
-  let lost = false, wasFast = false;
+  let wasFast = false;
   // ---------- through the gate ----------
   // It is no hole in the sky with the same sky behind it: there is a way in there, of its own
   // (flight-gate.js), and it is gone along. Taken by it at the pace it has, flat out from ring to
@@ -1823,7 +1810,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       // (nor through a world)
       a.divideScalar(d);
       if (space.bodies.some((W) => { const t = b.subVectors(W.c, ship.p).dot(a); return t > 0 && t < d && b.lengthSq() - t * t < W.r * W.r; })) continue;
-      if (o.foe && !space.arena.sees(ship.p, o.p)) continue;
+      if (o.foe && !den.sees(ship.p, o.p)) continue;
       best = k;
       n = o;
     }
@@ -1942,7 +1929,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   }
   function sidestep(side) {
     if (!fight.on || gifts.rest > 0 || pass || loading() || fight.down || (mode !== 'hand' && !takeOff())) return;
-    if (!side) side = Math.abs(ship.lean) > 0.25 ? Math.sign(ship.lean) : arena.clearer(R0.R);
+    if (!side) side = Math.abs(ship.lean) > 0.25 ? Math.sign(ship.lean) : den.clearer(R0.R);
     const more = got('thrust');
     fight.slip = SLIP.t;
     fight.side1 = side;
@@ -3298,8 +3285,10 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // (at an even pace there is a galaxy to be seen: it is smeared only at full tilt)
     const tilted = pass ? 0.05 + 0.13 * pass.go : mode === 'hand' ? 0.32 + 0.68 * (key.boost || boostT > 0 ? 1 : 0) : 0.75;
     const fast = mode === 'dive' ? clamp01(show.t / FLY.dive) : Math.pow(sp, 1.6) * 0.9 * tilted + 0.8 * (mode === 'home' ? 1 : own) * Math.pow(clamp01(pace / 1900), 1.4);
+    // (nor where what there is to be seen is the size of worlds, and comes at him)
+    const still1 = 1 - 0.72 * Math.max(fight.wild ? fight.k : 0, beyond.air / 0.42);
     const cross = smooth(warp / 0.4) * (1 - smooth((warp - 0.62) / 0.34));
-    rush += (fast + 1.15 * tour.rush + 0.85 * cross + (cut.on ? 1.2 : 0.5) * cut.k - rush) * damp(8, dt);
+    rush += (fast * still1 + 1.15 * tour.rush + 0.85 * cross + (cut.on ? 1.2 : 0.5) * cut.k - rush) * damp(8, dt);
 
     // where the guide is on the screen
     qi.copy(lens.q);
@@ -3675,6 +3664,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // (nowhere: it is on its way down, or into a world, though it was in the air till now)
     const by = !!here && mode === 'hand', best = {}, N1 = trail.next, gate = byGate();
     const leads = (o) => !!N1 && (gate ? o.i === -1 : o.place === N1);
+    // (past the edge of the map: which way he came, and where the story goes on; nothing else)
+    if (fight.wild && by) { for (const o of marked) { const back1 = !!o.place && o.place === beyond.from, on = leads(o) || back1; o.off = !on; o.points = on; tone(o, leads(o), false); if (on) call(o, gate && o.i === -1 ? 'Portal' : o.name, o.next ? NEXT : 'Volte para'); } return; }
     if (!by) { for (const o of marked) { o.off = o.i <= -2; tone(o, leads(o) && !o.off, false); call(o, o.name, o.next ? NEXT : o.n); } return; }
     for (const o of marked) if (o.place && (!best[o.place.id] || o.place.d < best[o.place.id].place.d)) best[o.place.id] = o;
     const at1 = AREAS.indexOf(here.id), sky2 = weather.zones.reduce((p, Z) => (Z.got || (p && p.d < Z.d) ? p : Z), null);
@@ -3746,13 +3737,13 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     const N1 = trail.next, gate = byGate();
     if (gate !== trail.gate) { trail.gate = gate; if (!by || out.here) choose(by ? out.here : null); }
     S.goal = N1 ? (gate ? trail.door : N1) : null;
-    Object.assign(S, { by: by && !course && !fight.on, ship, F: R0.F, R: R0.R, U: R0.U });
+    Object.assign(S, { by: by && !course && (!fight.on || fight.wild), ship, F: R0.F, R: R0.R, U: R0.U });
     if (!S.goal) { S.k = 0; return; }
     if (!S.goal.up) S.goal.up = new V3();
     upThere(S.goal.c, S.goal.up);
     const d = S.goal.c.distanceTo(abroad() ? ship.p : lens.p) - S.goal.r, reach = gate ? 150 : N1.reach;
     // (all of it to who flies by hand; with a page to be read, a glimpse of where that goes on)
-    S.k = fight.on || fight.dark || pass || coming || cut.on || mode === 'dive' || mode === 'inside' || (weather.taking || relics.taking) ? 0 : (by ? 1 : 0.5) * Math.max(by ? 0.3 : 0, ramp(d, reach * 0.5, reach * 1.15)) * (track.count && track.near < 430 ? 0.35 : 1);
+    S.k = (fight.on && !fight.wild) || fight.down || fight.dark || pass || coming || cut.on || mode === 'dive' || mode === 'inside' || (weather.taking || relics.taking) ? 0 : (by ? 1 : 0.5) * Math.max(by ? 0.3 : 0, ramp(d, reach * 0.5, reach * 1.15)) * (track.count && track.near < 430 ? 0.35 : 1);
   }
   trail.door = { c: GATE.c, r: GATE.r, up: null };
   const sight = make('div', 'sight', '<i></i>', { 'aria-hidden': 'true' });
@@ -3791,7 +3782,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // The first time it is taken off by hand: shown round (flight-tour.js). The guide waits where it
   // is, and nobody has the stick, till the camera is on its way in behind it again
   const tour = createTour({
-    M: { stops: chart.places.slice(1, 5), get next() { return trail.next; }, cores: space.relics.cores, track: TRACK, worlds: WORLDS, zones: weather.zones, gate: GATE, arena: ARENA },
+    M: { stops: chart.places.slice(1, 5), get next() { return trail.next; }, cores: space.relics.cores, track: TRACK, worlds: WORLDS, zones: weather.zones, gate: GATE, arena: ARENA, get wild() { return giants.T.at || giants.T.next ? giants.D.p : null; } },
     ship, sfx, soft: coarse.matches, home(o) { o.p.copy(lens.p); o.q.copy(lens.q); o.fov = lens.fov; }, say(t) { live.textContent = t; },
   });
   let toured = false;
@@ -3806,6 +3797,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       gifts.told = 1; // (it is told all of that now)
       yoke.told = 2;
       note = null;
+      if (!giants.asked) giants.prepare(space.renderer, space.camera);
+      if (!giants.T.at) setWar();
       tour.start(view.tall);
     }
     if (mode !== 'hand' || fight.on || pass || cut.on || O.jump || O.aside || O.shut) { tour.drop(); return; }
@@ -3887,8 +3880,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       return [[steer, fire, fast, ...more, down, last], [steer, fire, fast, ...more, down], [steer, fire, fast, down], [steer, fire, down], [steer1, fire, down], [steer1, down], [how[1]], [how[2]]].map((q) => q.join(' · '));
     };
     const line = fight.on || shownRound() ? '' : nova.k > 0.03 && mode === 'hand' ? (nova.full ? 'Tudo pronto: solte quando decidir' : `${PHASES[Math.max(0, nova.phase)]}: fase ${Math.max(0, nova.phase) + 1} de 3, continue segurando`) : note ? note.t : mode === 'hand'
-      ? lost ? 'Longe demais: voltando para a rota'
-        : course ? `Rota: ${course.to.name} · ${touch ? 'arraste para pilotar' : 'role para acelerar'}`
+      ? course ? `Rota: ${course.to.name} · ${touch ? 'arraste para pilotar' : 'role para acelerar'}`
           : touch ? (near >= 0 && !(out.face === near) ? 'Solte e ele para aqui' : 'Arraste para guiar · solte para parar') : byHand(`role ${game ? 'para a próxima parada' : 'a página para pousar'}`)
       : landing && landing.first ? ''
       : aboard() ? (touch ? '' : `${WASD} para decolar`)
@@ -3996,7 +3988,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     sayMode();
     const by = mode === 'hand', host = by && !api.pinned ? controls.root : stage;
     if (layer.parentNode !== host) host.prepend(layer);
-    const pad = view.tall ? 34 : 70, short = !view.tall && view.h < 560, top = view.tall ? 150 : short ? 88 : 110, foot = view.tall ? (by && near < 0 ? view.h - 190 : view.h * 0.56) : view.h - (short ? 84 : by && controls.offered ? 215 : by ? 152 : 130); // (under the last of them there is a name, a distance and a key; and under that, how to fly)
+    const pad = view.tall ? 34 : 70, short = !view.tall && view.h < 560, top = (view.tall ? 150 : short ? 88 : 110) + (fight.wild ? 62 : 0), foot = view.tall ? (by && near < 0 ? view.h - 190 : view.h * 0.56) : view.h - (short ? 84 : by && controls.offered ? 215 : by ? 152 : 130); // (under the last of them there is a name, a distance and a key; and under that, how to fly)
     const f = view.h / 2 / tanV(lens.fov), flying = mode === 'auto' || mode === 'hand' || mode === 'wait';
     for (const o of marked) {
       if (o.i === -2) { o.r = o.place.mark || o.place.r; if (o.off) continue; }
@@ -4007,9 +3999,9 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       o.y = (0.5 - a.y * 0.5) * view.h;
       o.R = (o.r * f) / Math.max(1, a.z);
     }
-    const shown = by && (tour.on || fight.on || !!pass || nova.k > 0.08 || nova.stop > 0 || nova.go < 1.5 || (guide.evo && Math.max(guide.evo.k, guide.gain.k) > 0.2) || (out.deck && out.t < 1)); // (what he has just become is all there is to look at; and off the ship, not over her card as that goes)
+    const shown = by && (tour.on || (fight.on && (!fight.wild || fight.down)) || !!pass || nova.k > 0.08 || nova.stop > 0 || nova.go < 1.5 || (guide.evo && Math.max(guide.evo.k, guide.gain.k) > 0.2) || (out.deck && out.t < 1)); // (what he has just become is all there is to look at; and off the ship, not over her card as that goes)
     for (const o of marked) {
-      if (o.off) { if (!o.hide) { o.hide = true; o.el.classList.add('is-hidden'); } continue; }
+      if (o.off || (fight.wild && fight.t < 4.6 && o.place === beyond.from && !o.next)) { if (!o.hide) { o.hide = true; o.el.classList.add('is-hidden'); } continue; }
       let x = o.x, y = o.y, ang = 0, under = false;
       const out = o.z < 0 || x < pad || x > view.w - pad || y < top - 20 || y > view.h - 60;
       if (out) {
@@ -4090,16 +4082,17 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // everything still to find. Who has had enough goes, and keeps what he had.
   //   on: in there    down: hit for the last time    free: it is won, and he may go
   //   dark: on the way back to the start    left: just out of there: till he is clear of it
-  const arena = space.arena, G9 = arena.G;
+  const arena = space.arena, giants = space.giants;
+  let den = arena, G9 = arena.G; // (whose place he is in: theirs, or that of the two past the edge of the map)
   const fight = {
-    on: false, down: false, free: false, dark: false, left: false, won: false, k: 0, t: 0, u: 0, side: 1, slow: 0, rate: 1, slip: 0, side1: 1, leapt: -9, leaps: 0, taught: 0, sharp: 0, over: new V3(), reap: { t: 9, been: new Set() }, cred: new Set(), falls: 0, run: 0, ran: -99, booms: [], hurt: new THREE.Vector4(), low: 0, beat: 0, best: 0, back: null, lost: 0,
+    on: false, wild: false, down: false, free: false, dark: false, left: false, won: false, k: 0, t: 0, u: 0, side: 1, slow: 0, rate: 1, slip: 0, side1: 1, leapt: -9, leaps: 0, taught: 0, sharp: 0, over: new V3(), reap: { t: 9, been: new Set() }, cred: new Set(), falls: 0, run: 0, ran: -99, booms: [], hurt: new THREE.Vector4(), low: 0, beat: 0, best: 0, back: null, lost: 0,
     warn: () => { const n = carried(); return fight.won ? 'Entre para lutar de novo' : n ? [`Zona sem controle: se o robô cair, perde ${n > 1 ? `as ${n} melhorias` : 'a melhoria'}. Entre para lutar`, `Se cair lá dentro, perde ${n > 1 ? 'as melhorias' : 'a melhoria'}`] : ['Zona sem controle: sem nenhuma melhoria, o robô não aguenta lá dentro', 'Sem melhorias, o robô não aguenta lá dentro']; },
     duel: createDuel({ space, host: document.body, hear, on: { exit: () => quit(), back: () => quit(), again: () => { if (fight.free) enterFight(); } } }),
   };
   try { fight.best = +localStorage.getItem('abissal_arena') || 0; fight.won = sessionStorage.getItem('abissal_arena') === '1'; } catch (e) { /* private mode */ }
   if (fight.won) arena.calm = true;
   // (what there is to shoot at)
-  const prey = () => (fight.on ? arena.foes : space.rocks);
+  const prey = () => (fight.on ? den.foes : space.rocks);
   const zoneFrom = () => { if (!zoneFrom.p) zoneFrom.p = chart.at(11); return zoneFrom.p.p; };
   const minutes = (t) => { const m = Math.floor(t / 60), q = Math.floor(t % 60); return m ? `${m}min ${String(q).padStart(2, '0')}s` : `${q}s`; };
   // (the one it is after: what it would shoot at, or whoever is the nearest to where it looks)
@@ -4107,7 +4100,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (gun.lock && gun.lock.foe && !gun.lock.gone) return gun.lock;
     let n = null, best = 0.85;
     aim(ship.yaw, ship.pitch, b);
-    for (const f of arena.foes) {
+    for (const f of den.foes) {
       if (f.gone || f.k < 0.5) continue;
       const d = c.subVectors(f.p, ship.p).length(), off = Math.acos(clamp(c.dot(b) / Math.max(d, 1), -1, 1)), k = off + d / 1100;
       if (d < 430 && off < 0.85 && k < best) { best = k; n = f; }
@@ -4120,6 +4113,10 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   const buzz = (n) => { if (coarse.matches && navigator.vibrate) try { navigator.vibrate(n); } catch (e) { /* not here */ } };
   const dips = (k, t) => { const snd = window.abissalAudio; if (snd && snd.dip) snd.dip(k, t); };
   function enterFight() {
+    den = arena;
+    G9 = arena.G;
+    Object.assign(D9, { G: G9, foes: den.foes, pods: den.pods });
+    fight.duel.as(null);
     Object.assign(fight, { on: true, down: false, free: false, t: 0, low: 0, slip: 0 });
     fight.over.set(0, 0, 0);
     controls.dashes(true);
@@ -4144,12 +4141,14 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   }
   function quit() {
     if (!fight.on || fight.down) return;
+    if (fight.wild) { leaveWild(); land(beyond.from || out.start); controls.live.textContent = 'De volta ao mapa.'; return; }
     const kept = !fight.free && carried() > 0;
     leaveFight();
     controls.live.textContent = kept ? 'Você saiu da zona. As melhorias continuam no robô.' : 'Você saiu da zona.';
   }
   // Over its edge, either way.
   function stepEdge(dt) {
+    if (stepBeyond(dt)) return;
     const d = a.subVectors(ship.p, ARENA.c).length();
     if (!fight.on) {
       if (d > ARENA.r + 50) fight.left = false;
@@ -4178,6 +4177,108 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       if (o < -70) { arena.hurt(5, c.copy(ship.p).addScaledVector(a, -3), 'wall'); ship.speed *= 0.6; pace1.speed = 0; body.v.give += 3; sfx('land'); }
     }
   }
+  // ---------- past the edge of the map ----------
+  // Off the road it goes as far as he likes. Well off it there are two at war (flight-wild.js),
+  // and he is one more thing in their way: hunted from there on, till he is back where they do not
+  // follow, or down; and then it is in the last place he was at that it goes on, with all it had.
+  //   off: how far off the road it is, on: the nearest of that    from: the last place it was at
+  const beyond = { off: 0, on: new V3(), from: null, told: false, air: 0, t: 0, near: 1e9 };
+  // How far that is off all there is on the map: the road, and the turns off it.
+  const st1 = new V3(), st2 = new V3(), st3 = new V3();
+  function astray(p, o) {
+    let off = 1e9;
+    const along = (m, n) => {
+      st1.subVectors(n, m);
+      st3.copy(m).addScaledVector(st1, clamp01(st2.subVectors(p, m).dot(st1) / st1.lengthSq()));
+      const d = st3.distanceTo(p);
+      if (d < off) { off = d; if (o) o.copy(st3); }
+    };
+    for (let i = 0; i < road.length - 1; i++) along(road[i], road[i + 1]);
+    for (const Z of weather.zones) along(Z.from, Z.c);
+    along(START.p, TRACK.rings[0].p);
+    for (let i = 0; i < TRACK.line.length - 8; i += 8) along(TRACK.line[i], TRACK.line[i + 8]);
+    along(zoneFrom(), ARENA.c);
+    return off;
+  }
+  // Where they are at it: ahead, or as good as, and a long way from everything.
+  function setWar() {
+    const o = new V3(), p = new V3(), at = new V3(), home = new V3();
+    let best = 1e9;
+    for (const dy of [0, 0.35, -0.35, 0.75, -0.75, 1.25, -1.25, 1.9, -1.9]) {
+      aim(ship.yaw + dy, clamp(ship.pitch, -0.3, 0.3), b);
+      for (let d = 4600; d < 17000; d += 400) {
+        const k = d * (1 + 0.35 * Math.abs(dy));
+        if (k >= best) break;
+        if (astray(p.copy(ship.p).addScaledVector(b, d), o) < WILD.at) continue;
+        best = k;
+        at.copy(p);
+        home.subVectors(o, p);
+        break;
+      }
+    }
+    if (best < 1e9) giants.place(at, home);
+  }
+  // (true: he is hunted, and there is nothing else to see to)
+  function stepBeyond(dt) {
+    const B = beyond, T = giants.T;
+    if (!fight.on) {
+      if (B.off < 1300) { const o = out.near && !out.near.ship ? out.near : chart.nearest(ship.p); if (o) B.from = o; }
+      if (!giants.asked && born >= 1 && !tour.on && (B.off > 700 || out.t > 9)) giants.prepare(space.renderer, space.camera);
+      if (giants.ready && (B.t -= dt) < 0 && !T.next) {
+        B.t = 0.5;
+        const d = T.at ? a.subVectors(T.at, ship.p).length() : 1e9, on = d < 1e9 ? a.dot(aim(ship.yaw, ship.pitch, b)) / d : -1;
+        // (not where he is off to, and he does not see it from here: somewhere else, then)
+        if (d > 11000 || (B.off > 1500 && d > 4600 && on < 0.35 && b.dot(c.subVectors(ship.p, B.on)) > 0)) setWar();
+      }
+      if (B.off < 1900) B.told = false; else if (!B.told && B.off > WILD.rim && !course) { B.told = true; note = { t: ['Você está saindo do mapa. Daqui em diante, por sua conta e risco', 'Saindo do mapa: por sua conta e risco'], till: clock + 6 }; sfx('foe-load', { gain: 0.8, rate: 0.8 }); }
+      B.near = giants.ready && T.at && T.k > 0.4 ? Math.min(giants.L.p.distanceTo(ship.p), giants.D.p.distanceTo(ship.p)) : 1e9;
+      if (T.at && giants.ready && !course && !pass && !weather.taking && !relics.taking && nova.k < 0.02 && giants.L.p.distanceTo(ship.p) < 7400 && (B.off > WILD.deep || (B.off > WILD.back + 250 && B.near < 1500))) { enterWild(); return true; }
+      return false;
+    }
+    if (!fight.wild) return false;
+    fight.slip = Math.max(0, fight.slip - dt);
+    stepSlide(dt);
+    if (fight.u > 0.1) { ship.p.addScaledVector(F, fight.u * dt).addScaledVector(U, -9 * fight.t * dt); fight.u *= 1 - damp(1.1, dt); }
+    const W = giants.solid(ship.p, 2.2, a);
+    if (W) {
+      const o = ship.v.dot(a);
+      if (o < 0) ship.v.addScaledVector(a, -1.25 * o);
+      if (giants.hurt(9, c.copy(ship.p).addScaledVector(a, -3), 'wall')) { ship.v.addScaledVector(a, 90); ship.speed *= 0.7; pace1.speed = 0; body.v.give += 4; sfx('land', { rate: 0.8 }); }
+    }
+    if (!fight.down && B.off < WILD.back && giants.L.mode !== 'strike') {
+      leaveWild();
+      note = { t: ['De volta ao mapa: eles não passam daqui', 'De volta ao mapa'], till: clock + 5 };
+      sfx('duel-clear');
+      controls.live.textContent = 'De volta ao mapa.';
+    }
+    return true;
+  }
+  function enterWild() {
+    den = giants;
+    G9 = giants.G;
+    Object.assign(D9, { G: G9, foes: den.foes, pods: den.pods });
+    Object.assign(fight, { on: true, wild: true, down: false, free: false, t: 0, low: 0, slip: 0 });
+    fight.over.set(0, 0, 0);
+    fight.hurt.set(0, 0, 0, 0);
+    controls.dashes(true);
+    document.documentElement.classList.add('is-duel', 'is-wild');
+    controls.offer(null);
+    note = null;
+    gun.lock = null;
+    fight.duel.end('');
+    fight.duel.as(G9.name);
+    giants.begin();
+    choose(out.here || beyond.from);
+  }
+  function leaveWild() {
+    Object.assign(fight, { on: false, wild: false, down: false });
+    controls.dashes(got('thrust'));
+    document.documentElement.classList.remove('is-duel', 'is-wild');
+    giants.end();
+    gun.lock = null;
+    aid.t = 0;
+    choose(out.here || beyond.from);
+  }
   const A1 = { on: false, p: ship.p, v: ship.v, F: R0.F, R: new V3(), U: new V3(), aim: way1, spec: null, learn: false, guard: false, armour: false, soft: false, dash: false, slip: false, leap: 0, nova: space.nova, air: 0, hurt: fight.hurt };
   function arena1() {
     A1.on = roams() || (s > 9.6 && !abroad());
@@ -4193,7 +4294,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     A1.learn = grown('neural');
     if (A1.spec && fight.on) credit('search', '<b>Especificação pronta</b> alvo definido, mais dano');
     A1.leap = fight.leaps;
-    A1.air = fight.k;
+    A1.air = Math.max(fight.k * (fight.wild ? 0.8 : 1), beyond.air);
     return A1;
   }
   function stepFight(dt, real) {
@@ -4201,6 +4302,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // (made on the way there: by the end of the page, or anywhere near)
     if (!arena.asked && (s > 8 || (mode === 'hand' && ship.p.distanceTo(ARENA.c) < 6500)) && born >= 1) arena.prepare(space.renderer, space.camera);
     f.k += ((f.on ? 1 : 0) - f.k) * damp(3, real);
+    beyond.air += ((mode === 'hand' && !pass && !tour.on ? 0.42 * ramp(beyond.off, WILD.rim - 300, WILD.deep) : 0) - beyond.air) * damp(1.6, real);
+    if (beyond.air < 1e-3) beyond.air = 0;
     if (f.k < 1e-3) f.k = 0;
     f.t += real;
     const H = f.hurt, low = f.on && !f.free && !f.down ? 1 - ramp(G9.life / G9.max, 0.12, 0.36) : 0;
@@ -4218,12 +4321,12 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (snd && snd.fight) snd.fight(f.on && !f.down && !f.free ? (G9.state === 'boss' ? 1 : 0.7) : 0);
     // how it ends
     if (f.down) {
-      if (!f.dark && f.t > 1.5) { f.dark = true; f.lost = carried(); f.duel.dark(true); f.duel.end('lost', 'Robô abatido', f.lost ? `${f.lost > 1 ? `Você perdeu as ${f.lost} melhorias. Elas voltaram` : 'Você perdeu a melhoria. Ela voltou'} para a galáxia. O robô recomeça do início.` : 'Sem melhorias, não dá para passar. Junte os sinais de IA pela galáxia e volte mais forte.'); }
+      if (!f.dark && f.t > 1.5) { f.dark = true; f.lost = f.wild ? 0 : carried(); f.duel.dark(true); if (f.wild) f.duel.end('lost', 'Robô abatido', `Fora do mapa ninguém aguenta muito tempo. O robô volta para a última parada, ${(beyond.from || chart.places[0]).name}${carried() ? ', com as melhorias que tinha' : ''}.`); else f.duel.end('lost', 'Robô abatido', f.lost ? `${f.lost > 1 ? `Você perdeu as ${f.lost} melhorias. Elas voltaram` : 'Você perdeu a melhoria. Ela voltou'} para a galáxia. O robô recomeça do início.` : 'Sem melhorias, não dá para passar. Junte os sinais de IA pela galáxia e volte mais forte.'); }
       if (f.dark && f.t > 2.7) toStart();
     } else if (f.dark && f.back !== null) {
       f.back += real;
       if (coming && coming.t < 0 && f.back > 3.2) coming.go = true;
-      if (f.back > 3.4) { f.dark = false; f.back = null; f.duel.dark(false); f.duel.end(''); document.documentElement.classList.remove('is-duel'); }
+      if (f.back > 3.4) { f.dark = false; f.back = null; f.duel.dark(false); f.duel.end(''); f.wild = false; document.documentElement.classList.remove('is-duel', 'is-wild'); }
     }
     if (f.on && G9.state === 'won' && !f.free) {
       if (f.t > 2.6 && !f.calmed) { f.calmed = true; arena.settle(); sfx('duel-win'); }
@@ -4237,29 +4340,38 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       }
     }
   }
-  // Back where the page begins, as it was made.
+  // Back where the page begins, as it was made. (Or, brought down past the edge of the map, in the
+  // last place it was at, as it was.)
   function toStart() {
-    const n = fight.lost, H = document.documentElement.classList;
+    const n = fight.lost, H = document.documentElement.classList, wild = fight.wild, to = (wild && beyond.from) || chart.places[0];
     Object.assign(fight, { on: false, down: false, back: 0, left: false });
-    fight.falls++;
-    controls.dashes(false);
-    arena.end(fight.won ? 'calm' : 'none');
-    bay.list = [...gifts.has, ...evo.has, ...(nova.has ? ['core'] : [])];
-    bay.n = 0;
-    fight.hush = true;
-    if (bay.list.length) shedAll();
-    fight.hush = bay.done = false;
+    if (wild) {
+      // (out there it loses nothing but the way)
+      controls.dashes(got('thrust'));
+      giants.end();
+    } else {
+      fight.falls++;
+      controls.dashes(false);
+      arena.end(fight.won ? 'calm' : 'none');
+      bay.list = [...gifts.has, ...evo.has, ...(nova.has ? ['core'] : [])];
+      bay.n = 0;
+      fight.hush = true;
+      if (bay.list.length) shedAll();
+      fight.hush = bay.done = false;
+    }
     Object.assign(nova, { k: 0, full: 0, go: 99, off: 0, off0: 0, u: 0 });
     fight.hurt.set(0, 0, 0, 0);
-    fight.k = 0;
+    fight.k = beyond.air = beyond.off = 0;
+    beyond.told = false;
     course = pass = null;
     fight.u = shake = 0;
     note = null;
     H.add('is-coming', 'is-nearing');
-    sync(chart.places[0]);
+    out.here = null;
+    sync(to);
     landed();
     hold3();
-    controls.live.textContent = n ? 'O robô caiu, voltou ao início e perdeu as melhorias.' : 'O robô caiu e voltou ao início. Sem melhorias, não dá para passar pela zona sem controle.';
+    controls.live.textContent = wild ? `O robô caiu e voltou para a última parada, ${to.name}, com o que já tinha.` : n ? 'O robô caiu, voltou ao início e perdeu as melhorias.' : 'O robô caiu e voltou ao início. Sem melhorias, não dá para passar pela zona sem controle.';
   }
   // On the screen: what the fight says of itself.
   const on4 = new V3();
@@ -4279,7 +4391,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     weather.bolt(ship.p, f.p.clone(), { wide: 0.12, rough: 0.12, his: 1, life: 0.42, k: 1.2, forks: low ? 1 : 3, tie: ship.p });
     guide.zap = 1;
     sfx('zap', { rate: 0.82 });
-    arena.wound(f, 30 * Math.sqrt(G9.tough), f.p.clone(), way.clone(), 'arc');
+    den.wound(f, 30 * Math.sqrt(G9.tough), f.p.clone(), way.clone(), 'arc');
     credit('neural', '<b>Mentoria</b> golpe lido, raio de volta');
   }
   // Its wings, thrown open as it rolls: a ring of them goes out from it, and whoever that
@@ -4292,11 +4404,11 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (Q.t === 0) relics.ring(ship.p, aim(ship.yaw, ship.pitch, on4).clone(), ship.v, 5, REAP.r, 0.42);
     Q.t += dt;
     const R = REAP.r * (1 - Math.pow(1 - clamp01(Q.t / REAP.T), 2.4));
-    for (const f of arena.foes) {
+    for (const f of den.foes) {
       if (f.gone || Q.been.has(f) || (f.kind === 'boss' && G9.link > 0) || f.p.distanceTo(ship.p) > R + f.r) continue;
       Q.been.add(f);
       const way = on4.subVectors(f.p, ship.p).normalize().clone();
-      if (arena.wound(f, REAP.hard * Math.sqrt(G9.tough), f.p.clone().addScaledVector(way, -f.r * 0.6), way, 'cut') !== undefined) { sfx('foe-crit', { rate: 1.25 }); credit('wings', '<b>Reescrita em Flutter</b> as asas cortaram quem estava perto'); }
+      if (den.wound(f, REAP.hard * Math.sqrt(G9.tough), f.p.clone().addScaledVector(way, -f.r * 0.6), way, 'cut') !== undefined) { sfx('foe-crit', { rate: 1.25 }); credit('wings', '<b>Reescrita em Flutter</b> as asas cortaram quem estava perto'); }
     }
   }
   const D9 = { on: false, G: G9, foes: arena.foes, pods: arena.pods, at: ship.p, R: A1.R, U: A1.U, w: 0, h: 0, tan: 1, project, lock: null, sight: null, touch: false };
@@ -4380,7 +4492,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       fight.sharp++;
       gifts.rest = Math.min(gifts.rest, 0.5);
       if (got('chain')) gifts.charge = 2; // (and what he has that has to load is loaded)
-      if (grown('neural')) answer(by || arena.foes.reduce((p, o) => (o.gone || o.kind === 'relay' || (p && p.p.distanceTo(from) < o.p.distanceTo(from)) ? p : o), null));
+      if (grown('neural')) answer(by || den.foes.reduce((p, o) => (o.gone || o.kind === 'relay' || (p && p.p.distanceTo(from) < o.p.distanceTo(from)) ? p : o), null));
       slowly(0.36, 0.46);
       fight.duel.tip(fight.sharp > 1 ? `<b>Esquiva perfeita ×${fight.sharp}</b> tiros mais fortes` : '<b>Esquiva perfeita</b> tiros mais fortes', 1.5);
       sfx('duel-dodge', { rate: 0.7 * (1 + 0.06 * Math.min(6, fight.sharp - 1)) });
@@ -4414,6 +4526,33 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       sfx('duel-lose');
     },
   });
+
+  // The two past the edge of the map: what a blow is to him is the same, whoever it is from.
+  const from2 = (id, p, k = 1, rate = 1, far = 2600) => { const q = k * clamp(1.08 - p.distanceTo(ship.p) / far, 0, 1); if (q > 0.03) sfx(id, { gain: q, rate }); }, by2 = (p, k, far) => { shake = Math.max(shake, k * clamp01(1 - p.distanceTo(ship.p) / far)); };
+  {
+    const { hurt, evade, now, guard, near: by1, lost: down1, hit } = arena.on;
+    Object.assign(giants.on, {
+      hurt, evade, now, guard, hit, near: by1, lost: down1,
+      start() {
+        fight.cred.clear();
+        Object.assign(gifts, { two: 0, charge: 2 });
+        fight.duel.call('Fora do mapa', 'Duas máquinas de guerra lutam aqui há séculos, e nenhuma obedece a ninguém. Fuja.', 4.4, 'foe');
+        fight.duel.tip(coarse.matches ? 'Siga a marca para voltar ao mapa' : 'Siga a marca para voltar ao mapa · <kbd>Q</kbd><kbd>E</kbd> esquiva · <kbd>Shift</kbd> turbo', 11);
+        sfx('duel-in');
+        controls.live.textContent = 'Fora do mapa. O Leviatã está atrás do robô. Volte para a rota, ou Esc para voltar.';
+      },
+      roar(f, reels) { from2('giant-roar', f.p, 1, reels ? 1.15 : 1, 7000); by2(f.p, 1.1, 5000); if (reels) { slowly(0.4, 0.4); fight.duel.tip('<b>Ele recuou</b> aproveite para fugir', 3); } },
+      tell(f) {
+        from2('giant-tell', f.p, 1, f.act === 'beam' ? 1.2 : 1, 4000);
+        if (f.act === 'beam' ? !beyond.beams : !beyond.bites) { beyond[f.act === 'beam' ? 'beams' : 'bites'] = true; fight.duel.tip(f.act === 'beam' ? '<b>Raio</b> saia da linha vermelha' : '<b>Mordida</b> esquive quando ele chegar perto', 2.6); }
+      },
+      beam(f) { from2('foe-beam', f.p, 1, 0.7, 4000); shake = Math.max(shake, 0.7); },
+      snap(f, p) { from2('giant-snap', p, 1, 1, 2600); by2(p, 1, 900); },
+      shot(f, p) { from2('giant-gun', p, 0.9, 0.9 + 0.2 * Math.random(), 3200); },
+      boom(p) { from2('foe-die', p, 0.9, 0.55, 3600); by2(p, 0.8, 1500); },
+      knock(f, w) { ship.v.addScaledVector(w, 300); body.v.roll += 10 * fight.side1; body.v.give += 6; shake = Math.max(shake, 1.4); slowly(0.25, 0.35); },
+    });
+  }
 
   // ---------- hands ----------
   // (from any area of the page: but not with a scene open over it, a question to answer, or
@@ -4596,7 +4735,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       fight.duel.el.remove();
       tour.drop();
       tour.el.remove();
-      document.documentElement.classList.remove('is-duel');
+      document.documentElement.classList.remove('is-duel', 'is-wild');
       playKey.drop();
       recLamp.drop();
       if (abroad() && api.onFree) api.onFree(false);
@@ -4617,7 +4756,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     furnish(dom) { objects.furnish({ ...dom, gift: controls.gift, dock: controls.dock }); objects.lay(); }, relay: objects.lay, letGo: objects.free, send: objects.send,
     // the pad on the screen: { x, y } and how large it is to what it was at rest
     pad() { const T = objects.things.find((q) => q.name === 'pad'); if (!T.o) return null; project(T.top, a); return { x: (a.x * 0.5 + 0.5) * view.w, y: (0.5 - a.y * 0.5) * view.h, z: a.z, d: T.d }; },
-    dbg: { tour, trail, fight, zone1, yoke, track, core1, nova, prime, let1, stick, gaze, gun, trigger, letOff, gifts, relics, evo, weather, dash, sidestep, space, get hold() { return hold; }, aimAt(p) { a.subVectors(p, ship.p); ship.yaw = cam.yaw = yawOf(a); ship.pitch = cam.pitch = pitchOf(a); }, E, out, chart, marked, controls, takeOff, land, voyageAt, get landing() { return landing; }, get pass() { return pass; }, GATE, aid, aid3, objects, ship, cam, lens, cut, voyage, space, key, quality, view, slot, get leg() { return leg; }, get course() { return course; }, get ways() { return ways; }, get clock() { return clock; } },
+    dbg: { tour, trail, fight, beyond, astray, setWar, zone1, yoke, track, core1, nova, prime, let1, stick, gaze, gun, trigger, letOff, gifts, relics, evo, weather, dash, sidestep, space, get hold() { return hold; }, aimAt(p) { a.subVectors(p, ship.p); ship.yaw = cam.yaw = yawOf(a); ship.pitch = cam.pitch = pitchOf(a); }, E, out, chart, marked, controls, takeOff, land, voyageAt, get landing() { return landing; }, get pass() { return pass; }, GATE, aid, aid3, objects, ship, cam, lens, cut, voyage, space, key, quality, view, slot, get leg() { return leg; }, get course() { return course; }, get ways() { return ways; }, get clock() { return clock; } },
   };
   guide.sun = SUN;
   resize(window.innerWidth, window.innerHeight);

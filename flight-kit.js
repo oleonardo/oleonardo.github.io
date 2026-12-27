@@ -138,6 +138,12 @@ uniform float uGhost;  // how far it is from being there (built up out of light)
 uniform vec4 uFoe;     // of those out of control (materials 14, 15): how far they have been brought back; hit just now; loading; the lights gone out
 uniform vec4 uLampP[3]; // lamps by it: where, and how far they reach
 uniform vec3 uLampC[3];
+#ifdef VAST
+uniform vec4 uHaze;    // what of the sky lies before what is as far off as that: its colour, and how far off all of it is gone
+uniform float uWorn;   // (how long it has been dead)
+uniform vec2 uVast;    // how many of its great plates there are to a unit of it, and of its windows
+uniform float uGone;   // (and none of it there at all, 0..1: let through a speck at a time)
+#endif
 #ifdef RIVAL
 uniform vec4 uMark[6]; // where a shot has just landed on it, and how long ago (s; less than nothing: nowhere)
 uniform float uMarkR;  // how large such a mark is
@@ -353,6 +359,30 @@ void main() {
 #endif
   }
 
+#ifdef VAST
+  // (what is as large as that: plates of plates, soot out of its seams, what burnt it once; and
+  // on the one people were in, rows of small windows)
+  if (m <= 2 || m == 14) {
+    vec2 c = uv * uVast.x * vec2(1.0, 1.35) + dice * 3.0;
+    c.x += 0.5 * mod(floor(c.y + 0.5), 2.0);
+    vec2 cid = floor(c + 0.5);
+    float h0 = hash(cid + dice * 11.0), g1 = gn(vec3(uv * uVast.x * 0.9, dice * 7.0)), g2 = gn(vec3(uv * uVast.x * vec2(5.0, 1.1), dice * 3.0 + 9.0));
+    alb *= mix(0.62, 1.18, h0) * (1.0 - 0.75 * grid(c, 0.010, px * uVast.x * 1.4));
+    alb *= mix(vec3(0.40, 0.36, 0.34), vec3(1.0), smoothstep(-0.55, 0.12, g1 + 0.30 * g2));
+    rough = clamp(rough + 0.16 * g2 + 0.10 * h0, 0.12, 1.0);
+    float burnt = smoothstep(0.30, 0.52, gn(vec3(uv * uVast.x * 0.42, dice * 2.0 + 4.0)) + 0.16 * g2);
+    alb = mix(alb, vec3(0.022, 0.019, 0.018), 0.86 * burnt);
+    rough = mix(rough, 0.85, burnt);
+    if (uVast.y > 0.0 && m != 1) {
+      vec2 q = uv * uVast.y * vec2(1.0, 0.62), id = floor(q), f = abs(fract(q) - 0.5);
+      float row = step(0.80, hash(vec2(id.y, dice * 5.0 + floor(q.x * 0.045)))), lit1 = step(0.42, hash(id + dice * 3.0)), far = smoothstep(0.30, 0.12, px * uVast.y);
+      float pane = smoothstep(0.30, 0.24, f.x) * smoothstep(0.17, 0.12, f.y);
+      glow += mix(vec3(0.62, 0.82, 1.0), vec3(1.0, 0.86, 0.68), step(0.8, hash(id.yx + 5.0))) * row * mix(0.09, pane * lit1, far) * (1.0 - burnt) * 1.7 * uLit;
+      alb = mix(alb, vec3(0.02), row * pane * far);
+    }
+    alb = mix(alb, vec3(0.085, 0.078, 0.072) * mix(0.6, 1.3, h0), uWorn * 0.88);
+  }
+#endif
   float sh = dot(N, uSun) > 0.0 ? shadow(vW, normalize(vN)) : 0.0;
   vec3 col = lit(alb, N, V, clamp(rough, 0.12, 1.0), metal, sh * mix(0.45, 1.0, ao));
   // the sky on it
@@ -404,6 +434,13 @@ void main() {
     col = mix(vec3(1.0, 0.45, 0.12) * 0.8, col, k);
 #endif
   }
+#ifdef VAST
+  {
+    float d = distance(cameraPosition, vW), q = 1.0 - exp(-pow(d / uHaze.w, 2.0));
+    if (uGone > 0.001 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < uGone) discard;
+    col = mix(col, uHaze.rgb + glow * 0.35, q);
+  }
+#endif
 #if defined(SLATE) || defined(DECKED)
   gl_FragColor = vec4(toScreen(col), 1.0);
 #else

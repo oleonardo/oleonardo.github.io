@@ -25,6 +25,7 @@ import { createRelics } from './flight-relics.js';
 import { createLead } from './flight-lead.js';
 import { createWeather, BLOCK_FS } from './flight-weather.js';
 import { createArena } from './flight-arena.js';
+import { createWild } from './flight-wild.js';
 import { createPassage } from './flight-gate.js';
 import { createNova } from './flight-nova.js';
 import { createTrack } from './flight-track.js';
@@ -1455,7 +1456,15 @@ export function createSpace(canvas, { low = false } = {}) {
   const track = createTrack({ scene, time, low, kit, relics });
   const weather = createWeather({ scene, time, sun, low, kit, relics, noise: billows, tri, dice });
   const arena = createArena({ scene, time, low, kit, shots });
-  shots.foes = arena;
+  const giants = createWild({ scene, time, low, kit, shots });
+  // (who shoots back: there, or past the edge of the map; never both)
+  const whose = (o) => (o.wild ? giants : arena);
+  shots.foes = {
+    get about() { return arena.about || giants.about; },
+    cast(p, way, far, pad) { const h = arena.about ? arena.cast(p, way, far, pad) : null; return (giants.about && giants.cast(p, way, h ? h.t : far, pad)) || h; },
+    struck: (hit, way, hard) => whose(hit.o).struck(hit, way, hard),
+    sized: (o) => whose(o).sized(o),
+  };
 
   // ---------- dust ----------
   const dustU = { uEye: { value: new V3() }, uSlip: { value: new V3() }, uVel: { value: new V3() }, uBox: { value: 150 }, uThin: { value: 0.001 }, uAspect: { value: 1 }, uGain: { value: 0.6 } };
@@ -1692,7 +1701,7 @@ export function createSpace(canvas, { low = false } = {}) {
     if (S.relics) relics.step(dt, Object.assign(S.relics, { eye: camera.position, aspect: camera.aspect, h: size.h }));
     if (S.lead) lead.step(dt, Object.assign(S.lead, { eye: camera.position, aspect: camera.aspect, h: size.h }));
     if (S.nova) nova.step(dt, S.nova, camera, size.h);
-    if (S.arena) arena.step(dt, Object.assign(S.arena, { eye: camera.position, aspect: camera.aspect, h: size.h }));
+    if (S.arena) { arena.step(dt, Object.assign(S.arena, { eye: camera.position, aspect: camera.aspect, h: size.h })); giants.step(dt, S.arena); }
     shots.step(dt, { aspect: camera.aspect, h: size.h });
 
     dustU.uEye.value.copy(camera.position);
@@ -1795,7 +1804,7 @@ export function createSpace(canvas, { low = false } = {}) {
   const whole = ready.then(() => make(0));
 
   return {
-    renderer, scene, deck, showDeck, strip, seal, camera, worlds, bodies, places, kit, rocks, field, shots, far, relics, lead, nova, track, weather, arena, inlay, overlay, passage, ready, whole, resize, render, clearRoad, clearView, layHoops, lightHoop, showRoad,
+    renderer, scene, deck, showDeck, strip, seal, camera, worlds, bodies, places, kit, rocks, field, shots, far, relics, lead, nova, track, weather, arena, giants, inlay, overlay, passage, ready, whole, resize, render, clearRoad, clearView, layHoops, lightHoop, showRoad,
     sun, clock: time,
     get time() { return time.value; },
     get left() { return left; },

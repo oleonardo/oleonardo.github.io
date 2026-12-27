@@ -343,7 +343,7 @@ export function createDuel({ space, host, hear, on }) {
     life.U.uHot.value = 0.3 + H.gain;
     if (life.helm) life.helm.rotation.set(-0.06 + 0.05 * Math.sin(clock.value * 1.1) + 0.25 * H.shake * Math.sin(clock.value * 60), 0.32 + 0.16 * Math.sin(clock.value * 0.8), 0.16 * H.shake * Math.sin(clock.value * 47));
     life.fresh = true;
-    const w1 = G.state === 'won' ? '' : G.state === 'open' ? 'Prepare-se' : G.none && G.wave >= 0 ? 'Sem melhorias' : G.waves[G.wave] && G.waves[G.wave][0] === 'boss' ? 'Onda final' : G.state === 'rest' ? `Onda ${G.wave + 1} vencida` : G.wave >= 0 ? `Onda ${G.wave + 1} de ${G.waves.length}` : '', w2 = G.link > 0 ? `${G.link} ${G.link === 1 ? 'retransmissor' : 'retransmissores'}` : G.state === 'fight' || G.state === 'boss' ? `${G.left} ${G.left === 1 ? 'inimigo' : 'inimigos'}` : '';
+    const w1 = G.title ? G.title[0] : G.state === 'won' ? '' : G.state === 'open' ? 'Prepare-se' : G.none && G.wave >= 0 ? 'Sem melhorias' : G.waves[G.wave] && G.waves[G.wave][0] === 'boss' ? 'Onda final' : G.state === 'rest' ? `Onda ${G.wave + 1} vencida` : G.wave >= 0 ? `Onda ${G.wave + 1} de ${G.waves.length}` : '', w2 = G.title ? '' : G.link > 0 ? `${G.link} ${G.link === 1 ? 'retransmissor' : 'retransmissores'}` : G.state === 'fight' || G.state === 'boss' ? `${G.left} ${G.left === 1 ? 'inimigo' : 'inimigos'}` : '';
     if (w1 + w2 !== H.wave) { H.wave = w1 + w2; waveB.textContent = w1; waveS.textContent = w2; }
     // the one they answer to
     const B = G.boss, up = B && B.mode !== 'rise' && G.state === 'boss' ? 1 : 0;
@@ -353,7 +353,7 @@ export function createDuel({ space, host, hear, on }) {
       const l = (B.hp / B.max) * M;
       H.boss += (l - H.boss) * damp(22, dt);
       H.bossTrail = l > H.bossTrail ? l : H.bossTrail + (l - H.bossTrail) * damp(2.6, dt);
-      const say = B.bare > 0.05 ? 'Núcleo exposto: atire!' : B.load > 0.02 && B.act ? { fan: 'Rajada', beam: 'Raio', ring: 'Pulso', ram: 'Investida', blades: 'Lâminas', shock: 'Onda de choque', cross: 'Tesoura' }[B.act] : G.link > 0 ? I.touch || (box.boss && box.boss.width < 340) ? 'Protegido' : 'Protegido: destrua os retransmissores' : '';
+      const say = B.giant ? { bite: 'Mordida', beam: 'Raio' }[B.act] || 'Invulnerável' : B.bare > 0.05 ? 'Núcleo exposto: atire!' : B.load > 0.02 && B.act ? { fan: 'Rajada', beam: 'Raio', ring: 'Pulso', ram: 'Investida', blades: 'Lâminas', shock: 'Onda de choque', cross: 'Tesoura' }[B.act] : G.link > 0 ? I.touch || (box.boss && box.boss.width < 340) ? 'Protegido' : 'Protegido: destrua os retransmissores' : '';
       if (say !== H.act) { H.act = say; bossI.textContent = say; bossEl.classList.toggle('is-bare', B.bare > 0); }
     } else H.boss = H.bossTrail = M;
     bossU.uFill.value = H.boss;
@@ -396,7 +396,7 @@ export function createDuel({ space, host, hear, on }) {
       I.project(f.p, p3);
       const x = (p3.x * 0.5 + 0.5) * I.w, y = (0.5 - p3.y * 0.5) * I.h, r = (f.K.tall * 0.62 * I.h * 0.5) / I.tan / Math.max(1, p3.z), k = T.k * seenK, load = f.load > 0.01 ? f.load : 0;
       if (p3.z > 1 && x > 8 && x < I.w - 8 && y > 30 && y < I.h - 8) {
-        if (f.kind === 'boss') { if (load > 0.01) put(5, x, y, r * 1.5 + 40, r * (1.35 - 0.35 * load), load, 0, RED, k * 0.9); continue; }
+        if (f.kind === 'boss') { const r9 = f.giant ? clamp(r, 40, cy * 0.5) : r; if (load > 0.01) put(5, x, y, r9 * 1.5 + 40, r9 * (1.35 - 0.35 * load), load, 0, RED, k * 0.9); continue; }
         const s = clamp(r, 15, 120), mine = f === I.lock, bare = f.mode === 'spent' ? 1 : 0;
         put(0, x, y, s + 4, s, Math.max(6, s * 0.34), mine || bare ? 1.0 : 0.75, bare ? HOT : RED, k * (mine || bare ? 1 : 0.72));
         // (the one he holds in his sight: a second frame closes in on it till it is known, and stays)
@@ -493,5 +493,13 @@ export function createDuel({ space, host, hear, on }) {
       space.inlay(P);
     }
   }
-  return { el, step, paint, call, hush, tip, busy, streak, felled, dark, end, blow, landed, gained, get k() { return H.k; }, dbg: { H, life, boss, box } };
+  // (whose place it is: the zone's, or nobody's at all)
+  const names = [bossEl.querySelector('span'), $('.duel-exit')].map((n) => [n, n.innerHTML]);
+  function as(wild) {
+    el.setAttribute('aria-label', wild ? 'Fora do mapa' : 'Zona sem controle');
+    names[0][0].innerHTML = wild || names[0][1];
+    names[1][0].innerHTML = wild ? 'Voltar <kbd>Esc</kbd>' : names[1][1];
+    box.t = 0;
+  }
+  return { el, as, step, paint, call, hush, tip, busy, streak, felled, dark, end, blow, landed, gained, get k() { return H.k; }, dbg: { H, life, boss, box } };
 }

@@ -6980,7 +6980,8 @@ html.is-detail:has(.is-air[open]) .avatar-stage:not(.is-over) {
   transition: transform 0.5s var(--ease-out), opacity 0.3s ease, visibility 0s linear 0.5s;
 }
 
-.is-duel :is(.marks, .free-bar, .land-btn, .gift, .dock) {
+.is-duel:not(.is-wild) .marks,
+.is-duel :is(.free-bar, .land-btn, .gift, .dock) {
   opacity: 0 !important;
   visibility: hidden !important;
   pointer-events: none !important;

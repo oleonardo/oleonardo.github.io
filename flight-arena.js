@@ -29,7 +29,7 @@ const PACK = ['hunter', 'scout', 'hunter', 'guard']; // (who comes for him, if h
 // ---------------------------------------------------------------------------
 // Light, drawn: their jets, their shots, the line they aim along, the beam; and a glow
 // ---------------------------------------------------------------------------
-const GLOW_VS = `
+export const GLOW_VS = `
 attribute vec4 aA; // its tail; what it is (0 a jet, 1 a shot, 2 a line, 3 the beam, 4 a glow)
 attribute vec4 aB; // its head; how wide
 attribute vec4 aC; // its colour; how bright
@@ -43,7 +43,7 @@ void main() {
   streak(aA.xyz, aB.xyz, aB.w);
 }
 `;
-const GLOW_FS = `
+export const GLOW_FS = `
 uniform float uTime;
 varying vec2 vU;
 varying vec4 vC;

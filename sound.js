@@ -118,6 +118,11 @@
       'foe-down': { file: 'signal', gain: 0.24, cool: 0.05, rate: 1.0, with: [{ id: 'land', gain: 0.46, rate: 0.62 }, { id: 'relic', gain: 0.12, rate: 1.7, late: 0.03 }] }, // (one less: low, and a bright note on it)
       'foe-die': { file: 'rock-break', gain: 0.48, cool: 0.1, rate: 0.9, vary: 0.05, with: [{ id: 'zap', gain: 0.24, rate: 0.7 }, { id: 'jet-off', gain: 0.3, rate: 0.8, late: 0.05 }, { id: 'stunt-impact', gain: 0.24, rate: 0.9 }] },
       'foe-by': { file: 'fly-by', gain: 0.26, cool: 0.3, rate: 1.55, vary: 0.10 },
+      // (the two past the edge of the map, flight-wild.js: as large as worlds, and heard from as far)
+      'giant-roar': { file: 'thunder', gain: 0.62, cool: 1.5, rate: 0.36, with: [{ id: 'portal-out', gain: 0.5, rate: 0.3 }, { id: 'palm-brake', gain: 0.4, rate: 0.32, late: 0.08 }, { id: 'transmit', gain: 0.24, rate: 0.36, late: 0.2 }] },
+      'giant-tell': { file: 'transmit', gain: 0.42, cool: 0.6, rate: 0.38, with: [{ id: 'palm-brake', gain: 0.34, rate: 0.42 }, { id: 'thunder', gain: 0.26, rate: 0.5, late: 0.15 }] },
+      'giant-snap': { file: 'stunt-impact', gain: 0.6, cool: 0.3, rate: 0.5, with: [{ id: 'rock-break', gain: 0.4, rate: 0.5 }, { id: 'land', gain: 0.5, rate: 0.45, late: 0.03 }] },
+      'giant-gun': { file: 'thunder', gain: 0.3, cool: 0.09, rate: 1.25, vary: 0.08, with: [{ id: 'land', gain: 0.4, rate: 0.7 }] },
       hurt: { file: 'stunt-impact', gain: 0.46, cool: 0.12, rate: 1.2, vary: 0.06, with: [{ id: 'zap', gain: 0.26, rate: 0.8 }] },
       'low-life': { file: 'land', gain: 0.4, cool: 0.4, rate: 0.62, with: [{ id: 'land', gain: 0.28, rate: 0.56, late: 0.17 }] },
       'phones-gather': { gain: 0.3, cool: 0.5, edge: true },

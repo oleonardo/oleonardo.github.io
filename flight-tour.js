@@ -63,6 +63,7 @@ export function createTour({ M, ship, home, sfx, soft, say }) {
     pass(M.gate.c, b.clone().multiplyScalar(250).addScaledVector(UP, 26).addScaledVector(c, -44), b.clone().multiplyScalar(186).addScaledVector(UP, 16).addScaledVector(c, -26), v(0, 0, 0), v(0, 4, 0), { name: 'Portal', say: 'Do outro lado, a área de AI Governada.' });
     const A = M.arena;
     pass(A.c, v(420, 330, A.r + 1850), v(340, 280, A.r + 1500), v(0, 0, 0), v(0, 0, 0), { T: 2.4, side: 0.15, name: A.name, say: 'O desafio final. Sem melhorias, o robô não aguenta.' });
+    if (M.wild) pass(M.wild, v(-560, 330, 1500), v(-430, 250, 1230), v(0, 0, 0), v(60, 0, 0), { T: 2.6, side: 0.12, on: 150, name: 'Fora do mapa', say: 'Duas máquinas em guerra. Daqui em diante, por sua conta e risco.' });
     pass(ship.p, by(-31, 6, 6), by(-20, 3, 3), by(0, 1.6, 0.4), by(0, 1.6, 0.4), { T: 1.5, side: 0, name: 'Agora é com você', say: soft ? 'Arraste para guiar o robô.' : '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> voa, <kbd>Mouse</kbd> aponta o caminho.' });
     let t = X;
     for (const S of L) { S.t = t; t += S.T + X; }

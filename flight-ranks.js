@@ -77,7 +77,9 @@ const plate = (fn) => (px, y, z) => { const x = px - MX; return fn(Math.abs(x), 
 // little boxes, and a few looks round in that.
 const LOOKS = Array.from({ length: 22 }, (_, i) => { const y = 1 - (2 * (i + 0.5)) / 22, a = i * 2.399963, r = Math.sqrt(1 - y * y); return [Math.cos(a) * r, y, Math.sin(a) * r]; });
 const STEPS = [[1.6, 1], [2.8, 0.85], [4.4, 0.62], [6.6, 0.38], [9.5, 0.18]];
-export function occlude(list, size = 0.0125) {
+// (shade: the same, a little at a time, for what is made while he flies)
+export function occlude(list, size) { for (const _ of shade(list, size)); }
+export function* shade(list, size = 0.0125) {
   const lo = new V3(9, 9, 9), hi = new V3(-9, -9, -9), v = new V3(), a = new V3(), b = new V3(), c = new V3();
   for (const [g, o] of list) { if (!g.boundingBox) g.computeBoundingBox(); lo.min(v.copy(g.boundingBox.min).add(o)); hi.max(v.copy(g.boundingBox.max).add(o)); }
   lo.addScalar(-2 * size);
@@ -87,6 +89,7 @@ export function occlude(list, size = 0.0125) {
     if (!own) continue;
     const p = g.attributes.position, ix = g.index;
     for (let i = 0; i < ix.count; i += 3) {
+      if (i % 1536 === 1533) yield;
       a.fromBufferAttribute(p, ix.getX(i)).add(o); b.fromBufferAttribute(p, ix.getX(i + 1)).add(o); c.fromBufferAttribute(p, ix.getX(i + 2)).add(o);
       const n = Math.min(24, 1 + Math.ceil(Math.max(a.distanceTo(b), b.distanceTo(c), c.distanceTo(a)) / size));
       for (let s = 0; s <= n; s++) for (let t = 0; t <= n - s; t++) { const u = s / n, w = t / n, q = 1 - u - w, j = cell(a.x * q + b.x * u + c.x * w, a.y * q + b.y * u + c.y * w, a.z * q + b.z * u + c.z * w); if (j >= 0) full[j] = 1; }
@@ -95,6 +98,7 @@ export function occlude(list, size = 0.0125) {
   for (const [g, o] of list) {
     const p = g.attributes.position, B = g.attributes.aN, X = g.attributes.aX;
     for (let i = 0; i < p.count; i++) {
+      if (i % 512 === 511) yield;
       let nX = B.getX(i), nY = B.getY(i);
       const nZ = 1 - Math.abs(nX) - Math.abs(nY);
       if (nZ < 0) [nX, nY] = [(1 - Math.abs(nY)) * (nX >= 0 ? 1 : -1), (1 - Math.abs(nX)) * (nY >= 0 ? 1 : -1)];
