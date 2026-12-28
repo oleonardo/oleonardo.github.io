@@ -25,7 +25,7 @@ jobs:
   deploy:
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.second.outputs.page_url || steps.third.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -40,6 +40,29 @@ jobs:
           # Upload entire repository
           path: '.'
 
+      # GitHub sometimes takes a moment to list the artifact it has just stored ("Found 0
+      # artifact(s)"), and the deploy fails for that alone. So it waits and tries again, up to
+      # three times; if the last one fails too, the run fails.
       - name: Deploy to GitHub Pages
         id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+
+      - name: Wait before the second try
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 15
+
+      - name: Deploy to GitHub Pages (second try)
+        id: second
+        if: steps.deployment.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+
+      - name: Wait before the last try
+        if: steps.second.outcome == 'failure'
+        run: sleep 60
+
+      - name: Deploy to GitHub Pages (last try)
+        id: third
+        if: steps.second.outcome == 'failure'
         uses: actions/deploy-pages@v4
