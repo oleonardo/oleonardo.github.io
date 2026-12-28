@@ -899,13 +899,11 @@ export function createObjects({ space, voyage, view, low }) {
       M.on += ((show ? 1 : 0) - M.on) * damp(show ? 9 : 16, dt);
       // (it closes on the world it has come to)
       M.k += ((o.is ? 1 : 0) - M.k) * damp(6, dt);
-      // (and lights under the mouse: there is no cursor to say that it can be clicked)
-      M.hot = (M.hot || 0) + ((o.under && live ? 1 : 0) - (M.hot || 0)) * damp(14, dt);
       const vis = show && M.on > 0.01;
       M.frame.visible = vis && !o.out;
       M.dart.visible = vis && !!o.out;
       if (!vis) continue;
-      const lit = Math.max(0.16 + 0.84 * M.k, M.hot);
+      const lit = 0.16 + 0.84 * M.k;
       if (o.out) {
         const quiet = o.aside || o.dim, w = quiet ? 21 : 27;
         if (o.next) {
@@ -926,7 +924,7 @@ export function createObjects({ space, voyage, view, low }) {
         continue;
       }
       const gate = o.i === -1, open = 1 + 0.45 * (1 - M.on) + 0.10 * Math.sin(Math.PI * M.k), s = o.s * open * (gate ? 0.80 : 1);
-      stand1(M.frame, o.mx, o.my, (gate ? Math.PI / 4 : 0) + 0.5 * (1 - M.on), M.on * (o.aside ? 0.5 : 0.80 + 0.20 * M.k), o.next ? 0.62 + 0.30 * call1 + 0.4 * M.hot : o.aside ? 0.06 + 0.9 * M.hot : gate || o.foe ? 0.7 + 0.3 * M.hot : lit, o.next ? 0.10 + 0.3 * M.hot : Math.max(0.5 * M.k, 0.4 * M.hot), o.foe);
+      stand1(M.frame, o.mx, o.my, (gate ? Math.PI / 4 : 0) + 0.5 * (1 - M.on), M.on * (o.aside ? 0.5 : 0.80 + 0.20 * M.k), o.next ? 0.62 + 0.30 * call1 : o.aside ? 0.06 : gate || o.foe ? 0.7 : lit, o.next ? 0.10 : 0.5 * M.k, o.foe);
       const unit = Math.min(s * 0.48, o.next ? 28 : o.aside ? 13 : mix(17, 34, M.k));
       sized(M.frame, s * u, s * u, unit * u);
     }

@@ -9,7 +9,7 @@
 // this with the page: how far along the voyage the scroll is, which world it has got to.
 //
 // It is a game, and the visitor is who flies, always: from any area of the page whatever is
-// done takes the guide off (the mouse or a finger held down, WASD, the arrows), and there is
+// done takes the guide off (WASD, the arrows, a finger held down), and there is
 // the whole of the space to fly in (flight-free.js: its places). The page waits, and is there
 // again where the flight lands: at a place come to. The wheel, a flick or the space bar say
 // "on", or "back": the guide is flown to the next place along the road of the voyage (drive),
@@ -586,7 +586,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   //   live, a: whether the mouse has the sight, and how far; went: how far it was moved, for that;
   //   at: when it last was, anywhere
   const yoke = { has: false, x: 0, y: 0, on: false, k: 0, live: false, a: 0, went: 0, at: -9, far: 0, still: 9, over: false, free: false, level: 9, rx: 0, ry: 0, tx: 0, ty: 0, carve: 0, used: 0, told: 0, lost: 0, off: 0, against: 0, dir: new V3() };
-  let hold = null; // the pointer held down: { x, y, id }; a finger: { touch, x0, y0: where its stick is }
+  let hold = null; // the finger held down: { x, y, id, touch, x0, y0: where its stick is }
   let soft = false; // flown by touch
   const stick = { x: 0, y: 0 };
   // (game: it is one, here; long: the place the page is at is longer than the screen, and
@@ -1226,14 +1226,14 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     Y.far *= 1 - damp(1.2, dt);
     if (soft || !Y.has || !(go || ship.speed > 34)) { Y.on = false; Y.far = 0; } else if (!Y.on) Y.on = Y.far > 16; else if (Y.still > (rx || ry ? 0.5 : Y.off > 0.1 ? 4 : 1e9)) { Y.on = false; Y.far = 0; }
     if (Y.on && !ry) { Y.free = true; Y.used += dt; }
-    const to = hold && !hold.touch ? 1 : Y.on && !Y.over && !course && !weather.taking && !relics.taking && Math.abs(evo.turn) < 0.05 && nova.k < 0.02 ? (1 - clamp01(brk.k)) * (go ? 1 : ramp(ship.speed, 14, 60)) : 0;
+    const to = Y.on && !Y.over && !course && !weather.taking && !relics.taking && Math.abs(evo.turn) < 0.05 && nova.k < 0.02 ? (1 - clamp01(brk.k)) * (go ? 1 : ramp(ship.speed, 14, 60)) : 0;
     Y.k += (to - Y.k) * damp(to > Y.k ? 8 : 6, dt);
     if (Y.k < 1e-3) Y.k = 0;
     // (the sight is the mouse's from when that is moved, whether or not it steers: braking, or
     // stopped; and the nose's again once the keys fly and it only lies there)
     Y.went *= 1 - damp(1.2, dt);
     if (soft || !Y.has) Y.live = false; else if (Y.went > 10) Y.live = true; else if (go && !Y.on && Y.still > 0.5) Y.live = false;
-    Y.a += ((hold ? !hold.touch : Y.live && !Y.over) - Y.a) * damp(14, dt);
+    Y.a += ((Y.live && !Y.over && !hold) - Y.a) * damp(14, dt);
     if (Y.a < 1e-3) Y.a = 0;
   }
   function stepHand(dt) {
@@ -1248,7 +1248,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       mx += stick.x;
       my += stick.y;
     } else if (Y.k > 0) {
-      const x = hold ? hold.x : Y.x, y = hold ? hold.y : Y.y;
+      const x = Y.x, y = Y.y;
       if (pass) {
         mx += clamp((x / view.w) * 2.8 - 1.4, -1, 1) * Y.k;
         my -= clamp((y / view.h) * 2.8 - 1.4, -1, 1) * Y.k;
@@ -1826,7 +1826,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // (how far it is the mouse that says where)
   const pointed = () => Math.max(gaze.k, yoke.k, yoke.a);
   // (where it would fire: ahead of its nose; or, looking round, at what it looks at)
-  const heading = (o) => { aim(ship.yaw, ship.pitch, o); const k = pointed(); return k > 1e-3 ? o.lerp(Math.max(yoke.k, yoke.a) >= gaze.k ? into(hold ? hold.x : yoke.x, hold ? hold.y : yoke.y, 700, u1).sub(ship.p).normalize() : into(gaze.x, gaze.y, 700, u1).sub(ship.p).normalize(), clamp01(k)).normalize() : o; };
+  const heading = (o) => { aim(ship.yaw, ship.pitch, o); const k = pointed(); return k > 1e-3 ? o.lerp(Math.max(yoke.k, yoke.a) >= gaze.k ? into(yoke.x, yoke.y, 700, u1).sub(ship.p).normalize() : into(gaze.x, gaze.y, 700, u1).sub(ship.p).normalize(), clamp01(k)).normalize() : o; };
   function seek(dt) {
     if (gun.point) into(gun.point.x, gun.point.y, 700, way1).sub(ship.p).normalize(); else heading(way1);
     // (the search: it knows what is meant from farther off)
@@ -2070,7 +2070,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   function let1(who) {
     if (!nova.by.delete(who) || nova.by.size) return;
     nova.let = clock;
-    if (nova.held <= NOVA.tap) { if (who === 'mouse' && mode === 'hand') trigger(null, 1); } else if (nova.k >= NOVA.fit) burst();
+    if (nova.held <= NOVA.tap) { if (who === 'right' && mode === 'hand') trigger(null, 1); } else if (nova.k >= NOVA.fit) burst();
     nova.held = 0;
   }
   function burst() {
@@ -2113,8 +2113,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     }
     if (N.by.size) {
       N.held += real;
-      // (held at rest on the page, it takes off for it, and goes back down after)
-      if (N.held > NOVA.tap && mode !== 'hand') { if (takeOff()) gun.still = true; else { N.by.clear(); N.held = 0; } }
+      // (it is loaded in the air only: that is no way to take off)
+      if (N.held > NOVA.tap && mode !== 'hand') { N.by.clear(); N.held = 0; }
     }
     const holds = N.by.size > 0 && N.held > NOVA.tap && by, on = holds && N.rest <= 0 && N.stop <= 0;
     if (holds && !on && N.stop <= 0 && !N.asked && N.go > 1) {
@@ -3732,7 +3732,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     o.off = o.i <= -2;
     o.far = o.el.querySelector('small');
     o.tag = o.el.querySelector('.mark-tag');
-    hear(o.el, 'click', () => { if (fight.on) return; if (o.zone) { if (!held && mode === 'hand') { stepZone(); land(zone1); } return; } if (!held && o.relic && o.relic.special && mode === 'hand' && line1.open) { land(line1); return; } if (held || o.relic) return; if (mode === 'hand') visit(o.place || chart.at(6)); else if (o.i === -1) { if (api.onGate) api.onGate(); } else if (o.i >= 0) ask(o.i); });
+    hear(o.el, 'click', (e) => { const spent = held && e.detail > 0; if (fight.on) return; if (o.zone) { if (!spent && mode === 'hand') { stepZone(); land(zone1); } return; } if (!spent && o.relic && o.relic.special && mode === 'hand' && line1.open) { land(line1); return; } if (spent || o.relic) return; if (mode === 'hand') visit(o.place || chart.at(6)); else if (o.i === -1) { if (api.onGate) api.onGate(); } else if (o.i >= 0) ask(o.i); });
     marks.append(o.el);
     return o;
   });
@@ -4061,12 +4061,12 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     const mouse = '<kbd>Mouse</kbd>', upDown = '<kbd>↑</kbd><kbd>↓</kbd>', steer = `${WASD} + ${mouse} ou ${upDown}`, steer1 = `${WASD} + ${mouse}`;
     const how = [`${WASD} voa · ${mouse} ou ${upDown} sobe e desce`, `${steer1} para pilotar`, `${WASD} para pilotar`, WASD];
     const byHand = (last) => {
-      const fire = '<kbd>Espaço</kbd> atira', fast = '<kbd>Shift</kbd> turbo', down = `<kbd>E</kbd> ${aid.o && aid.o.line ? aid.o.key : 'pousa'}`, more = got('thrust') ? ['<kbd>Q</kbd> impulso'] : [];
+      const fire = '<kbd>Clique</kbd> atira', fire2 = '<kbd>Clique</kbd> ou <kbd>Espaço</kbd> atira', fast = '<kbd>Shift</kbd> turbo', down = `<kbd>E</kbd> ${aid.o && aid.o.line ? aid.o.key : 'pousa'}`, more = got('thrust') ? ['<kbd>Q</kbd> impulso'] : [];
       if (got('core')) {
         const core = 'segure <kbd>Botão direito</kbd> super ataque', core1 = '<kbd>Botão direito</kbd> super ataque';
-        return [[steer, fire, core, fast, ...more, down], [steer, fire, core1, fast, ...more, down], [steer, fire, core1, fast, down], [steer, fire, core1, down], [steer1, fire, core1, down], [steer1, fire, down], [steer1, down], [how[1]], [how[2]]].map((q) => q.join(' · '));
+        return [[steer, fire2, core, fast, ...more, down], [steer, fire, core, fast, ...more, down], [steer, fire, core1, fast, ...more, down], [steer, fire, core1, fast, down], [steer, fire, core1, down], [steer1, fire, core1, down], [steer1, fire, down], [steer1, down], [how[1]], [how[2]]].map((q) => q.join(' · '));
       }
-      return [[steer, fire, fast, ...more, down, last], [steer, fire, fast, ...more, down], [steer, fire, fast, down], [steer, fire, down], [steer1, fire, down], [steer1, down], [how[1]], [how[2]]].map((q) => q.join(' · '));
+      return [[steer, fire2, fast, ...more, down, last], [steer, fire, fast, ...more, down, last], [steer, fire, fast, ...more, down], [steer, fire, fast, down], [steer, fire, down], [steer1, fire, down], [steer1, down], [how[1]], [how[2]]].map((q) => q.join(' · '));
     };
     const line = fight.on || shownRound() ? '' : nova.k > 0.03 && mode === 'hand' ? (nova.full ? 'Tudo pronto: solte quando decidir' : `${PHASES[Math.max(0, nova.phase)]}: fase ${Math.max(0, nova.phase) + 1} de 3, continue segurando`) : note ? note.t : mode === 'hand'
       ? course ? `Rota: ${course.to.name} · ${touch ? 'arraste para pilotar' : 'role para acelerar'}`
@@ -4256,7 +4256,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // the sight: what is about to be shot at, or, with nothing there, where it would go
     // (with the mouse it is where that points, and there is no other cursor: but over a key of the
     // page's, that has the cursor there, and there is no sight)
-    const mine = pointed(), aimOn = mode === 'hand' && (fight.on ? !fight.down && !fight.free && !loading() : !shown) && !(yoke.over && !hold && mine > 0.5) ? 1 : 0;
+    const mine = pointed(), aimOn = mode === 'hand' && (fight.on ? !fight.down && !fight.free && !loading() : !shown) && !(yoke.over && mine > 0.5) ? 1 : 0;
     if (aimOn !== sight.k) { sight.k = aimOn; sight.classList.toggle('is-on', !!aimOn); }
     if (aimOn) {
       heading(F);
@@ -4632,7 +4632,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (fight.on) stepReap(dt); else guide.slash = 0;
     fight.duel.step(dt, D9);
   }
-  const tips = () => (coarse.matches ? ['Arraste para voar', 'botões para atirar e esquivar', ...(got('core') ? ['segure o núcleo'] : [])] : ['<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> voa', '<kbd>Espaço</kbd> atira', '<kbd>Shift</kbd> turbo', '<kbd>Q</kbd><kbd>E</kbd> esquiva', ...(got('core') ? ['segure <kbd>Botão direito</kbd> super ataque'] : [])]).join(' · ');
+  const tips = () => (coarse.matches ? ['Arraste para voar', 'botões para atirar e esquivar', ...(got('core') ? ['segure o núcleo'] : [])] : ['<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> voa', '<kbd>Clique</kbd> ou <kbd>Espaço</kbd> atira', '<kbd>Shift</kbd> turbo', '<kbd>Q</kbd><kbd>E</kbd> esquiva', ...(got('core') ? ['segure <kbd>Botão direito</kbd> super ataque'] : [])]).join(' · ');
   Object.assign(arena.on, {
     start() {
       const n = carried();
@@ -4786,9 +4786,13 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     for (const k of Object.keys(key)) key[k] = 0;
     gun.by.clear();
     nova.by.clear();
+    grips.clear();
     hold = null;
     document.documentElement.classList.remove('is-held');
   }
+  // The mouse's keys only shoot: what flies it is WASD (and the arrows), and never they. Held, they
+  // go on; the right one, with a core to load, loads that. (which of them are down: as whom)
+  const grips = new Map();
   const KEYS = { KeyW: 'go', KeyA: 'left', KeyD: 'right', KeyS: 'brake', ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', ShiftLeft: 'boost', ShiftRight: 'boost' };
   const typing = (t) => t && t.closest && t.closest('input, textarea, select, [contenteditable]');
   hear(window, 'keydown', (e) => {
@@ -4840,16 +4844,17 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   hear(document, 'pointerdown', (e) => {
     const touch = e.pointerType !== 'mouse';
     if (shownRound()) { if (e.button === 0 && !(e.target.closest && e.target.closest('.tour-skip'))) tour.ask(); return; }
-    if (e.button !== 0 || !free() || (touch && !pilot && !game)) return;
-    // (on a world's marker too: held, it is the stick; clicked, it is that world)
+    if (!touch) { held = false; return; } // (its keys: see grips)
+    if (e.button !== 0 || !free() || (!pilot && !game)) return;
+    // (on a world's marker too: held, it is the stick; tapped, it is that world)
     if (!e.target.closest || e.target.closest(mode === 'hand' ? USES : game ? FORMS : READS)) return;
     // (the other thumb, with one on the stick)
-    if (touch && hold && hold.touch && e.pointerId !== hold.id && mode === 'hand') { gun.finger = e.pointerId; trigger('finger'); return; }
+    if (hold && e.pointerId !== hold.id && mode === 'hand') { gun.finger = e.pointerId; trigger('finger'); return; }
     held = false;
-    press = { x: e.clientX, y: e.clientY, id: e.pointerId, t: performance.now(), rest: touch && !pilot, off: false, touch, far: 0 };
+    press = { x: e.clientX, y: e.clientY, id: e.pointerId, t: performance.now(), rest: !pilot, off: false, touch, far: 0 };
     // (a click is not a hold: it takes a moment, or a move. Nor is a flick, app.js: from rest
     // a finger has to stay)
-    press.timer = setTimeout(grab, pilot ? 0 : touch ? 240 : 130);
+    press.timer = setTimeout(grab, pilot ? 0 : 240);
   });
   function grab() {
     if (!press || !free()) return;
@@ -4860,15 +4865,18 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (!takeOff()) { hold = null; return; }
     document.documentElement.classList.add('is-held');
   }
-  // (a hold on the page marks no text)
-  hear(document, 'selectstart', (e) => { if (press || hold) e.preventDefault(); });
+  // (a hold on the page marks no text; nor does the mouse, drawn over the space: but in a field)
+  hear(document, 'selectstart', (e) => {
+    const n = e.target && (e.target.closest ? e.target : e.target.parentElement);
+    if (press || hold || grips.size || (game && !coarse.matches && !(n && n.closest(FORMS)))) e.preventDefault();
+  });
   if (!coarse.matches) {
     hear(window, 'pointermove', seenAt, { passive: true });
     hear(document.documentElement, 'mouseleave', () => { gaze.has = gaze.live = yoke.has = false; });
     hear(window, 'pointermove', (e) => {
       if (e.pointerType === 'touch') return;
       const Y = yoke, d = Y.has ? Math.hypot(e.clientX - Y.x, e.clientY - Y.y) : 0;
-      Object.assign(Y, { has: true, x: e.clientX, y: e.clientY, over: !!(e.target.closest && e.target.closest(`${USES}, .topbar`)) });
+      Object.assign(Y, { has: true, x: e.clientX, y: e.clientY, over: !grips.size && !!(e.target.closest && e.target.closest(`${USES}, .topbar`)) });
       if (d >= 0.5) Y.at = clock;
       if (mode !== 'hand' || d < 0.5) return;
       Y.far += d;
@@ -4878,10 +4886,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // (and what comes up under it, or goes from there, with the mouse lying still)
     hear(document, 'pointerover', (e) => {
       if (e.pointerType === 'touch') return;
-      const on = (list) => (e.target.closest ? e.target.closest(list) : null), m = on('.mark');
-      yoke.over = !!on(`${USES}, .topbar`);
-      // (a place's mark, that a click flies to: it lights)
-      for (const o of marked) o.under = o.el === m;
+      yoke.over = !grips.size && !!(e.target.closest && e.target.closest(`${USES}, .topbar`));
     }, { passive: true });
   }
   hear(window, 'pointermove', (e) => {
@@ -4899,24 +4904,35 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   if (coarse.matches) document.addEventListener('touchmove', (e) => { if (hold && e.cancelable) e.preventDefault(); }, { passive: false });
   const drop = (e) => {
     if (e.pointerId === gun.finger) { gun.finger = null; letOff('finger'); return; }
-    // (one that only taps, or clicks, in the air: that is what to shoot at)
-    const shoots = (o) => { if (mode === 'hand' && !o.key && e.type === 'pointerup' && !(e.target.closest && e.target.closest('.mark'))) trigger(null, o.touch ? 3 : 1, o.touch || pointed() > 0.5 ? { x: e.clientX, y: e.clientY } : null); };
+    // (one that only taps, in the air: that is what to shoot at)
+    const shoots = (o) => { if (mode === 'hand' && !o.key && e.type === 'pointerup' && !(e.target.closest && e.target.closest('.mark'))) trigger(null, 3, { x: e.clientX, y: e.clientY }); };
     if (press && e.pointerId === press.id) { clearTimeout(press.timer); if (!press.off && performance.now() - press.t < 280) shoots(press); press = null; }
     // (a finger that only taps, in the air: on a place's mark, that is where it is to fly)
-    if (hold && e.pointerId === hold.id) { const tap = !hold.took && hold.far < 10 && performance.now() - hold.t < 280; if (hold.touch && tap) held = false; if (tap) shoots(hold); hold = null; document.documentElement.classList.remove('is-held'); }
+    if (hold && e.pointerId === hold.id) { const tap = !hold.took && hold.far < 10 && performance.now() - hold.t < 280; if (tap) held = false; if (tap) shoots(hold); hold = null; document.documentElement.classList.remove('is-held'); }
   };
   hear(window, 'pointerup', drop);
   hear(window, 'pointercancel', drop);
-  // (the mouse steers with one button and fires with the other)
-  // (and with a core to load, that is what it is held for: clicked it is a shot, as ever. On the
-  // page too, on nothing in particular: there what is written keeps its own menu)
+  // The mouse's keys (grips). On the page they are the page's.
   hear(document, 'mousedown', (e) => {
-    if (e.button !== 2 || !free() || coarse.matches) return;
-    const on = (list) => e.target.closest && e.target.closest(list);
-    if (mode === 'hand') { if (!on(USES) && !prime('mouse')) trigger('mouse'); } else if (game && !on(`${FORMS}, h1, h2, h3, p, li, article, .tl-card, .work-head`)) prime('mouse');
+    // (with Ctrl it is the right one, as a Mac has it)
+    const right = e.button === 2 || (e.button === 0 && e.ctrlKey);
+    if ((e.button !== 0 && !right) || coarse.matches || !free() || !fires() || (e.target.closest && e.target.closest(USES))) return;
+    const who = right ? 'right' : 'left';
+    held = true; // (and it is no click on a place's mark, either)
+    grips.set(e.button, who);
+    document.documentElement.classList.add('is-held');
+    // (clicked, with a core, it is a shot as ever: let1)
+    if (!right || mode !== 'hand' || !prime(who)) trigger(who);
   });
-  hear(window, 'mouseup', (e) => { if (e.button === 2) { letOff('mouse'); let1('mouse'); } });
-  hear(document, 'contextmenu', (e) => { if (mode === 'hand' || nova.by.size || clock - nova.let < 0.4) e.preventDefault(); });
+  hear(window, 'mouseup', (e) => {
+    const who = grips.get(e.button);
+    if (!who) return;
+    grips.delete(e.button);
+    letOff(who);
+    let1(who);
+    if (!grips.size && !hold) document.documentElement.classList.remove('is-held');
+  });
+  hear(document, 'contextmenu', (e) => { if (roams() || grips.size || clock - nova.let < 0.4) e.preventDefault(); });
   // (the key on the screen: held, it goes on; asked for by a keyboard or a reader, a few)
   // (and slid from there it is the stick as well: one thumb is enough for both)
   const pressed = (n, f) => hear(n, 'pointerdown', (e) => {
@@ -4924,8 +4940,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (!free() || e.button !== 0) return;
     try { n.setPointerCapture(e.pointerId); } catch (x) { /* gone already */ }
     f();
-    if (hold || press) return;
-    press = { x: e.clientX, y: e.clientY, id: e.pointerId, t: performance.now(), rest: false, off: false, touch: e.pointerType !== 'mouse', far: 0, key: true };
+    if (hold || press || e.pointerType === 'mouse') return;
+    press = { x: e.clientX, y: e.clientY, id: e.pointerId, t: performance.now(), rest: false, off: false, touch: true, far: 0, key: true };
     grab();
   });
   pressed(controls.fire, () => trigger('key', 2));

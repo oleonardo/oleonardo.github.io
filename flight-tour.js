@@ -72,7 +72,7 @@ export function createTour({ M, ship, home, sfx, soft, say, seen }) {
     const A = M.arena;
     pass(A.c, v(600, 470, A.r + 2700), v(500, 400, A.r + 2200), v(0, 0, 0), v(0, 0, 0), { T: 2.4, side: 0.15, name: A.name, say: 'O desafio final. Sem melhorias, o robô não aguenta.' });
     if (M.wild) pass(M.wild, v(-560, 330, 1500), v(-430, 250, 1230), v(0, 0, 0), v(60, 0, 0), { T: 2.6, side: 0.12, on: 150, name: 'Fora do mapa', say: 'Máquinas em guerra. Daqui em diante, por sua conta e risco.' });
-    pass(ship.p, by(-31, 6, 6), by(-20, 3, 3), by(0, 1.6, 0.4), by(0, 1.6, 0.4), { T: 1.5, side: 0, name: 'Agora é com você', say: soft ? 'Arraste para guiar o robô.' : '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> voa, <kbd>Mouse</kbd> aponta o caminho.' });
+    pass(ship.p, by(-31, 6, 6), by(-20, 3, 3), by(0, 1.6, 0.4), by(0, 1.6, 0.4), { T: 1.5, side: 0, name: 'Agora é com você', say: soft ? 'Arraste para guiar o robô.' : '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> voa, <kbd>Mouse</kbd> aponta, <kbd>Clique</kbd> atira.' });
     return timed(L);
   }
   // (when each of them begins: X, how long the way to it takes; and each stays for as long as its
