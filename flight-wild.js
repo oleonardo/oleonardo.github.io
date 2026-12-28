@@ -4,14 +4,16 @@
 // whoever comes is one more thing to be got rid of. They are not to be beaten. He can get out from
 // under a blow, and he can go back; staying, he does not last. Here is where they are, what they do
 // to each other, and to him; what that does to him is flight.js's.
-//   The Leviathan is at the ship: a bite, and another, and then right through it. The ship comes
-//   apart, and what it was goes on out into space; and the Leviathan is off into the dark.
-//   The Basilisk goes round all of that. Who of the two is after him is a matter of chance, each
-//   time he comes, and again while he is there: now the one, now the other.
+//   There is one of them out there, never two, and which one is a matter of chance, each time.
+//   The Leviathan goes round the ship: a bite, and another, and then right through it; and it is
+//   off into the dark, before it comes for him.
+//   The Arachne is on the ship: she walks it from one end to the other, and tears at it, till she
+//   has it in two; and it is from there that she leaps at him.
+//   Neither goes into what is solid: how near its hull is, flight-giants.js knows (hullAt).
 import * as THREE from 'three';
 import { GLOW_VS, GLOW_FS } from './flight-arena.js';
 import { createBlast } from './flight-blast.js';
-import { makeGiants, JAW, JAW2, LINK, HULLS, GUNS, MUZZLE, PIECES } from './flight-giants.js';
+import { makeGiants, hullAt, JAW, LINK, HIPS, LEG, WAIST, FANG, EYE, HULLS, GUNS, MUZZLE, PIECES } from './flight-giants.js';
 
 const V3 = THREE.Vector3;
 const TAU = Math.PI * 2;
@@ -48,7 +50,7 @@ export function createWild({ scene, time, low, kit, shots, sun, noise }) {
     mats.push(m.uniforms);
     return m;
   };
-  const levM = hide(5.2, 0.42, 0), basM = hide(5.2, 0.42, 0, [0.36, 0.09, 1.0, 1]), navM = hide(1.0, 0.36, 5.2);
+  const levM = hide(5.2, 0.42, 0), araM = hide(5.6, 0.55, 0, [0.36, 0.09, 1.0, 1]), navM = hide(1.0, 0.36, 5.2);
   let made = null, asked = false;
   const root = new THREE.Group();
   root.visible = false;
@@ -80,17 +82,21 @@ export function createWild({ scene, time, low, kit, shots, sun, noise }) {
     await later();
     const G = await makeGiants(low, later);
     const many = (g, mat, n, into = root) => { const m = new THREE.InstancedMesh(g, mat, n); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; into.add(m); return m; };
-    for (const [L, mat, link, drive] of [[LEV, levM, G.link, G.drive], [BAS, basM, G.plate, G.wing]]) {
-      const n = Math.floor((L.N + 1) / 5);
-      L.mat = mat.uniforms;
-      root.add(L.body);
-      if (L === LEV) headOf(L, mat, G.skull, G.jaw, G.maw, JAW.n, JAW); else headOf(L, mat, G.crown, G.shovel, G.maw, 2, JAW2);
-      L.links = many(link, mat, L.N - n, L.body);
-      L.drives = many(drive, mat, n, L.body);
-      L.tail = new THREE.Mesh(G.tail, mat);
-      L.tail.frustumCulled = false;
-      L.body.add(L.tail);
-    }
+    LEV.mat = levM.uniforms;
+    ARA.mat = araM.uniforms;
+    root.add(LEV.body, ARA.body);
+    const n = Math.floor((LEV.N + 1) / 5), lone = (g, mat, into) => { const m = new THREE.Mesh(g, mat); m.frustumCulled = false; into.add(m); return m; };
+    headOf(LEV, levM, G.skull, G.jaw, G.maw, JAW.n, JAW);
+    LEV.links = many(G.link, levM, LEV.N - n, LEV.body);
+    LEV.drives = many(G.drive, levM, n, LEV.body);
+    LEV.tail = lone(G.tail, levM, LEV.body);
+    lone(G.thorax, araM, ARA.head);
+    ARA.head.add(ARA.rear);
+    ARA.rear.position.set(...WAIST);
+    lone(G.belly, araM, ARA.rear);
+    for (const s of [1, -1]) { const h = new THREE.Group(); h.position.set(s * FANG[0], FANG[1], FANG[2]); lone(G.fang, araM, h); ARA.head.add(h); ARA.jaws.push(h); }
+    ARA.body.add(ARA.head);
+    ARA.bones = [G.femur, G.tibia, G.claw].map((g) => many(g, araM, 8, ARA.body));
     ship = add(new THREE.Mesh(G.ship, navM));
     guns = many(G.gun, navM, GUNS.length);
     // (and what it comes to: its pieces, and what is torn up between them)
@@ -154,17 +160,23 @@ export function createWild({ scene, time, low, kit, shots, sun, noise }) {
     seg: Array.from({ length: o.N + 1 }, () => ({ p: new V3(), f: new V3(0, 0, 1), u: new V3(0, 1, 0), s: 1 })), downs: [], body: new THREE.Group(), head: new THREE.Group(), jaws: [], ...o,
   });
   const LEV = serpent({ name: 'Leviatã', N: low ? 28 : 46, size: 46, big: 60, neck: 1.02, col: RED, gape: 1.02, wave: [15, 7.5, 0.10], jets: [0, 1, 2].map((j) => [Math.cos(j * TAU / 3 - Math.PI / 2) * 1.10, Math.sin(j * TAU / 3 - Math.PI / 2) * 1.10, 0.17]), acts: ['bite', 'bite', 'beam'] });
-  const BAS = serpent({ name: 'Basilisco', N: low ? 22 : 40, size: 44, big: 56, neck: 1.42, col: VIOLET, gape: 0.80, wave: [7, 22, 0.30], jets: [[1.18, 0.30, 0.14], [-1.18, 0.30, 0.14], [1.18, -0.30, 0.14], [-1.18, -0.30, 0.14]], acts: ['spit', 'beam', 'spit', 'bite'] });
-  const both = [LEV, BAS];
+  // She does not swim. She goes any way she likes, whichever way she looks (w); and what she looks at
+  // is him. Her legs: where each has its foot (foot), or, on the ship, where on that (at, in its own
+  // units) and what it steps from. pose: how much of each way there is to hold them.
+  const ARA = serpent({ name: 'Aracne', she: true, N: 41, size: 1, big: 92, neck: 0, col: VIOLET, gape: 0.62, acts: ['spit', 'bite', 'beam', 'bite'], w: new V3(), way: new V3(0, 0, 1), loc: new V3(), goal: new V3(0, 16, 0), nl: new V3(0, 1, 0), aboard: false, belly: new V3(), rear: new THREE.Group(), bones: null, pose: { tuck: 0, cage: 0, brace: 0, shut: 0 }, stab: -1, hold: 0 });
+  ARA.legs = HIPS.map((H, i) => ({ ...H, i, j: i >> 1, hip: new V3(), foot: new V3(), knee: new V3(), heel: new V3(), way: new V3(0, -1, 0), on: false, at: new V3(), a0: new V3(), a1: new V3(), t: 1, T: 0.3, high: 0, kick: 0 }));
+  const both = [LEV, ARA];
   const D = { foe: true, wild: true, kind: 'boss', giant: true, K: { tall: 420 }, r: 150, k: 1, gone: 0, hp: 1, max: 1, bare: 0, load: 0, act: '', mode: 'war', p: new V3(), v: new V3(), q: new THREE.Quaternion(), yaw: 0, list: 0, balls: HULLS.map(() => new V3()), wounds: [], gun: GUNS.map(() => ({ to: new V3(0, 0, 1), p: new V3(), n: new V3(), kick: 0, t: R() * 3, i: 0, m: new THREE.Matrix4(), rel: new THREE.Matrix4() })), fire: 0, after: 2 };
-  const foes = [LEV, BAS, D], WRECK = {};
-  // What the Leviathan makes of the ship. hits: how often it has bitten it, of need; kill: at the
-  // last of it (1 off for a run at it, 2 on the way through); fall: how long ago that was
-  const W = { hits: 0, need: 3, t: 0, turn: 0, side: 1, go: 3, bite: -1, t0: 0, kill: 0, wait: 0, back: 0, out: new V3(), fall: -1 };
+  const foes = [LEV, ARA, D], WRECK = {};
+  // What becomes of the ship. hits: how often it has been bitten, or torn, of need; kill: at the last
+  // of it (1 off for a run at it, or to the middle of it; 2 through it, or about to tear it in two);
+  // hold: how long whoever bites it has had hold of it; fall: how long ago that was
+  const W = { hits: 0, need: 3, t: 0, turn: 0, side: 1, go: 3, bite: -1, t0: 0, kill: 0, wait: 0, back: 0, out: new V3(), fall: -1, hold: 0, off: 0, tip: 1e9, at: new V3(), nl: new V3() };
   // (its pieces, and what is torn up between them)
   const SHARDS = low ? 70 : 240, bits = [], chips = Array.from({ length: SHARDS }, () => ({ p: new V3(), v: new V3(), axis: new V3(0, 1, 0), s: 0, a: 0, w: 0 }));
   let chip = 0;
-  const T = { at: null, home: new V3(0, 0, 1), k: 0, next: null, since: 99 };
+  const T = { at: null, home: new V3(0, 0, 1), k: 0, next: null, since: 99, who: null };
+  let last = null, force = null; // (who it was he was up against, the last time; and, to try things out, who it is to be)
   const wideAt = (i, N) => { const u = i / N; return (0.90 + 0.20 * ramp(u, 0, 0.2)) * (1 - 0.64 * Math.pow(ramp(u, 0.36, 1), 1.2)); };
 
   // Where they are at it: p; home: which way the map is from there. All of it as it was, the ship too.
@@ -178,19 +190,21 @@ export function createWild({ scene, time, low, kit, shots, sun, noise }) {
     D.q.setFromEuler(e4.set(0.05, D.yaw, 0.10, 'YXZ'));
     Object.assign(D, { gone: 0, hp: 1, list: 0, mode: 'war' });
     D.wounds.length = 0;
-    Object.assign(W, { hits: 0, t: 0, turn: 0, side: 1, go: 2.4, bite: -1, kill: 0, wait: 0, back: 0, fall: -1 });
+    Object.assign(W, { hits: 0, t: 0, turn: 0, side: 1, go: 2.4, bite: -1, kill: 0, wait: 0, back: 0, fall: -1, hold: 0, off: 0 });
     for (const o of chips) o.s = 0;
     blast.clear();
+    // (who it is, this time: more often than not the one it was not before)
+    T.who = force ? (force === 'B' ? ARA : LEV) : last ? (R() < 0.72 ? other(last) : last) : R() < 0.5 ? LEV : ARA;
     for (const L of both) {
-      Object.assign(L, { mode: 'war', t: 0, gone: 0, vis: 1, lit: 1, act: '', load: 0, k2: 0, blow: null });
+      const is = L === T.who;
+      Object.assign(L, { mode: is ? 'war' : 'none', t: 0, gone: is ? 0 : 1, vis: is ? 1 : 0, lit: 1, act: '', load: 0, k2: 0, blow: null });
       L.fv.set(0, 0, 0);
+      L.body.visible = false;
     }
-    // (they are on their way round, already: the one close about it, the other wide, and beyond it)
-    lay(LEV, p, 700, 0, 0.13, 260);
-    lay(BAS, p, 1250, Math.atan2(-a.z, -a.x) + 0.9, 0.30, 480);
-    BAS.turn = Math.atan2(-a.z, -a.x) + 0.9;
+    if (T.who === LEV) lay(LEV, p, 900, 0, 0.13, 260); else { ARA.loc.set(R() < 0.5 ? -12 : 12, 13, -18 + 30 * R()); ARA.h.set(0, 0, 1).applyQuaternion(D.q); ARA.w.set(0, 0, 0); board(true); }
     if (shards) { for (let i = 0; i < SHARDS; i++) shards.setMatrixAt(i, m4.makeScale(0, 0, 0)); shards.instanceMatrix.needsUpdate = true; }
   }
+  const other = (L) => (L === LEV ? ARA : LEV);
   function lay(L, p, far, t0, tilt, pace) {
     L.path.length = 0;
     for (let i = 0; i < 440; i++) { const t = t0 - i * (9 / far); L.path.push(new V3(Math.cos(t) * far, tilt * far * Math.sin(t * 2), Math.sin(t) * far).add(p)); }
@@ -213,29 +227,28 @@ export function createWild({ scene, time, low, kit, shots, sun, noise }) {
   const GUARD = 9;
   const G = { on: false, state: 'none', wild: true, t: 0, clock: 0, life: 100, max: 100, tough: 1, bite: 1, wave: 0, waves: [['boss']], left: 0, safe: 0, shield: 0, sharp: 0.45, cue: 0.62, keen: 0, boss: null, link: 0, none: false, slid: -9, cued: -9, flow: 0, threats: [], title: ['Fora do mapa'], name: LEV.name, next: [] };
   const RAGE = () => clamp01(G.clock / 45); // (the longer he is there, the less they leave him)
-  let last = null; // (who it was, the last time)
-  const other = (L) => (L === LEV ? BAS : LEV);
   function begin() {
-    // (mostly not the one it was before; and never one that is at the last of the ship)
     W.back = 0;
-    let L = last ? (R() < 0.72 ? other(last) : last) : R() < 0.5 ? LEV : BAS;
-    if (L === LEV && (W.kill || (W.fall >= 0 && W.fall < 6))) L = BAS;
-    Object.assign(G, { on: true, state: 'boss', t: 0, clock: 0, life: 100, safe: 0, shield: 0, keen: 0, slid: -9, cued: -9, flow: 0 });
-    for (const X of both) X.n = Math.floor(R() * 3);
-    // (the Leviathan, and there is a ship yet: through that first, and off; it is out of the dark
-    // that it comes for him)
-    if (L === LEV && W.fall < 0 && seen1()) { G.boss = last = L; G.name = L.name; L.mode = 'war'; W.hits = W.need; charge(); } else hunt(L);
+    const L = T.who;
+    Object.assign(G, { on: true, state: 'boss', t: 0, clock: 0, life: 100, safe: 0, shield: 0, keen: 0, slid: -9, cued: -9, flow: 0, boss: L, name: L.name });
+    last = L;
+    L.n = Math.floor(R() * L.acts.length);
+    // (there is a ship yet, and he sees it: that first, and then him. Or it is on its way off
+    // already: back it comes, out of the dark)
+    if (W.fall < 0 && seen1()) finish(L); else if (L.mode !== 'off' && !(L.mode === 'war' && W.fall >= 0)) hunt(L);
     D.after = 3.4;
     say('start', L);
     say('roar', L);
   }
+  // the last of the ship, before his eyes
+  function finish(L) { L.mode = 'war'; L.t = 0; W.hits = W.need; charge(); }
   // L is after him, from now on; from wherever it is, or out of the dark
   function hunt(L) {
     G.boss = last = L;
     G.name = L.name;
-    // (the Leviathan has a ship to see to, while there is one)
-    Object.assign(L, { done: 0, quota: 2 + (L === LEV && W.fall < 0 ? 0 : Math.floor(R() * 2)), t: 0, about: false, act: '', blow: null, k2: 0 });
-    if (L.gone || L.mode === 'off') {
+    Object.assign(L, { done: 0, quota: 2 + (W.fall < 0 ? 0 : Math.floor(R() * 3)), t: 0, about: false, act: '', blow: null, k2: 0 });
+    W.hold = 0;
+    if (L.gone) {
       const far = 1500;
       a.copy(S.p).addScaledVector(S.F, far).addScaledVector(S.Rt, (R() < 0.5 ? -1 : 1) * far * 0.6).addScaledVector(UP, far * 0.28);
       b.subVectors(S.p, a).normalize();
@@ -247,7 +260,8 @@ export function createWild({ scene, time, low, kit, shots, sun, noise }) {
       L.up.copy(UP);
       L.fv.copy(S.v);
       Object.assign(L, { gone: 0, vis: 0, lit: 1, pace: 900 });
-    }
+      if (L.legs) { L.w.copy(b).multiplyScalar(900); L.aboard = false; stance(L, 1, true); }
+    } else if (L.legs && L.aboard) leap(620);
     L.mode = 'come';
   }
   // (whether he would see it: it is there on the screen, and not at the very edge of it; or he comes nearer)
@@ -260,26 +274,23 @@ export function createWild({ scene, time, low, kit, shots, sun, noise }) {
     a.copy(D.p).project(S.cam);
     return a.z < 1 && Math.abs(a.x) < 0.86 && Math.abs(a.y) < 0.82;
   }
-  // (off for a run at the ship)
+  // (off for a run at the ship; or, on it already, to the middle of it)
   function charge() {
-    Object.assign(W, { kill: 1, t0: 0, bite: -1 });
+    Object.assign(W, { kill: 1, t0: 0, bite: -1, hold: 0, wait: 0 });
+    if (ARA.stab >= 0) { const g = ARA.legs[ARA.stab]; local(g.foot, g.a0); g.t = 0; ARA.stab = -1; } // (what she was about to do comes to nothing: her foot, down again)
     W.out.set(1, 0, 0).applyQuaternion(D.q);
-    if (W.out.dot(a.subVectors(LEV.p, D.p)) < 0) W.out.negate();
+    if (W.out.dot(a.subVectors(T.who.p, D.p)) < 0) W.out.negate();
   }
-  // It has had its turn: the other one's, then; or, now and again, it is not done yet.
+  // It has had its turn: the ship's, then, if there is one yet, and he sees it; or, now and again,
+  // off into the dark, and at him from somewhere else.
   function turns(L) {
     if (!G.on || G.state === 'lost' || G.boss !== L || ++L.done < L.quota) return;
-    const O = other(L);
     L.done = 0;
-    L.quota = 2 + Math.floor(R() * 2);
-    if (R() < 0.12 || (O === LEV && (W.kill || (W.hits > 1 && W.fall < 0) || (W.fall >= 0 && W.fall < 6)))) return;
-    rest(L);
-    hunt(O);
-    say('swap', O, L);
-    say('roar', O);
+    L.quota = 2 + Math.floor(R() * 3);
+    if (W.fall < 0) { if (seen1()) finish(L); else L.done = L.quota - 1; } else if (R() < 0.3) Object.assign(L, { mode: 'off', t: 0, act: '', load: 0, k2: 0, blow: null });
   }
   // (back to what it was at; and if there is no more of that, off into the dark)
-  function rest(L) { Object.assign(L, { mode: L === LEV && W.fall >= 0 ? 'off' : 'leave', t: 0, act: '', load: 0, k2: 0, blow: null }); }
+  function rest(L) { Object.assign(L, { mode: W.fall >= 0 ? 'off' : 'leave', t: 0, act: '', load: 0, k2: 0, blow: null }); }
   // (off, or taken: they go back to what they were at)
   function end() {
     if (!G.on && G.state === 'none') return;
@@ -294,7 +305,7 @@ export function createWild({ scene, time, low, kit, shots, sun, noise }) {
     if (!G.on || G.state === 'lost' || G.safe > 0) return false;
     if (S.slip && kind !== 'wall') { if (kind !== 'ram') evade(from, true); return false; }
     if (S.guard && G.shield <= 0 && kind !== 'beam') { G.shield = GUARD * 2; G.safe = 0.5; say('guard', from); return false; }
-    const n = hard * (1 + G.clock / 45) * (S.armour ? 0.74 : 1) * (S.soft ? 0.88 : 1);
+    const n = hard * (1 + G.clock / 45 + Math.pow(G.clock / 60, 2)) * (S.armour ? 0.74 : 1) * (S.soft ? 0.88 : 1);
     G.life = Math.max(0, G.life - n);
     G.safe = kind === 'shot' ? 0.45 : 0.9;
     G.flow = 0;
@@ -372,9 +383,33 @@ export function createWild({ scene, time, low, kit, shots, sun, noise }) {
     }
   }
 
-  // ---------- the two that swim ----------
+  // ---------- how near the ship is ----------
+  const qi = new THREE.Quaternion(), l3 = new V3(), n3 = new V3(), n4 = new V3();
+  // p in the ship's own units, and back (B: in that half's of it, once there are two)
+  const local = (p, o, B = null) => (B ? o.subVectors(p, B.o).applyQuaternion(qi.copy(B.q).invert()).divideScalar(SHIP).add(B.c) : o.subVectors(p, D.p).applyQuaternion(qi.copy(D.q).invert()).divideScalar(SHIP));
+  const world = (l, o, B = null) => (B ? o.copy(l).sub(B.c).multiplyScalar(SHIP).applyQuaternion(B.q).add(B.o) : o.copy(l).multiplyScalar(SHIP).applyQuaternion(D.q).add(D.p));
+  const half = (z) => (W.fall < 0 ? null : bits[z < HALVES ? 0 : 1]);
+  // (how far off its hull l is, in its units; n: which way is out)
+  function slope(l, n, part = -1) {
+    const { x, y, z } = l, e = 0.2, far = Math.hypot(x, y, z);
+    if (far > 74) { n.copy(l).divideScalar(far); return far - 34; }
+    const d1 = hullAt(x, y, z, part);
+    n.set(hullAt(x + e, y, z, part) - d1, hullAt(x, y + e, z, part) - d1, hullAt(x, y, z + e, part) - d1).normalize();
+    return d1;
+  }
+  function nigh(p, n, B) { const q = slope(local(p, l3, B), n, B ? B.i : -1) * SHIP; n.applyQuaternion(B ? B.q : D.q); return q; }
+  function hull(p, n) {
+    if (W.fall < 0) return nigh(p, n, null);
+    const d0 = nigh(p, n, bits[0]), d1 = nigh(p, n4, bits[1]);
+    if (d1 >= d0) return d0;
+    n.copy(n4);
+    return d1;
+  }
+
+  // ---------- how they move ----------
   // round to where dir is, as hard as it can turn; and on, that way
-  function swim(L, dt, dir, pace, turn) {
+  function swim(L, dt, dir, pace, turn, ahead = false) {
+    if (L.legs) { hop(L, dt, dir, pace, turn, ahead); return; }
     L.pace += clamp(pace - L.pace, -900 * dt, 1500 * dt);
     const off = Math.acos(clamp(L.h.dot(dir), -1, 1));
     if (off > 1e-4) {
@@ -393,17 +428,68 @@ export function createWild({ scene, time, low, kit, shots, sun, noise }) {
     L.v.copy(L.h).multiplyScalar(L.pace).add(L.fv);
     L.p.addScaledVector(L.v, dt);
   }
-  // (round anything of the ship that is in the way, when it is not that it is after)
+  // (she goes where she likes, and looks at him; or, off somewhere, where she goes)
+  function hop(L, dt, dir, pace, turn, ahead) {
+    d.copy(dir).multiplyScalar(pace).sub(L.w);
+    L.w.addScaledVector(d, damp(turn > 5 ? 11 : 1.2 + turn, dt));
+    L.pace = L.w.length();
+    if (L.pace > 60) L.way.copy(L.w).divideScalar(L.pace);
+    b.copy(ahead || !(G.on && G.boss === L) ? L.way : dirs);
+    const off = Math.acos(clamp(L.h.dot(b), -1, 1));
+    if (off > 1e-4) {
+      c.crossVectors(L.h, b);
+      if (c.lengthSq() < 1e-6) c.copy(L.up);
+      L.h.applyAxisAngle(c.normalize(), Math.min(off, (Math.min(3.6, off * 5) + 0.2) * dt)).normalize();
+    }
+    b.copy(UP).multiplyScalar(0.8).addScaledVector(d, 0.0006);
+    b.addScaledVector(L.h, -b.dot(L.h));
+    if (b.lengthSq() > 1e-4) L.up.lerp(b.normalize(), damp(2.6, dt));
+    L.up.addScaledVector(L.h, -L.up.dot(L.h)).normalize();
+    L.v.copy(L.w).add(L.fv);
+    L.p.addScaledVector(L.v, dt);
+  }
+  // (round the ship, when that is in the way of where it is off to)
   function skirt(L, dir) {
-    for (const o of D.balls) {
-      a.subVectors(o, L.p);
-      const l = a.length(), along = a.dot(dir);
-      if (along < 0 || l > 520) continue;
-      b.copy(dir).multiplyScalar(along).sub(a);
-      const q = b.length(), least = 210;
-      if (q < least) dir.addScaledVector(b.normalize(), (1 - q / least) * (1 - l / 620) * 0.8);
+    if (L.p.distanceTo(D.p) > 1700) return dir;
+    const least = L.big * 1.5 + 70;
+    for (const far of [140, 300, 480]) {
+      const q = hull(c.copy(L.p).addScaledVector(dir, far), n3);
+      if (q < least) dir.addScaledVector(n3, (1 - Math.max(q, -160) / least) * (1 - far / 640) * 0.9);
     }
     return dir.normalize();
+  }
+  // Out of what is solid: its head, and its jaws as far open as they are (or all of her). It is put
+  // back to where it only touches, and turned along that. tip: how far off it its teeth are
+  const qk = new THREE.Quaternion();
+  function touch(L, dt, x, y, z, r, tip = false) {
+    const q = hull(c.set(x, y, z).multiplyScalar(L.big).applyQuaternion(qk).add(L.p), n3) - r * L.big;
+    if (tip) W.tip = Math.min(W.tip, q);
+    if (q >= 0) return;
+    L.p.addScaledVector(n3, -q);
+    if (L.legs) { const into = L.w.dot(n3); if (into < 0) L.w.addScaledVector(n3, -into); return; }
+    const into = L.h.dot(n3);
+    if (into < 0 && !W.hold) L.h.addScaledVector(n3, -into * Math.min(1, 5 * dt)).normalize();
+  }
+  function keep(L, dt) {
+    W.tip = 1e9;
+    if (L.p.distanceTo(D.p) > 1300 || (L === LEV && (W.kill === 2 || (W.fall >= 0 && W.fall < 3)))) return;
+    frame(L.h, L.up, qk);
+    touch(L, dt, 0, 0, 0, 1.15);
+    if (L.legs) { touch(L, dt, 0, 0.2, -2.1, 1.2); return; }
+    touch(L, dt, 0, 0, 1.3, 0.72);
+    const t = L.open * L.gape, s = Math.sin(t), k = Math.cos(t);
+    for (let i = 0; i < JAW.n; i++) {
+      const x = Math.cos((i + 0.5) / JAW.n * TAU), y = Math.sin((i + 0.5) / JAW.n * TAU);
+      for (const [long, wide] of [[2.2, -0.68], [1.2, 0.08]]) { const r = JAW.x + long * s + wide * k; touch(L, dt, x * r, y * r, JAW.z + long * k - wide * s, 0.10, true); }
+    }
+  }
+  // off the ship, all her legs at once
+  function leap(pace) {
+    const L = ARA;
+    L.aboard = false;
+    L.stab = -1;
+    L.w.copy(L.up).multiplyScalar(pace);
+    for (const g of L.legs) { g.on = false; g.t = 1; }
   }
   const to = new V3(), dirs = new V3();
   function think(L, dt) {
@@ -411,19 +497,21 @@ export function createWild({ scene, time, low, kit, shots, sun, noise }) {
     const mine = G.on && G.boss === L, rage = RAGE(), hunts = mine && G.state !== 'lost', HEAD = L.big;
     // (it goes along with who it is after)
     a.copy(mine ? S.v : w.set(0, 0, 0));
-    L.fv.lerp(a, damp(hunts ? 3.2 : 0.9, dt));
+    if (!(L.legs && L.blow && L.blow.let)) L.fv.lerp(a, damp(hunts ? 3.2 : 0.9, dt)); // (once she has leapt, that is where she goes)
     to.subVectors(S.p, L.p);
     const far = to.length();
     dirs.copy(to).divideScalar(Math.max(far, 1));
     const faces = L.h.dot(dirs);
     let open = 0, load = 0, load2 = 0;
     if (L.mode === 'war' || L.mode === 'leave') {
-      open = load2 = L === LEV ? siege(dt) : prowl(dt);
+      open = load2 = L === LEV ? siege(dt) : crawl(dt);
       if (L.mode === 'leave' && L.t > 2) L.mode = 'war';
+      if (L === LEV && W.hold) load2 = 0.5;
     } else if (L.mode === 'off') {
       // off into the dark, away from whoever looks: its lights go out first
-      if (L.t <= dt) L.want.subVectors(L.p, eye).normalize().multiplyScalar(0.9).addScaledVector(L.h, 0.8).addScaledVector(UP, 0.22).normalize();
-      swim(L, dt, skirt(L, a.copy(L.want)), 1500, 1.1);
+      if (L.legs && L.aboard) leap(700);
+      if (L.t <= dt || !L.want.lengthSq() || L.want.lengthSq() > 4) L.want.subVectors(L.p, eye).normalize().multiplyScalar(0.9).addScaledVector(L.h, 0.8).addScaledVector(UP, 0.22).normalize();
+      swim(L, dt, skirt(L, a.copy(L.want)), 1500, 1.1, true);
       const t = L.t * (mine ? 1.8 : 1); // (sooner, if it is coming back for him)
       L.lit = 1 - ramp(t, 0.9, 2.8);
       L.vis = Math.min(L.vis, 1 - ramp(t, 1.9, 4.4));
@@ -447,13 +535,13 @@ export function createWild({ scene, time, low, kit, shots, sun, noise }) {
       } else {
         swim(L, dt, b.copy(dirs), 380, 2.7 + 0.6 * rage);
         const seen = -dirs.dot(S.F);
-        if (hunts && faces > 0.84 && far > 340 && (seen > 0.35 || L.t > 2.4)) {
-          // (the Leviathan: its jaws, mostly, and every third time what is behind them. The Basilisk
-          // would sooner keep its distance)
+        if (hunts && faces > 0.84 && far > 340 && (!L.legs || L.t > 0.6 - 0.4 * rage) && (seen > 0.35 || L.t > 2.4)) {
+          // (the Leviathan: its jaws, mostly, and every third time what is behind them. The Arachne
+          // would as soon keep her distance as leap at him)
           L.act = L.acts[L.n++ % L.acts.length];
           L.t = 0;
           L.met = L.about = false;
-          if (L.act === 'bite') { L.mode = 'strike'; L.T = L.due = mix(1.65, 1.15, rage) + clamp(far - 600, 0, 1500) / 2600; L.blow = { let: false }; } else { L.mode = L.act === 'beam' ? 'aim' : 'spit'; L.T = L.due = mix(1.3, 0.9, rage); L.out = 0; }
+          if (L.act === 'bite') { L.mode = 'strike'; L.T = L.due = mix(1.65, 1.15, rage) + clamp(far - 600, 0, 1500) / 2600; L.blow = { let: false }; } else { L.mode = L.act === 'beam' ? 'aim' : 'spit'; L.T = L.due = mix(1.3, 0.9, rage) + (L.legs ? 0.15 : 0); L.out = 0; }
           say('tell', L);
         } else if (L.t > 3.2) { L.about = false; L.t = 0; L.side *= -1; }
       }
@@ -464,15 +552,17 @@ export function createWild({ scene, time, low, kit, shots, sun, noise }) {
       if (!L.blow.let) {
         a.subVectors(S.v, L.fv).multiplyScalar(Math.min(0.4, L.due)).add(to);
         const l = Math.max(0, a.length() - HEAD * 1.3);
-        swim(L, dt, a.normalize(), clamp(l / Math.max(0.12, L.due), 260, 1500), 3.4);
-      } else swim(L, dt, L.h, Math.max(L.pace, 760), 0);
+        // (she gathers herself, first, a little further off: and then all of that at once)
+        if (L.legs && L.due > L.T * 0.52) swim(L, dt, a.normalize(), -150, 2.6); else swim(L, dt, a.normalize(), clamp(l / Math.max(0.12, L.due), 260, L.legs ? 2400 : 1500), L.legs ? 7 : 3.4);
+      } else swim(L, dt, L.legs ? L.way : L.h, Math.max(L.pace, 760), 0);
       open = ramp(L.T - L.due, 0.1, 0.65) * (L.met ? 0 : 1);
       load2 = clamp01(1 - L.due / L.T);
       load = load2;
       // (whether he is between them)
       a.subVectors(S.p, L.p);
-      const along = a.dot(L.h), off = b.copy(a).addScaledVector(L.h, -along).length();
-      if (!L.met && along > -HEAD * 0.4 && along < HEAD * 2.5 && off < HEAD * 0.80) {
+      // (down the line it comes on: what she looks at is him, wherever he is by then)
+      const line = L.legs && L.blow && L.blow.let ? L.way : L.h, along = a.dot(line), off = b.copy(a).addScaledVector(line, -along).length();
+      if (!L.met && along > -HEAD * 0.4 && along < HEAD * (L.legs ? 1.7 : 2.5) && off < HEAD * (L.legs ? 0.52 : 0.80)) {
         if (S.slip) { if (!L.blow.told) { L.blow.told = true; evade(L.p, true); } } else {
           L.met = true;
           const f1 = b.copy(L.p).addScaledVector(L.h, HEAD * 1.4).clone();
@@ -486,8 +576,14 @@ export function createWild({ scene, time, low, kit, shots, sun, noise }) {
     } else if (L.mode === 'past') {
       // (carried on by it: all the length of it goes by him)
       open = 0.3 * (1 - ramp(L.t, 0, 0.4));
-      swim(L, dt, L.h, 820, 0);
-      if (L.t > mix(0.75, 0.35, rage)) { L.mode = 'round'; L.t = 0; L.side = Math.sign(b.crossVectors(UP, dirs).dot(L.h)) || 1; L.act = ''; turns(L); }
+      swim(L, dt, L.legs ? L.way : L.h, 820, 0);
+      // (the longer he is there, the likelier it is that one leap of hers is followed by the next)
+      if (L.legs && hunts && !L.met && L.t > 0.55 && L.again !== L.n && R() < 1.3 * (rage - 0.25)) {
+        L.again = L.n;
+        Object.assign(L, { mode: 'strike', t: 0, act: 'bite', met: false, T: 1.05, due: 1.05, blow: { let: false } });
+        say('tell', L);
+      } else if (L.legs && L.t > 0.55) L.again = L.n;
+      if (L.mode === 'past' && L.t > mix(0.75, L.legs ? 0.56 : 0.35, rage)) { L.mode = 'round'; L.t = 0; L.side = Math.sign(b.crossVectors(UP, dirs).dot(L.h)) || 1; L.act = ''; turns(L); }
     } else if (L.mode === 'aim') {
       // what burns in its throat: a line first, and then all of it down that line
       L.due -= dt;
@@ -504,7 +600,7 @@ export function createWild({ scene, time, low, kit, shots, sun, noise }) {
       mouth(L, a);
       b.subVectors(S.p, a).normalize();
       const off = Math.acos(clamp(L.dir.dot(b), -1, 1));
-      if (off > 1e-3) L.dir.lerp(b, Math.min(1, ((0.10 + 0.10 * rage) * dt) / off)).normalize();
+      if (off > 1e-3) L.dir.lerp(b, Math.min(1, ((0.10 + (L.legs ? 0.22 : 0.10) * rage) * dt) / off)).normalize();
       swim(L, dt, L.dir, 200, 0.8);
       a.subVectors(S.p, mouth(L, c));
       const along = a.dot(L.dir);
@@ -516,119 +612,285 @@ export function createWild({ scene, time, low, kit, shots, sun, noise }) {
       swim(L, dt, a.copy(to).normalize(), 260, 1.6);
       load = load2 = clamp01(1 - L.due / L.T);
       open = 0.25 + 0.6 * ramp(load, 0, 0.6);
-      if (L.due <= 0) { const n = G.sharp > 0.5 || rage < 0.3 ? 4 : 5; if (-L.due > L.out * 0.15) spit(L, L.out++); if (L.out >= n) { L.mode = 'round'; L.t = 0; L.act = ''; L.side = R() < 0.5 ? -1 : 1; turns(L); } }
+      if (L.due <= 0) { const n = G.sharp > 0.5 || rage < 0.3 ? 4 : L.legs && rage > 0.6 ? 8 : 5; if (-L.due > L.out * 0.15) spit(L, L.out++); if (L.out >= n) { L.mode = 'round'; L.t = 0; L.act = ''; L.side = R() < 0.5 ? -1 : 1; turns(L); } }
     } else if (L.mode === 'reel') {
       // (the guide's core, let go of: that much it does feel)
       open = 0.8;
       swim(L, dt, a.copy(dirs).negate(), 700, 1.4);
+      if (L.legs && L.aboard) leap(500);
       if (L.t > 3.6) { if (mine) { L.mode = 'round'; L.t = 0; L.act = ''; } else rest(L); }
     }
+    if (!L.aboard) keep(L, dt);
     if (G.state === 'lost' && mine && L.mode !== 'past' && L.mode !== 'war' && L.mode !== 'off') { L.mode = 'past'; L.t = 0; L.blow = null; L.k2 = 0; }
     L.open += (open - L.open) * damp(open > L.open ? 6 : 16, dt);
     L.load = load;
     L.glow += (load2 - L.glow) * damp(7, dt);
   }
-  const mouth = (L, o) => o.copy(L.p).addScaledVector(L.h, L.big * 1.25);
+  const mouth = (L, o) => (L.legs ? o.copy(L.p).addScaledVector(L.h, L.big * (EYE[2] + 0.1)).addScaledVector(L.up, L.big * EYE[1]) : o.copy(L.p).addScaledVector(L.h, L.big * 1.25));
   // (one of them at him: k, which one; every second goes wide of him)
   function spit(L, k) {
-    mouth(L, a);
+    if (L.legs) { const g = L.legs[(k * 3 + L.n) % 4]; a.copy(g.foot); g.kick = 1; } else mouth(L, a);
     const far = a.distanceTo(S.p), due = 0.95 + far / 2600;
     shell(a, S.p, 900, L.col, 3.4, { him: true, by: L, due, T: due, life: due + 0.9, hard: 14, off: k % 2 ? new V3(R() - 0.5, R() - 0.5, R() - 0.5).setLength(14 + 14 * R()) : null, long: clamp((far / due) * 0.07, 16, 60) });
-    flash(a, 90, L.col, 0.22);
+    flash(a, L.legs ? 150 : 90, L.col, 0.22);
     say('shot', L, a);
   }
-  // The Leviathan, at the ship. How far open its jaws are is what comes of it.
   const heart = (o) => o.set(0, 0, HALVES).multiplyScalar(SHIP).applyQuaternion(D.q).add(D.p);
+  // a piece out of it, at l (its own units)
+  const g3 = new V3();
+  function gash(L, l) {
+    world(l, g3);
+    boom(g3, 46);
+    say('snap', L, g3);
+    W.hits++;
+    D.hp = 1 - W.hits / (W.need + 1);
+    for (let i = 0; i < 3; i++) D.wounds.push({ l: new V3((R() - 0.5) * 3, (R() - 0.5) * 2, (R() - 0.5) * 5).add(l), t: 0, life: 40, next: 0, host: l.z < HALVES ? 0 : 1 });
+    tear(g3, low ? 5 : 16, D.v, 150);
+    if (T.k > 0.2) { blast.fire(g3, D.v, 105, 2.6); blast.spray(g3, D.v, low ? 70 : 260, 420, 24); }
+  }
+  // (he looks elsewhere: not now, then; and if it is him it is after, him first)
+  function unseen(L, dt) {
+    W.wait = seen1() ? 0 : W.wait + dt;
+    if (W.wait < 1.2) return false;
+    Object.assign(W, { kill: 0, wait: 0, go: 0.5 });
+    if (G.on && G.boss === L) hunt(L);
+    return true;
+  }
+  // The Leviathan, at the ship. → how far open its jaws are
   function siege(dt) {
     const L = LEV, sees = T.k > 0.3;
     W.t += dt;
     if (W.fall >= 0) {
-      // (on, clear of it all; one more roar; and off)
-      swim(L, dt, a.copy(L.h).addScaledVector(UP, 0.12).normalize(), 1250, 0.7);
+      // (on, clear of it all, its jaws shut; one more roar; and off)
+      swim(L, dt, a.copy(L.h).addScaledVector(UP, 0.12 * ramp(W.fall, 0.2, 0.7)).normalize(), 1250, 0.7);
       if (W.fall > 0.9) { rest(L); say('roar', L); }
-      return 0.5 * (1 - ramp(W.fall, 0.1, 0.8));
+      return 0.6 * ramp(W.fall, 0.55, 0.8);
     }
     if (W.kill) {
       heart(c);
+      W.t0 += dt;
       if (W.kill === 1) {
         // off, square to the ship, as far as it needs for a run at it
         L.want.copy(c).addScaledVector(W.out, G.on ? 950 : 1250).addScaledVector(UP, 130);
         dirs.subVectors(L.want, L.p);
         const l = dirs.length();
         swim(L, dt, skirt(L, dirs.normalize()), clamp(l * 1.4, 520, 1300), 2.2);
-        W.t0 += dt;
-        W.wait = seen1() ? 0 : W.wait + dt;
-        if (W.wait > 1.2) { Object.assign(W, { kill: 0, wait: 0, go: 0.5 }); if (G.on && G.boss === L) hunt(L); return 0; } // (he looks elsewhere: another time)
-        if ((l < 260 || W.t0 > 5) && !W.wait) { W.kill = 2; W.t0 = 0; say('tell', L); }
+        if (unseen(L, dt)) return 0;
+        // (or from where it is, if that is far enough, and not from either end of it)
+        const off = b.subVectors(L.p, c).length(), end1 = Math.abs(b.dot(a.set(0, 0, 1).applyQuaternion(D.q))) / off;
+        if ((l < 260 || W.t0 > 3.5 || (W.t0 > 0.5 && off > 560 && end1 < 0.6)) && !W.wait) { W.kill = 2; W.t0 = 0; say('tell', L); }
         return 0;
       }
-      W.t0 += dt;
       dirs.subVectors(c, L.p);
       const l = dirs.length(), on1 = L.h.dot(dirs.normalize());
-      swim(L, dt, dirs, on1 > 0.9 ? 1500 : 420, 3.0);
-      if (l < L.big * 1.9 || W.t0 > 6) fall();
+      swim(L, dt, dirs, on1 > 0.9 ? 1500 : 420, 3.4);
+      // (its teeth are on it: and through)
+      if ((on1 > 0.8 && l < L.big * 3.7) || l < L.big * 1.9 || W.t0 > 6) fall();
       return ramp(l, 1000, 620);
     }
+    if (W.off > 0) {
+      // (off it again: out, and along)
+      W.off -= dt;
+      dirs.copy(W.nl).applyQuaternion(D.q);
+      a.copy(L.h).addScaledVector(dirs, -L.h.dot(dirs));
+      if (a.lengthSq() < 0.01) a.copy(L.up);
+      swim(L, dt, dirs.addScaledVector(a.normalize(), 0.8).normalize(), 460, 3.4);
+      return 0.35 * ramp(W.off, 0.5, 1.1);
+    }
     if (W.bite < 0) {
-      // round it, close
-      W.turn += dt * 0.55 * W.side;
-      const far = 600 + 150 * Math.sin(W.t * 0.31);
-      L.want.set(Math.cos(W.turn) * far, 190 * Math.sin(W.turn * 1.7 + 1), Math.sin(W.turn) * far).add(D.p);
+      // round it, from end to end
+      W.turn += dt * 0.42 * W.side;
+      world(b.set(Math.cos(W.turn) * 44, 15 * Math.sin(W.turn * 1.7 + 1), Math.sin(W.turn) * 60 + 2), L.want);
       dirs.subVectors(L.want, L.p);
       const l = dirs.length();
-      swim(L, dt, skirt(L, dirs.normalize()), clamp(l * 0.9, 300, l > 1500 ? 1300 : 520), 1.15);
-      if (sees && (W.go -= dt) < 0 && l < 800) {
-        if (W.hits < W.need) { W.bite = [1, 7, 2, 6][(W.hits + (W.side > 0 ? 0 : 2)) % 4]; W.t0 = 0; } else {
-          // (the last of it is for him to see: not till he has it before him, or is on his way to it)
-          if (seen1()) charge();
+      swim(L, dt, skirt(L, dirs.normalize()), clamp(l * 0.9, 300, l > 1500 ? 1300 : 560), 1.35);
+      if (sees && (W.go -= dt) < 0 && l < 900) {
+        // (the last of it is for him to see: not till he has it before him, or is on his way to it)
+        if (W.hits >= W.need) { if (seen1()) charge(); } else {
+          const H = HULLS[W.bite = [1, 7, 2, 6][(W.hits + (W.side > 0 ? 0 : 2)) % 4]], s = local(L.p, b).x < 0 ? -1 : 1;
+          b.set(s, 0.35 * (R() - 0.3), 0).normalize();
+          W.at.set(0, H.y, H.z).addScaledVector(b, 26);
+          for (let i = 0; i < 24; i++) W.at.addScaledVector(b, -slope(W.at, W.nl) * 0.9);
+          W.t0 = W.run = 0;
         }
       }
       return 0;
     }
-    // a bite out of it
-    const o = D.balls[W.bite];
+    // a bite out of it: square on to where that is; at it; hold of it; and what it has hold of, off
+    world(W.at, c);
     W.t0 += dt;
-    dirs.subVectors(o, L.p);
-    const l = dirs.length(), open = ramp(l, 620, 300) * (l > 150 ? 1 : 0);
-    swim(L, dt, dirs.normalize(), l < 420 ? 700 : 560, 1.9);
-    if (l < HULLS[W.bite].r * SHIP + 96 || W.t0 > 7) {
-      if (W.t0 <= 7) {
-        a.copy(L.p).addScaledVector(L.h, L.big * 1.6);
-        boom(a, 46);
-        say('snap', L, a);
-        W.hits++;
-        D.hp = 1 - W.hits / (W.need + 1);
-        for (let i = 0; i < 3; i++) D.wounds.push({ l: new V3((R() - 0.5) * 9, 2 + R() * 3, HULLS[W.bite].z + (R() - 0.5) * 6), t: 0, life: 40, next: 0, host: HULLS[W.bite].z < HALVES ? 0 : 1 });
-        tear(a, low ? 5 : 16, D.v, 150);
-        if (T.k > 0.2) { blast.fire(a, D.v, 105, 2.6); blast.spray(a, D.v, low ? 70 : 260, 420, 24); }
+    if (W.hold) {
+      W.hold += dt;
+      L.pace *= 1 - damp(14, dt);
+      swim(L, dt, dirs.subVectors(c, L.p).normalize(), 20, 1.0);
+      if (W.run === 1 && W.hold > 0.14) { W.run = 2; gash(L, W.at); }
+      if (W.hold > 0.95) {
+        Object.assign(W, { hold: 0, bite: -1, off: 1.3, go: G.on ? 0.4 + 0.6 * R() : 1.2 + 1.2 * R() });
+        W.side *= R() < 0.5 ? -1 : 1;
+        local(L.p, b);
+        W.turn = Math.atan2(b.z / 60, b.x / 44) + 0.6 * W.side;
       }
-      W.bite = -1;
-      W.go = G.on ? 0.4 + 0.6 * R() : 1.0 + 1.2 * R();
-      W.side *= R() < 0.5 ? -1 : 1;
-      W.turn = Math.atan2(L.p.z + L.h.z * 700 - D.p.z, L.p.x + L.h.x * 700 - D.p.x);
+      return W.tip > 7 ? Math.max(0, L.open - 0.35) : L.open + 0.03;
+    }
+    if (!W.run) {
+      L.want.copy(c).addScaledVector(b.copy(W.nl).applyQuaternion(D.q), 470);
+      dirs.subVectors(L.want, L.p);
+      const l = dirs.length();
+      swim(L, dt, skirt(L, dirs.normalize()), clamp(l * 1.3, 320, 760), 2.3);
+      if (l < 170 || W.t0 > 4) { W.run = 1; W.t0 = 0; }
+      return 0;
+    }
+    const l = dirs.subVectors(c, L.p).length();
+    swim(L, dt, dirs.normalize(), 640, 3.0);
+    if (W.tip < 9 || l < L.big * 2.3) W.hold = 1e-4; else if (W.t0 > 5) Object.assign(W, { bite: -1, go: 0.6 });
+    return ramp(l, 620, 330);
+  }
+
+  // ---------- she, on the ship ----------
+  // How high above its hull she carries herself; and all of it in its own units: so she goes with it
+  const HIGH = 8.8, ln = new V3(), lt = new V3(), f3 = new V3(), X3 = new V3(), ql = new THREE.Quaternion();
+  const settle = (l, high, k = 1) => { const q = slope(l, ln); l.addScaledVector(ln, (high - q) * k); };
+  // (where a foot of hers would go: out from its hip and down, and on to whatever is nearest there)
+  function footing(L, g, o) {
+    f3.copy(g.r).addScaledVector(g.o, 1.75);
+    f3.y -= 0.9;
+    if (W.kill === 2) { f3.set(g.s * 1.5, -0.9, 0); }
+    f3.multiplyScalar(L.big).applyQuaternion(ql).add(L.p);
+    local(f3, o);
+    // (to have it in two: the one half of them on this side of where it goes, the others on that)
+    if (W.kill === 2) o.z = HALVES + (g.j < 2 ? 1 : -1) * W.side * [11, 5.6, 5.6, 12][g.j];
+    for (let i = 0; i < 5; i++) { const q = slope(o, ln); o.addScaledVector(ln, -q); }
+    return o;
+  }
+  // (on it, from now on. now: she has been, all along)
+  function board(now) {
+    const L = ARA;
+    if (now) for (let i = 0; i < 12; i++) settle(L.loc, HIGH); else local(L.p, L.loc);
+    Object.assign(L, { aboard: true, stab: -1, hold: 0, going: 0 });
+    slope(L.loc, ln);
+    if (now) {
+      world(L.loc, L.p);
+      L.up.copy(ln).applyQuaternion(D.q);
+      L.h.addScaledVector(L.up, -L.h.dot(L.up)).normalize();
+      L.goal.copy(L.loc);
+    } else L.goal.copy(L.loc);
+    frame(L.h, L.up, ql);
+    for (const g of L.legs) {
+      footing(L, g, g.a1);
+      if (now) { g.at.copy(g.a1); g.t = 1; world(g.at, g.foot); } else { local(g.foot, g.a0); Object.assign(g, { t: -0.12 * R(), T: 0.34, high: 2 }); }
+      g.on = true;
+    }
+  }
+  // each foot of hers stays where it is till she is too far from it for that; and then, one
+  // after the other, never two that are next to one another
+  function walk(L, dt) {
+    frame(L.h, L.up, ql);
+    const up = (g) => g.t < 1, quick = clamp(1 - 0.5 * ramp(L.pace, 100, 420), 0.45, 1);
+    let air = L.legs.reduce((n, g) => n + (up(g) ? 1 : 0), 0);
+    for (const g of L.legs) {
+      if (g.i === L.stab) continue;
+      if (g.t < 1) {
+        g.t += dt / g.T;
+        const t = clamp01(g.t), k = smooth(t);
+        world(lt.copy(g.a0).lerp(g.a1, k), g.foot).addScaledVector(L.up, g.high * SHIP * Math.sin(Math.PI * t));
+        if (g.t >= 1) { g.at.copy(g.a1); if (L.pace > 240 && T.k > 0.4 && R() < 0.6) shots.shower(g.foot, L.up, 3, 90, 0.7, D.v); }
+        continue;
+      }
+      world(g.at, g.foot, half(g.at.z));
+      if (W.fall >= 0 || air > 3) continue;
+      const beside = L.legs.some((o) => up(o) && ((o.s === g.s && Math.abs(o.j - g.j) === 1) || (o.s !== g.s && o.j === g.j)));
+      if (beside && W.kill !== 2) continue;
+      if (footing(L, g, lt).distanceTo(g.at) < (W.kill === 2 ? 2.2 : 3.4 + 1.6 * ((g.i * 0.37) % 1))) continue;
+      g.a0.copy(g.at);
+      g.a1.copy(lt);
+      // (a little on, the way she goes)
+      if (!W.kill && L.pace > 20) { local(f3.copy(L.p).addScaledVector(L.h, L.pace * 0.22), lt).sub(L.loc); g.a1.add(lt); for (let i = 0; i < 3; i++) { const q = slope(g.a1, ln); g.a1.addScaledVector(ln, -q); } }
+      Object.assign(g, { t: 0, T: 0.34 * quick, high: 2.6 });
+      air++;
+    }
+  }
+  // The Arachne, at the ship: from one end of it to the other; stands; and drives a claw into it.
+  function crawl(dt) {
+    const L = ARA, sees = T.k > 0.3;
+    W.t += dt;
+    if (W.fall >= 0) {
+      // (it comes apart in her hands; and out of that she leaps: at him, if it is him she is after)
+      if (!L.aboard) { rest(L); return 0; }
+      L.hold += dt;
+      L.v.copy(L.up).multiplyScalar(90 * L.hold);
+      L.p.addScaledVector(L.v, dt);
+      walk(L, dt);
+      if (L.hold > 0.5) { leap(980); if (G.on && G.boss === L && G.state !== 'lost') hunt(L); else rest(L); say('roar', L); }
+      return 1;
+    }
+    if (!L.aboard) {
+      local(L.p, L.loc);
+      for (let i = 0; i < 6; i++) settle(L.loc, HIGH);
+      world(L.loc, L.want);
+      const l = dirs.subVectors(L.want, L.p).length();
+      if (l < 70) board(false); else hop(L, dt, l > 700 ? skirt(L, dirs.normalize()) : dirs.normalize(), clamp(l * 1.8, 170, 1200), 3, true);
+      return 0;
+    }
+    const l = L.loc, tears = L.stab >= 0;
+    let pace = tears || L.wait > 0 ? 0 : 7.5, high = HIGH, open = 0;
+    L.wait = Math.max(0, (L.wait || 0) - dt);
+    if (W.kill) {
+      W.t0 += dt;
+      if (unseen(L, dt)) return 0;
+      // (to the middle of it, on the side of it he sees)
+      local(S.p, lt).setZ(0);
+      if (lt.lengthSq() < 1) lt.set(0, 1, 0);
+      L.goal.copy(lt.normalize()).multiplyScalar(15).setZ(HALVES);
+      pace = W.kill === 2 ? 4 : 30;
+      if (W.kill === 1) { if ((Math.abs(l.z - HALVES) < 1.4 && W.t0 > 0.5 && l.distanceTo(L.goal) < 7) || W.t0 > 4.5) { W.kill = 2; W.t0 = 0; W.side = c.set(0, 0, 1).applyQuaternion(D.q).dot(L.h) < 0 ? -1 : 1; say('tell', L); } } else {
+        high = mix(HIGH, 6.9, ramp(W.t0, 0.2, 1.0));
+        open = ramp(W.t0, 0.1, 1.0);
+        if (T.k > 0.4 && R() < 0.5) { const g = L.legs[Math.floor(R() * 8)]; shots.shower(g.foot, L.up, low ? 2 : 5, 150, 0.9, D.v); }
+        if (W.t0 > 1.25) { L.hold = 0; fall(); return 1; }
+      }
+    } else if (!tears) {
+      if (l.distanceTo(L.goal) < 4 || (L.since = (L.since || 0) + dt) > 7) {
+        // (somewhere else on it: mostly where she is to be seen)
+        local(S.p, lt).setZ(0);
+        const t = Math.atan2(lt.x, lt.y) + (R() - 0.5) * 2.2;
+        L.goal.set(Math.sin(t) * 15, Math.cos(t) * 15, l.z > 2 ? -20 + 10 * R() : 16 + 10 * R());
+        L.since = 0;
+        L.wait = 0.4 + 0.9 * R();
+      }
+      if (sees && (W.go -= dt) < 0) { if (W.hits >= W.need) { if (seen1()) charge(); } else { L.stab = R() < 0.5 ? 0 : 1; L.st = 0; } }
+    }
+    // on, along its hull, so high above it
+    const q = slope(l, ln);
+    lt.subVectors(L.goal, l);
+    lt.addScaledVector(ln, -lt.dot(ln));
+    const far = lt.length();
+    if (far > 1e-3) lt.divideScalar(far);
+    if (far < 1 && !W.kill) L.since = 9;
+    L.going += (Math.min(pace, far * 2.5) - L.going) * damp(5, dt);
+    l.addScaledVector(lt, L.going * dt).addScaledVector(ln, (high - q) * damp(7, dt));
+    a.copy(L.p);
+    world(l, L.p);
+    L.v.subVectors(L.p, a).divideScalar(Math.max(dt, 1e-4)).clampLength(0, 900);
+    L.w.copy(L.v);
+    L.pace = L.going * SHIP;
+    b.copy(ln).applyQuaternion(D.q);
+    L.up.lerp(b, damp(5, dt)).normalize();
+    // (which way she looks: where she goes; and, to tear it in two, along it)
+    if (W.kill === 2) c.set(0, 0, W.side); else c.copy(lt);
+    c.applyQuaternion(D.q).addScaledVector(L.up, -c.dot(L.up));
+    if ((L.going > 1 || W.kill === 2) && c.lengthSq() > 0.05) { c.normalize(); const t = Math.acos(clamp(L.h.dot(c), -1, 1)); d.crossVectors(L.h, c); if (d.lengthSq() < 1e-5) d.copy(L.up); L.h.applyAxisAngle(d.normalize(), Math.min(t, (W.kill ? 3.4 : 1.5) * dt)); }
+    L.h.addScaledVector(L.up, -L.h.dot(L.up)).normalize();
+    walk(L, dt);
+    if (tears) {
+      // up with it, as high as it goes; and down
+      const g = L.legs[L.stab], was = L.st;
+      L.st += dt;
+      f3.set(g.s * 0.75, 2.35, 1.25).multiplyScalar(L.big).applyQuaternion(ql).add(L.p);
+      if (L.st < 0.62) { if (!was) { footing(L, g, g.a1); g.a0.copy(g.at); } world(g.a0, g.foot).lerp(f3, smooth(L.st / 0.5)); open = 0.8 * smooth(L.st / 0.5); } else world(g.a1, g.foot).lerp(f3, 1 - clamp01((L.st - 0.62) / 0.10));
+      if (was < 0.72 && L.st >= 0.72) gash(L, g.a1);
+      if (L.st > 1.35) { g.at.copy(g.a1); g.t = 1; L.stab = -1; W.go = G.on ? 0.3 + 0.5 * R() : 1.2 + 1.4 * R(); }
     }
     return open;
-  }
-  // The Basilisk, till it is its turn: round all of it, wide, up and over and down again; and at him,
-  // now and then, once there is no ship any more to do that.
-  function prowl(dt) {
-    const L = BAS;
-    L.turn = (L.turn || 0) + dt * 0.34;
-    const far = 1250 + 260 * Math.sin(L.turn * 0.7 + 2);
-    L.want.set(Math.cos(L.turn) * far, 420 * Math.sin(L.turn * 1.6 + 0.5), Math.sin(L.turn) * far).add(D.p);
-    dirs.subVectors(L.want, L.p);
-    const l = dirs.length();
-    swim(L, dt, skirt(L, dirs.normalize()), clamp(l * 1.1, 420, l > 1500 ? 1500 : 640), 1.0);
-    return W.fall >= 0 && G.on ? ramp(L.spits, 0.9, 0.1) : 0;
-  }
-  // (what the ship had for him was its guns. Once it is gone, that is the Basilisk's to see to, over
-  // and above whatever is after him)
-  function pelt(dt) {
-    const L = BAS, B = G.boss;
-    if (!G.on || G.state !== 'boss' || W.fall < 1.5 || L.p.distanceTo(S.p) > 4200) { L.spits = Math.max(L.spits, 1.5); return; }
-    if ((L.spits -= dt) > 0 || /aim|beam|spit|reel/.test(L.mode) || B.mode === 'aim' || B.mode === 'beam' || (B.blow && B.due < 0.9)) return;
-    for (let k = 0; k < 3; k++) spit(L, k * 2 % 3);
-    L.spits = mix(3.0, 1.7, RAGE());
   }
   // Its links, along where it has been.
   function trail(L, dt) {
@@ -643,6 +905,8 @@ export function createWild({ scene, time, low, kit, shots, sun, noise }) {
       E.p.copy(x).lerp(y, l > 1e-3 ? Math.min(1, (at - gone) / l) : 0);
       E.s = wideAt(k, N);
     }
+    // (and none of it in what is solid: what it would lie in, it lies along)
+    if (W.fall < 0 && !W.kill && L.p.distanceTo(D.p) < 3400) for (let k = 0; k <= N; k++) { const E = L.seg[k], q = hull(E.p, c) - L.size * E.s * 1.16 - 18; if (q < 0) E.p.addScaledVector(c, -q); }
     // (a wave goes down it, slowly; and each is turned as the one before it, a little righted)
     const u = z3.copy(L.up).clone(), [side, high] = L.wave;
     for (let k = 0; k <= N; k++) {
@@ -654,17 +918,8 @@ export function createWild({ scene, time, low, kit, shots, sun, noise }) {
     }
     for (let k = 1; k <= N; k++) { const E = L.seg[k], q = ramp(k, 0, 10); b.crossVectors(E.u, E.f); E.p.addScaledVector(b, q * side * Math.sin(time.value * 2.1 - k * 0.42)).addScaledVector(E.u, q * high * Math.sin(time.value * 1.3 - k * 0.31)); }
   }
-  function draw(L, dt) {
-    const { head, jaws, N, big, size, col } = L, seen = T.k * L.vis, X = L.mat;
-    L.body.visible = !L.gone && seen > 0.004;
-    X.uGone.value = 1 - seen;
-    X.uLit.value = L.lit;
-    if (!L.body.visible) return;
-    const bright = seen * L.lit;
-    head.position.copy(L.p);
-    head.quaternion.copy(frame(L.h, L.up, q4));
-    head.scale.setScalar(big);
-    const chew = L.open * (L.gape + 0.03 * Math.sin(time.value * 31)) + 0.012 * Math.sin(time.value * 1.7);
+  function links(L, dt, bright, chew) {
+    const { jaws, N, size, col } = L;
     jaws.forEach((h, i) => { h.rotation.y = Math.max(-0.02, chew + 0.05 * L.open * Math.sin(time.value * 5 + i * 1.9)); });
     L.maw.rotation.z += dt * (0.8 + 14 * L.glow);
     let i0 = 0, i1 = 0;
@@ -686,7 +941,108 @@ export function createWild({ scene, time, low, kit, shots, sun, noise }) {
     L.tail.position.copy(E.p);
     L.tail.quaternion.copy(frame(E.f, E.u, qa));
     L.tail.scale.setScalar(size * E.s * 1.25);
-    // what burns in its throat; and what comes out of it
+  }
+  // How she holds her legs when there is nothing under them; and then all of them, from the hip on:
+  // two bones to where the claw begins, bent up and out. (now: from nowhere, no time to get there)
+  const f4 = new V3(), o4 = new V3(), p4 = new V3(), v4 = new V3(), q5 = new THREE.Quaternion();
+  function stance(L, dt, now = false) {
+    const { pose, big } = L, t = time.value;
+    frame(L.h, L.up, ql);
+    v4.copy(L.w).applyQuaternion(qi.copy(ql).invert()).divideScalar(900).clampLength(0, 1.3);
+    const fast = Math.min(1, v4.length()), k0 = Math.max(0, 1 - pose.tuck - pose.cage - pose.brace);
+    for (const g of L.legs) {
+      const st = 0.5 + 0.5 * Math.sin(t * 5.2 - g.j * 0.9 + (g.s > 0 ? 0 : 0.6));
+      // (hung out about her, and drawn after her when she is off somewhere, in strokes)
+      f4.copy(g.r).addScaledVector(g.o, 3.2 * (1 - 0.40 * fast * st));
+      f4.y += -1.0 + 0.16 * Math.sin(t * 1.7 + g.i * 1.3);
+      f4.addScaledVector(v4, -(1.35 + 0.95 * st));
+      f4.multiplyScalar(k0);
+      // (gathered: up, and back, the first of them highest)
+      f4.addScaledVector(o4.set(g.s * (1.35 + 0.22 * g.j), 1.75 - 0.42 * g.j, 1.30 - 1.10 * g.j), pose.tuck);
+      // (all round him, and shut)
+      const r = (g.s > 0 ? 66 - 44 * g.j : 114 + 44 * g.j) * DEG1, wide = mix(2.25, 0.45, pose.shut);
+      f4.addScaledVector(o4.set(Math.cos(r) * wide, Math.sin(r) * wide, mix(3.05, 2.35, pose.shut)), pose.cage);
+      // (braced: out, as wide as they go)
+      f4.addScaledVector(o4.copy(g.r).addScaledVector(g.o, 4.0).add(p4.set(0, 0.30 + 0.05 * Math.sin(t * 38 + g.i * 2), 0)), pose.brace);
+      f4.addScaledVector(p4.set(0, 0.55, 1.1), g.kick);
+      g.kick *= 1 - damp(6, dt);
+      f4.multiplyScalar(big).applyQuaternion(ql).add(L.p);
+      g.foot.addScaledVector(L.v, dt);
+      if (now || g.foot.distanceTo(L.p) > big * 8) g.foot.copy(f4); else g.foot.lerp(f4, damp(pose.cage > 0.3 ? 15 : 10, dt));
+    }
+  }
+  const DEG1 = Math.PI / 180;
+  function limbs(L, dt) {
+    const { pose, big, legs, rear } = L, m = L.mode, go = (k, to, v = 7) => { pose[k] += (to - pose[k]) * damp(v, dt); };
+    const leaps = m === 'strike' && L.due <= L.T * 0.52;
+    go('tuck', !L.aboard && m === 'strike' && !leaps ? 1 : 0, 9);
+    go('cage', !L.aboard && (leaps || (m === 'past' && L.t < 0.35)) ? 1 : 0, 11);
+    go('brace', !L.aboard && /aim|beam|spit/.test(m) ? 1 : 0);
+    go('shut', L.met || (m === 'strike' && L.due < 0.03) ? 1 : 0, 20);
+    if (!L.aboard) stance(L, dt);
+    frame(L.h, L.up, ql);
+    rear.rotation.x += ((L.aboard ? 0.34 : 0.12 + 0.40 * pose.brace - 0.30 * pose.cage + 0.35 * pose.tuck) + 0.035 * Math.sin(time.value * 1.9) - rear.rotation.x) * damp(5, dt);
+    rear.rotation.y += (clamp(-0.00035 * X3.set(1, 0, 0).applyQuaternion(ql).dot(L.w), -0.3, 0.3) - rear.rotation.y) * damp(3, dt);
+    const F1 = LEG[0] * big, F2 = LEG[1] * big, F3 = LEG[2] * big, free1 = Math.min(1, L.w.length() / 900) * (1 - pose.cage) * (1 - pose.tuck);
+    for (const g of legs) {
+      g.hip.copy(g.r).multiplyScalar(big).applyQuaternion(ql).add(L.p);
+      o4.copy(g.o).applyQuaternion(ql);
+      // which way its claw points: down, on what she stands on; in the air, after her; on him, in
+      p4.subVectors(g.foot, L.p).addScaledVector(L.h, -p4.dot(L.h));
+      const lift = L.aboard ? 0 : 1, raised = L.aboard && g.i === L.stab ? 1 - clamp01((L.st - 0.62) / 0.10) : 0;
+      f4.copy(L.up).multiplyScalar(-(1 - pose.cage) * (1 - 0.6 * pose.brace)).addScaledVector(o4, 0.18 + 0.9 * pose.brace);
+      if (lift) f4.addScaledVector(L.w, -0.0011 * free1); else f4.addScaledVector(L.h, 0.9 * raised);
+      if (pose.cage > 0.01) { p4.subVectors(g.foot, L.p); p4.addScaledVector(L.h, -p4.dot(L.h)).normalize(); f4.addScaledVector(L.h, 0.75 * pose.cage).addScaledVector(p4, -0.8 * pose.cage); }
+      f4.addScaledVector(L.h, 0.9 * pose.tuck);
+      g.way.lerp(f4.normalize(), damp(12, dt)).normalize();
+      g.heel.copy(g.foot).addScaledVector(g.way, -F3);
+      const z = v4.subVectors(g.heel, g.hip), far = z.length(), l = clamp(far, Math.abs(F1 - F2) + big * 0.5, (F1 + F2) * 0.995);
+      z.divideScalar(Math.max(far, 1));
+      if (Math.abs(l - far) > 0.01) { g.heel.copy(g.hip).addScaledVector(z, l); if (l < far && !L.aboard) g.foot.copy(g.heel).addScaledVector(g.way, F3); }
+      p4.copy(L.up).multiplyScalar(0.72 - 0.5 * pose.cage).addScaledVector(o4, 0.95 + 0.1 * pose.cage);
+      p4.addScaledVector(z, -p4.dot(z));
+      if (p4.lengthSq() < 1e-4) p4.copy(L.up);
+      p4.normalize();
+      const x = (F1 * F1 + l * l - F2 * F2) / (2 * l);
+      g.knee.copy(g.hip).addScaledVector(z, x).addScaledVector(p4, Math.sqrt(Math.max(0, F1 * F1 - x * x)));
+      if (L.bones) {
+        const put = (i, from, way) => L.bones[i].setMatrixAt(g.i, m4.compose(from, qk, s3.setScalar(big)));
+        frame(f4.subVectors(g.knee, g.hip).normalize(), p4, qk); put(0, g.hip);
+        frame(f4.subVectors(g.heel, g.knee).normalize(), p4, qk); put(1, g.knee);
+        frame(g.way, p4, qk); put(2, g.heel);
+      }
+      // (what of it one flies into)
+      const E = L.seg, i = g.i * 5, at1 = (n, p, q, k, r) => { E[i + n].p.copy(p).lerp(q, k); E[i + n].s = r * big; };
+      at1(0, g.hip, g.knee, 0.55, 0.25); at1(1, g.knee, g.heel, 0, 0.25); at1(2, g.knee, g.heel, 0.5, 0.18); at1(3, g.heel, g.foot, 0, 0.16); at1(4, g.heel, g.foot, 0.5, 0.13);
+    }
+    if (L.bones) for (const B of L.bones) B.instanceMatrix.needsUpdate = true;
+    q5.copy(ql).multiply(rear.quaternion);
+    for (const [i, z] of [[40, -0.95], [41, -1.75]]) { L.seg[i].p.set(0, 0, z).applyQuaternion(q5).add(p4.set(...WAIST).applyQuaternion(ql)).multiplyScalar(big).add(L.p); L.seg[i].s = big * (i === 40 ? 1.08 : 0.95); }
+    L.belly.copy(L.seg[40].p);
+  }
+  function spider(L, dt, bright, chew) {
+    L.jaws.forEach((h, i) => { const s = i ? -1 : 1; h.rotation.set(0.80 - 0.9 * chew, s * (0.10 + 0.55 * chew), 0); });
+    // (what drives her, when there is nothing to walk on)
+    if (bright < 0.05 || L.aboard) return;
+    for (const x of [-0.27, 0.27]) for (const y of [-0.25, 0.25]) {
+      a.set(x, y, -2.85).applyQuaternion(q5).add(p4.set(...WAIST).applyQuaternion(ql)).multiplyScalar(L.big).add(L.p);
+      b.set(0, 0, -1).applyQuaternion(q5).multiplyScalar(L.big * (0.5 + 2.4 * clamp01(L.pace / 1300)) * (0.9 + 0.2 * R())).add(a);
+      glow.put(0, a, b, L.big * 0.17, 0.8 * bright, L.col);
+    }
+  }
+  function draw(L, dt) {
+    const { head, big, col } = L, seen = T.k * L.vis, X = L.mat;
+    L.body.visible = !L.gone && seen > 0.004;
+    X.uGone.value = 1 - seen;
+    X.uLit.value = L.lit;
+    if (!L.body.visible) return;
+    const bright = seen * L.lit;
+    head.position.copy(L.p);
+    head.quaternion.copy(frame(L.h, L.up, q4));
+    head.scale.setScalar(big);
+    const chew = L.open * (L.gape + 0.03 * Math.sin(time.value * 31)) + 0.012 * Math.sin(time.value * 1.7);
+    if (L.legs) spider(L, dt, bright, chew); else links(L, dt, bright, chew);
+    // what burns in its throat, or in her eye; and what comes out of it
     mouth(L, a);
     const g = L.glow;
     if (g > 0.02) glow.put(4, a, a, big * (0.6 + 1.5 * g), 0.42 * g * bright, col);
@@ -701,7 +1057,7 @@ export function createWild({ scene, time, low, kit, shots, sun, noise }) {
     X.uLampP.value[0].set(a.x, a.y, a.z, 260);
     X.uLampC.value[0].set(col[0], col[1], col[2]).multiplyScalar((L === LEV ? 3.4 : 4.4) * (0.12 + 1.5 * g) * L.lit);
     X.uHot.value = 0.25 + 0.25 * Math.sin(time.value * 2.2) + (G.boss === L ? 0.45 : 0) + g;
-    if (L === LEV) { navM.uniforms.uLampP.value[0].copy(X.uLampP.value[0]); navM.uniforms.uLampC.value[0].copy(X.uLampC.value[0]); }
+    if (L.vis > 0) { navM.uniforms.uLampP.value[0].copy(X.uLampP.value[0]); navM.uniforms.uLampC.value[0].copy(X.uLampC.value[0]); }
   }
 
   // ---------- the Dreadnought ----------
@@ -727,7 +1083,7 @@ export function createWild({ scene, time, low, kit, shots, sun, noise }) {
   }
   // It is gone through: and all of it goes.
   function fall() {
-    const L = LEV, side = z3.copy(L.h).clone();
+    const L = T.who, side = z3.copy(L.legs ? L.up : L.h).multiplyScalar(L.legs ? -1 : 1).clone();
     W.fall = 0;
     W.kill = 0;
     W.out.copy(side);
@@ -765,9 +1121,31 @@ a.set(0, 0, 1).applyQuaternion(D.q);
   // (where a piece of it is, for one of its own units)
   const s15 = new V3(SHIP, SHIP, SHIP), m5 = new THREE.Matrix4();
   const place3 = (B, m) => m.compose(B.o, B.q, s15).multiply(m5.makeTranslation(-B.c.x, -B.c.y, -B.c.z));
+  // What goes through it has the way to itself: its halves give, either way, and all that is loose.
+  function shove(dt) {
+    const L = T.who;
+    if (L.legs || L.gone || W.fall > 7) return;
+    for (let i = 0; i < 2; i++) {
+      const B = bits[i], s = i ? 1 : -1;
+      let most = 0;
+      a.set(0, 0, s).applyQuaternion(D.q);
+      for (let k = -1; k <= L.N; k++) {
+        const E = k < 0 ? L : L.seg[k], r = k < 0 ? L.big * 1.12 : L.size * E.s * 1.12;
+        if (E.p.distanceTo(B.o) > 640) continue;
+        const q = nigh(E.p, n3, B) - r;
+        if (q < 0) most = Math.max(most, -q / Math.max(0.5, -n3.dot(a)));
+      }
+      if (most > 0) { B.o.addScaledVector(a, Math.min(most, 1100 * dt)); B.v.addScaledVector(a, Math.min(most, 30)); }
+    }
+    for (const B of bits) if (B.i > 1 && B.off) for (let k = -1; k <= L.N; k++) {
+      const E = k < 0 ? L : L.seg[k], least = (k < 0 ? L.big : L.size * E.s) * 1.1 + B.r * SHIP * 0.5, q = b.subVectors(B.o, E.p).length();
+      if (q < least && q > 1) { b.divideScalar(q); B.o.addScaledVector(b, least - q); const into = b.dot(B.v); if (into < 60) B.v.addScaledVector(b, 60 - into); }
+    }
+  }
   function wreck(dt) {
     const was = W.fall;
     W.fall += dt;
+    shove(dt);
     D.v.multiplyScalar(1 - damp(0.05, dt));
     D.p.addScaledVector(D.v, dt);
     for (const B of bits) {
@@ -860,8 +1238,8 @@ blast.fire(B.o, H.v1, k ? 330 : 120 + 40 * R(), k ? 5.5 : 3.2, 0, k ? a : null, 
       g.n.copy(up1);
       // (half of them on him, if there is a him; the others on what they were always on)
       g.him = him && i % 2 === 0;
-      const L = !BAS.gone && i % 4 === 1 ? BAS : LEV, E = L.seg[Math.min(L.N, 4 + ((i * 5 + g.i * 3) % (L.N - 4)))];
-      wants.subVectors(g.him ? S.p : E.p, g.p).normalize();
+      const L = T.who, E = L.gone ? null : L.seg[Math.min(L.N, 4 + ((i * 5 + g.i * 3) % (L.N - 4)))];
+      if (E || g.him) wants.subVectors(g.him ? S.p : E.p, g.p).normalize(); else wants.copy(g.to);
       const over = wants.dot(up1);
       g.sees = over > -0.12;
       if (!g.sees) wants.addScaledVector(up1, 0.05 - over).normalize();
@@ -876,7 +1254,7 @@ blast.fire(B.o, H.v1, k ? 330 : 120 + 40 * R(), k ? 5.5 : 3.2, 0, k ? a : null, 
       // (and those that are bitten off it are still)
       g.dead = i >= GUNS.length - W.hits;
       if (g.dead) g.sees = false;
-      if ((g.t -= dt) > 0 || g.him || !g.sees) return;
+      if ((g.t -= dt) > 0 || g.him || !g.sees || !E) return;
       g.t = 1.5 + 2.4 * R();
       g.i++;
       if (T.k < 0.04 && R() < 0.4) return;
@@ -884,7 +1262,7 @@ blast.fire(B.o, H.v1, k ? 330 : 120 + 40 * R(), k ? 5.5 : 3.2, 0, k ? a : null, 
       const s = g.i % 2 ? 1 : -1;
       a.set(s * MUZZLE[0], MUZZLE[1], MUZZLE[2]).multiplyScalar(SHIP * 0.92).applyQuaternion(qa).add(g.p);
       b.copy(E.p).addScaledVector(L.v, a.distanceTo(E.p) / 1500);
-      shell(a, b, 1500, ICE, 5.5, { mark: { get p() { return E.p; }, r: L.size * E.s * 1.15 }, life: 2.2 });
+      shell(a, b, 1500, ICE, 5.5, { mark: { get p() { return E.p; }, r: Math.max(34, L.size * E.s * 1.15) }, life: 2.2 });
       flash(a, 46, ICE, 0.16);
       if (near1 < 3000) say('shot', D, a);
     });
@@ -942,7 +1320,7 @@ blast.fire(B.o, H.v1, k ? 330 : 120 + 40 * R(), k ? 5.5 : 3.2, 0, k ? a : null, 
     let hit = null, deep = 0;
     if (!made || !T.at || T.k < 0.3) return null;
     balls((o, r1, who) => {
-      if (o === who.p && (who.mode === 'strike' || who.mode === 'past')) return; // (its mouth is another matter)
+      if ((o === who.p || who.legs) && (who.mode === 'strike' || who.mode === 'past')) return; // (its mouth is another matter; and so are her arms)
       c.subVectors(p, o);
       const l = c.length(), least = r1 + r;
       if (l >= least || l < 1e-3) return;
@@ -1016,13 +1394,12 @@ blast.fire(B.o, H.v1, k ? 330 : 120 + 40 * R(), k ? 5.5 : 3.2, 0, k ? a : null, 
       G.safe = Math.max(0, G.safe - dt);
       G.shield = Math.max(0, G.shield - dt);
       const V = I.nova;
-      for (const L of both) if (V && V.busy && !L.gone && L.mode !== 'off' && !(L === LEV && L.mode === 'war' && (W.kill || W.fall >= 0)) && L.waved !== V.T.c.x && L.p.distanceTo(V.T.c) < V.T.R + L.big) { L.waved = V.T.c.x; Object.assign(L, { mode: 'reel', t: 0, blow: null, k2: 0, act: '', load: 0 }); say('roar', L, true); }
+      for (const L of both) if (V && V.busy && !L.gone && L.mode !== 'off' && !(L.mode === 'war' && (W.kill || W.fall >= 0)) && L.waved !== V.T.c.x && L.p.distanceTo(V.T.c) < V.T.R + L.big) { L.waved = V.T.c.x; Object.assign(L, { mode: 'reel', t: 0, blow: null, k2: 0, act: '', load: 0 }); say('roar', L, true); }
       if (V && V.busy) for (const B of bolts) if (B.him && B.p.distanceTo(V.T.c) < V.T.R) B.t = 1e9;
     }
     // (it was him it was after: back it comes)
     if (G.on && G.state === 'boss' && G.boss.gone && (W.back += dt) > 0.7) { hunt(G.boss); say('back', G.boss); say('roar', G.boss); }
-    for (const L of both) if (!L.gone) { think(L, dt); trail(L, dt); }
-    pelt(dt);
+    for (const L of both) if (!L.gone) { think(L, dt); if (L.legs) limbs(L, dt); else trail(L, dt); }
     const whole = W.fall < 0;
     if (whole) broadside(dt); else wreck(dt);
     burn(dt);
@@ -1046,13 +1423,13 @@ blast.fire(B.o, H.v1, k ? 330 : 120 + 40 * R(), k ? 5.5 : 3.2, 0, k ? a : null, 
   }
 
   // (how far off the nearest of them is that is still about)
-  const near = (p) => Math.min(LEV.gone ? 1e9 : LEV.p.distanceTo(p), BAS.p.distanceTo(p), D.gone ? 1e9 : D.p.distanceTo(p));
+  const near = (p) => Math.min(...both.map((L) => (L.gone ? 1e9 : L.p.distanceTo(p))), D.gone ? 1e9 : D.p.distanceTo(p));
   return {
-    seen1, root, G, foes, bolts, on, T, L: LEV, B: BAS, D, W, S, near, pods: [], get striking() { return !!G.boss && G.boss.mode === 'strike'; }, prepare, begin, end, step, hurt, wound, clearer, solid, cast,
+    seen1, root, G, foes, bolts, on, T, L: LEV, B: ARA, D, W, S, near, pods: [], get striking() { return !!G.boss && G.boss.mode === 'strike'; }, prepare, begin, end, step, hurt, wound, clearer, solid, cast,
     struck: (hit) => wound(hit.o, 0, hit.p), sized: () => 2.6, sees: () => true,
     // there, from now on (or once what is there is out of sight)
     place(p, home) { T.since = 0; if (!T.at) D.p.copy(p); if (made && (!T.at || T.k < 0.004)) stand(p, home); else T.next = { p: p.clone(), home: home.clone() }; },
     get ready() { return !!made; }, get asked() { return asked; }, get about() { return root.visible && T.k > 0.3; }, get k() { return T.k; },
-    dbg: { blast, mats, HAZE, stand, hunt, glow, flashes, bits, chips, fall, get ship() { return ship; }, wideAt },
+    dbg: { get force() { return force; }, set force(x) { force = x; }, hull, keep, blast, mats, HAZE, stand, hunt, glow, flashes, bits, chips, fall, get ship() { return ship; }, wideAt },
   };
 }

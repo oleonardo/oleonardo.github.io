@@ -3,8 +3,9 @@
 // Here is how they are made; what they do is flight-wild.js.
 //   the Leviathan: a head all jaws, and forty links of armour behind it. One unit here is how far
 //   it is round (its body's radius); it looks along +z.
-//   the Basilisk: as long, and flat: a hood spread behind its head, two jaws, an eye on either
-//   side of that hood; a body like a ray's. The same unit, and the same way round.
+//   the Arachne: nothing like it: a body no longer than that head, a great eye ahead of it, and
+//   round that eight legs, each longer than all the rest of her. The same way round; one unit is
+//   how far it is from the middle of her to her side.
 //   the Dreadnought: a warship, bitten half through, its guns still about. One unit: a fifteenth
 //   of what it is out there; its bow is at +z. It is made in pieces: it is to come apart.
 import * as THREE from 'three';
@@ -167,90 +168,159 @@ function tail() {
 }
 
 // ---------------------------------------------------------------------------
-// The Basilisk
+// The Arachne
 // ---------------------------------------------------------------------------
-export const JAW2 = { x: 0.60, z: 0.98 }; // (where a jaw of it hangs: one above, one below)
-const flat = (sx, sy) => at(0, 0, 0, 0, 0, 0, new V3(sx, sy, 1));
-function crown() {
-  const l = [
-    [spun([[0.05, -1.35], [0.60, -1.30], [0.74, -0.8], [0.84, 0.1], [0.78, 0.90], [0.62, 0.98], [0.56, 0.80], [0.52, 0.45]], 40), DARK, 5, flat(1.2, 0.9)],
-    [new THREE.TorusGeometry(0.72, 0.075, 10, 48), STEEL, 2, at(0, 0, 0.98, 0, 0, 0, new V3(1.2, 0.86, 1))],
-    [new THREE.TorusGeometry(0.62, 0.022, 8, 48), LIT, 0, at(0, 0, 1.03, 0, 0, 0, new V3(1.2, 0.86, 1))],
+// where her legs are set into her, the first pair to the last: [x, y, z, how far round from ahead of
+// her they go out]; the other side of her is the same. And how long each part of one is
+export const HIPS = [[0.62, -0.06, 0.50, 38], [0.74, -0.04, 0.20, 64], [0.74, -0.04, -0.18, 104], [0.60, -0.04, -0.54, 144]].flatMap(([x, y, z, t]) => [1, -1].map((s) => ({ s, r: new V3(s * x, y, z), o: new V3(s * Math.sin(t * DEG), 0, Math.cos(t * DEG)) })));
+export const LEG = [2.25, 2.60, 1.50];
+export const WAIST = [0, 0.10, -0.92], FANG = [0.27, -0.26, 0.92], EYE = [0, 0.13, 1.12]; // (where the rest of her hangs, and her fangs; and what she looks with)
+const turned = (p, z, y) => { const x = new V3().crossVectors(y, z).normalize(); return new THREE.Matrix4().makeBasis(x, new V3().crossVectors(z, x).normalize(), z).setPosition(p); };
+const discs = (r, n = 28) => new THREE.CircleGeometry(r, n);
+function thorax() {
+  const F = at(0, -0.02, 0, 0, 0, 0, new V3(1.26, 0.80, 1)), l = [
+    [loft([[-1.02, 0.36, 0.28, 0.6, 0.06], [-0.80, 0.62, 0.42, 0.6, 0.04], [0.10, 0.76, 0.48, 0.6], [0.62, 0.64, 0.44, 0.6], [0.98, 0.44, 0.36, 0.6, 0.04]]), DARK, 5, null],
+    [new THREE.TorusGeometry(0.40, 0.06, 10, 40), STEEL, 2, at(0, 0.08, -0.98)], [new THREE.TorusGeometry(0.33, 0.026, 8, 40), LIT, 0, at(0, 0.08, -1.02)],
   ];
-  // what is over it, and under: broad plates, one laid on the other
-  for (const s of [1, -1]) {
-    const t = s * HALF, up = s > 0;
-    l.push([wrap([[-1.55, 0.78], [-1.20, 1.00], [-0.35, 1.13], [0.45, 1.08], [0.98, 0.90]], t - 62 * DEG, t + 62 * DEG, 0.13, 0.035, 18), HIDE, up ? 8 : 4, flat(1.42, 0.84)]);
-    l.push([wrap([[-1.05, 1.06], [-0.30, 1.21], [0.40, 1.16], [0.82, 1.02]], t - 34 * DEG, t + 34 * DEG, 0.08, 0.03, 12), HIDE, up ? 13 : 6, flat(1.42, 0.84)]);
-    l.push([wrap([[-0.80, 1.165], [-0.25, 1.265], [0.40, 1.205]], t - 12 * DEG, t + 12 * DEG, 0.06, 0.02, 6), STEEL, 2, flat(1.42, 0.84)]);
-    for (const q of [-1, 1]) l.push([wrap([[-0.90, 1.135], [-0.25, 1.235], [0.55, 1.15]], t + q * 23 * DEG - 1.3 * DEG, t + q * 23 * DEG + 1.3 * DEG, 0.03, 0.006, 2), LIT, 0, flat(1.42, 0.84)]);
+  // over her: three shields, each out from under the one before it
+  for (const [P, w, d] of [[[[-1.16, 0.60], [-0.95, 0.82], [-0.34, 0.98], [0.02, 0.92]], 64, 8], [[[-0.46, 0.96], [-0.14, 1.06], [0.44, 1.00], [0.70, 0.86]], 56, 6], [[[0.36, 0.95], [0.62, 0.99], [1.06, 0.80], [1.28, 0.58]], 47, 9]]) l.push([wrap(P, HALF - w * DEG, HALF + w * DEG, 0.11, 0.03, 18), HIDE, d, F]);
+  for (const [P, w] of [[[[-0.98, 0.84], [-0.40, 1.03], [-0.20, 1.03]], 17], [[[-0.30, 1.085], [0.10, 1.105], [0.42, 1.055]], 20], [[[0.52, 1.03], [0.80, 0.985], [1.10, 0.81]], 15]]) {
+    l.push([wrap(P, HALF - w * DEG, HALF + w * DEG, 0.07, 0.024, 8), HIDE, 13, F]);
+    for (const s of [-1, 1]) l.push([wrap(P.map(([z, r]) => [z, r - 0.005]), HALF + s * (w + 5) * DEG - 1.3 * DEG, HALF + s * (w + 5) * DEG + 1.3 * DEG, 0.05, 0.006, 2), LIT, 0, F], [wrap(P.map(([z, r]) => [z * 0.96, r]), HALF + s * (w + 17) * DEG - 4 * DEG, HALF + s * (w + 17) * DEG + 4 * DEG, 0.05, 0.018, 3), STEEL, 2, F]);
   }
-  for (const s of [0, 1]) l.push([wrap([[-1.20, 0.96], [-0.30, 1.05], [0.80, 0.94]], s * Math.PI - 30 * DEG, s * Math.PI + 30 * DEG, 0.10, 0.03, 8), STEEL, 3, flat(1.30, 0.84)]);
-  // the hood: ribs, and a broad plate on each, every one of them over the next, leaning forward like
-  // a dish; and in the middle of either half of it, an eye
+  // under her
+  l.push([wrap([[-0.94, 0.62], [-0.40, 0.84], [0.40, 0.84], [0.88, 0.62]], -HALF - 50 * DEG, -HALF + 50 * DEG, 0.10, 0.03, 14), HIDE, 4, F], [wrap([[-0.62, 0.86], [0.10, 0.91], [0.58, 0.82]], -HALF - 20 * DEG, -HALF + 20 * DEG, 0.07, 0.024, 8), STEEL, 3, F]);
+  // where her legs go in: a ring to each, and a hood over it
+  for (const { r, o } of HIPS) {
+    const M = turned(r, o, new V3(0, 1, 0)), put = (g, m, d, q) => l.push([g, m, d, M.clone().multiply(q)]);
+    put(spun([[0.06, -0.34], [0.30, -0.28], [0.35, 0.0], [0.31, 0.16], [0.23, 0.20]], 28), DARK, 4, at(0, 0, 0));
+    put(new THREE.TorusGeometry(0.31, 0.045, 8, 32), STEEL, 1, at(0, 0, 0.07));
+    put(new THREE.TorusGeometry(0.215, 0.05, 8, 32), DARK, 7, at(0, 0, 0.18));
+    put(slab(0.60, 0.46, 0.09, 0.34, 0.16), HIDE, 7, at(0, 0.32, 0.05, -1.15));
+    put(slab(0.36, 0.24, 0.06, 0.34, 0.16), STEEL, 2, at(0, 0.38, 0.08, -1.15));
+  }
+  // what she looks with: one great eye; and round that, the lesser ones
+  const eye = (E, r, n) => {
+    const put = (g, m, d, z) => l.push([g, m, d, E.clone().multiply(at(0, 0, z * r))]);
+    put(new THREE.CylinderGeometry(r, r * 1.18, r * 0.62, 36).rotateX(HALF), DARK, 6, 0);
+    put(new THREE.TorusGeometry(r, r * 0.17, 10, 40), STEEL, 1, 0.31);
+    if (n) {
+      put(new THREE.TorusGeometry(r * 0.77, r * 0.075, 8, 40), LIT, 0, 0.34);
+      for (let k = 0; k < n; k++) l.push([slab(r * 0.34, r * 0.13, r * 0.10, 0.3), STEEL, 2, E.clone().multiply(new THREE.Matrix4().makeRotationZ((k + 0.5) * TAU / n)).multiply(at(r * 0.57, 0, r * 0.34))]);
+      put(new THREE.CylinderGeometry(r * 0.36, r * 0.46, r * 0.24, 28).rotateX(HALF), STEEL, 4, 0.36);
+      put(discs(r * 0.29), LIT, 0, 0.49);
+    } else put(discs(r * 0.66, 20), LIT, 0, 0.33);
+  };
+  eye(at(...EYE).multiply(at(0, 0, -0.10)), 0.36, 10);
+  for (const s of [-1, 1]) for (const [x, y, z, r, a, b] of [[0.49, 0.30, 0.94, 0.120, 0.42, -0.22], [0.66, 0.24, 0.80, 0.085, 0.70, -0.20], [0.80, 0.16, 0.62, 0.060, 0.95, -0.15], [0.27, 0.54, 0.96, 0.070, 0.20, -0.55]]) eye(at(s * x, y, z, b, s * a, 0), r, 0);
   for (const s of [-1, 1]) {
-    for (let i = 0; i < 5; i++) {
-      const f = (i - 2) * 25 * DEG, long = [1.42, 1.72, 1.84, 1.72, 1.42][i], M = at(0, 0, -0.62 - 0.05 * Math.abs(i - 2), 0, 0, 0).multiply(new THREE.Matrix4().makeRotationZ((s > 0 ? 0 : Math.PI) + s * f)).multiply(at(0.92, 0, 0, 0, -0.30, 0));
-      const put = (g, m, d, x, y, z, rz = 0) => l.push([g, m, d, M.clone().multiply(at(x, y, z, 0, 0, rz))]);
-      put(slab(long, 1.26, 0.13, 0.36, 0.16), HIDE, [6, 8, 4, 8, 6][i], long * 0.5, 0, i % 2 ? 0.07 : 0);
-      put(slab(long * 0.74, 0.70, 0.09, 0.42, 0.16), HIDE, i % 2 ? 5 : 13, long * 0.46, 0, (i % 2 ? 0.07 : 0) - 0.10);
-      put(rod(0.075, long * 0.96, 10), STEEL, 3, long * 0.46, 0, (i % 2 ? 0.07 : 0) + 0.09, HALF);
-      put(slab(0.05, 0.62, 0.17, 0.3), LIT, 0, long - 0.10, 0, i % 2 ? 0.07 : 0);
+    l.push([slab(0.42, 0.20, 0.10, 0.36, 0.16), HIDE, 5, at(s * 0.40, -0.30, 0.92, 0, s * 0.45, s * -0.35)], [rod(0.13, 0.30, 16), DARK, 5, at(s * FANG[0], FANG[1], FANG[2] - 0.08, 0, 0, HALF)]);
+    for (const q of [-0.09, 0.09]) l.push([rod(0.028, 0.55, 8), STEEL, 6, at(s * (0.36 + q), -0.30, 0.62, HALF)]);
+  }
+  return l;
+}
+// one of the two she bites with: it hangs from the root of it, ahead and down
+function fang() {
+  const l = [
+    [loft([[-0.08, 0.11, 0.13, 0.5], [0.12, 0.17, 0.19, 0.5, 0.01], [0.42, 0.15, 0.17, 0.5, -0.02], [0.60, 0.10, 0.12, 0.5, -0.05]]), DARK, 5, null],
+    [loft([[0.02, 0.13, 0.07, 0.5, 0.15], [0.20, 0.19, 0.09, 0.45, 0.17], [0.46, 0.15, 0.07, 0.5, 0.12], [0.62, 0.08, 0.04, 0.5, 0.07]]), HIDE, 13, null],
+    [loft([[0.52, 0.085, 0.10, 0.5, -0.06], [0.75, 0.080, 0.105, 0.5, -0.13], [1.02, 0.050, 0.075, 0.5, -0.27], [1.22, 0.022, 0.035, 0.5, -0.43], [1.32, 0.004, 0.006, 0.5, -0.54]]), STEEL, 1, null],
+    [slab(0.022, 0.05, 0.42, 0.3), LIT, 0, at(0.155, 0.04, 0.30)], [slab(0.022, 0.05, 0.42, 0.3), LIT, 0, at(-0.155, 0.04, 0.30)],
+  ];
+  for (let i = 0; i < 4; i++) l.push([blade(0.13 - i * 0.015, 0.07, 0.03, 0, 0.2), STEEL, 9, at(0, -0.13 - i * 0.035, 0.56 + i * 0.13, 0, 0, -HALF)]);
+  return l;
+}
+// and all there is behind that waist of hers: from there on, down -z
+const ROUND = [[-0.02, 0.30], [-0.30, 0.76], [-0.75, 1.07], [-1.25, 1.20], [-1.75, 1.10], [-2.20, 0.80], [-2.55, 0.44]];
+function belly() {
+  const l = [], F = at(0, 0, 0, 0, 0, 0, new V3(1, 0.92, 1)), on = (z) => { let i = 1; while (i < ROUND.length - 1 && z < ROUND[i][0]) i++; return mix(ROUND[i - 1][1], ROUND[i][1], (z - ROUND[i - 1][0]) / (ROUND[i][0] - ROUND[i - 1][0])); };
+  l.push([spun([[0.02, -2.52], ...ROUND.slice().reverse().map(([z, r]) => [r - 0.12, z]), [0.02, 0.02]], 40), DARK, 5, F]);
+  const Z = [-0.16, -0.68, -1.20, -1.72, -2.18, -2.52];
+  for (let b = 0; b < 5; b++) {
+    // (a band of plates, open to the back, over the front of the next; and light, in between)
+    const z0 = Z[b], z1 = Z[b + 1] - 0.10, zm = (z0 + z1) / 2, n = b < 4 ? 10 : 8;
+    if (b) l.push([new THREE.TorusGeometry(on(z0) - 0.015, 0.024, 8, 56), LIT, 0, F.clone().multiply(at(0, 0, z0 + 0.03))]);
+    for (let k = 0; k < n; k++) {
+      const t = HALF + k * TAU / n, w = (TAU / n) * 0.46, top = k === 0 || k === n / 2;
+      l.push([wrap([[z1, on(Math.max(z1, -2.55)) + 0.075], [zm, on(zm) + 0.055], [z0, on(z0) - 0.02]], t - w, t + w, 0.09, 0.026, 6), HIDE, top ? 13 : [8, 6, 4, 9, 6][(k + b) % 5], F]);
+      if (!top && (k + b) % 2) l.push([wrap([[z1 + 0.10, on(z1 + 0.10) + 0.115], [zm + 0.06, on(zm + 0.06) + 0.095]], t - w * 0.5, t + w * 0.5, 0.05, 0.02, 4), (k + b) % 3 ? HIDE : STEEL, (k + b) % 3 ? 5 : 2, F]);
     }
-    const E = at(s * 1.78, 0, -0.24, 0, -s * 0.30, 0);
-    for (const [g, m, d, z] of [
-      [new THREE.CylinderGeometry(0.50, 0.58, 0.20, 40).rotateX(HALF), DARK, 6, 0], [new THREE.TorusGeometry(0.50, 0.075, 10, 48), STEEL, 1, 0.10], [new THREE.TorusGeometry(0.385, 0.036, 8, 48), LIT, 0, 0.115],
-      [new THREE.CylinderGeometry(0.17, 0.23, 0.10, 32).rotateX(HALF), STEEL, 4, 0.12], [new THREE.CircleGeometry(0.135, 28), LIT, 0, 0.176],
-    ]) l.push([g, m, d, E.clone().multiply(at(0, 0, z))]);
-    for (let k = 0; k < 8; k++) l.push([slab(0.16, 0.055, 0.05, 0.3), STEEL, 2, E.clone().multiply(new THREE.Matrix4().makeRotationZ((k + 0.5) * TAU / 8)).multiply(at(0.295, 0, 0.105))]);
   }
-  // what works the jaws
-  for (const s of [-1, 1]) for (const q of [-1, 1]) l.push([rod(0.065, 0.62), STEEL, 5, at(q * 0.62, s * 0.62, 0.80, HALF)], [rod(0.10, 0.34), DARK, 6, at(q * 0.62, s * 0.62, 0.56, HALF)]);
+  // her mark: over her, and under
+  for (const s of [1, -1]) for (const [z, a, c] of [[-0.98, 0.44, 0.50], [-1.42, 0.44, 0.50], [-1.20, 0.16, 0.20]]) l.push([slab(a, c, 0.05, 0.49, 0.1), LIT, 0, at(0, s * 0.92 * (on(z) + 0.075), z, -HALF + (z + 1.2) * 0.35 * s)]);
+  // what drives her
+  for (const x of [-1, 1]) for (const y of [-1, 1]) l.push([spun([[0.02, -2.60], [0.13, -2.62], [0.175, -2.85], [0.205, -2.84], [0.19, -2.62], [0.13, -2.32]], 24), STEEL, 4, at(x * 0.27, y * 0.25, 0)], [discs(0.13, 20), LIT, 0, at(x * 0.27, y * 0.25, -2.63, 0, Math.PI)]);
+  l.push([spun([[0.01, -3.0], [0.06, -2.98], [0.20, -2.70], [0.30, -2.42]], 20), DARK, 7, null]);
+  for (let k = 0; k < 6; k++) l.push([rod(0.032, 0.42, 8), STEEL, 5, at(Math.cos(k * TAU / 6) * 0.33, Math.sin(k * TAU / 6) * 0.31, -0.02, HALF)]);
   return l;
 }
-// a jaw of it, shut: as the Leviathan's lies, but it is half the mouth, and long, and flat
-function shovel() {
-  const l = [], w = 76 * DEG, P = [[0, 0.80], [0.20, 0.92], [0.85, 0.95], [1.60, 0.84], [2.20, 0.60], [2.55, 0.28]], less = (d, k = 1) => P.map(([z, r]) => [z * k, Math.max(0.03, r - d)]), off = at(-JAW2.x, 0, 0, 0, 0, 0, new V3(0.80, 1.36, 1));
-  l.push([wrap(P, -w, w, 0.10, 0.030, 20), HIDE, 6, off]);
-  l.push([wrap(less(0.12, 0.97), -w * 0.95, w * 0.95, 0.05, 0.015, 14, true), DARK, 9, off]);
-  l.push([wrap([[0.10, 0.95], [0.80, 1.015], [1.52, 0.915], [1.95, 0.75]], -26 * DEG, 26 * DEG, 0.07, 0.025, 10), HIDE, 13, off]);
-  for (const s of [-1, 1]) l.push([wrap([[0.16, 0.945], [0.82, 0.985], [1.55, 0.875], [2.05, 0.68]], s * 52 * DEG - 9 * DEG, s * 52 * DEG + 9 * DEG, 0.05, 0.02, 4), STEEL, 2, off], [wrap([[0.25, 1.00], [0.80, 1.035], [1.40, 0.955]], s * 11 * DEG - 1.4 * DEG, s * 11 * DEG + 1.4 * DEG, 0.03, 0.006, 2), LIT, 0, off]);
-  const on = (z) => { let i = 1; while (i < P.length - 1 && z > P[i][0]) i++; return mix(P[i - 1][1], P[i][1], (z - P[i - 1][0]) / (P[i][0] - P[i - 1][0])); };
-  for (let i = 0; i < 7; i++) { const z = 0.28 + i * 0.30, r = Math.max(0.1, on(z) - 0.17); l.push([wrap([[z - 0.035, r], [z + 0.035, r]], -w * 0.9, w * 0.9, 0.06, 0.012, 10), STEEL, 4, off]); }
-  l.push([rod(0.11, 1.75, 16), STEEL, 4, at(0.02, 0, 0.03)]);
-  // (plates to grind with, both edges of it, and none of them a fang)
-  for (const s of [-1, 1]) for (let i = 0; i < 13; i++) {
-    const z = 0.32 + i * 0.165, r = on(z) - 0.10, t = s * w * 0.93, h = 0.20 * (1 - i * 0.035) * (i % 2 ? 0.82 : 1);
-    if (r > 0.10) l.push([slab(h, 0.085, 0.135, 0.3), STEEL, 9, off.clone().multiply(at(Math.cos(t) * r - h * 0.42, Math.sin(t) * r, z))]);
-  }
-  return l;
+// A leg of hers, in three; each lies along +z from the joint it turns in, its back to +y.
+const knuckle = (l, z, r, w) => {
+  l.push([rod(r, w, 24), DARK, 6, at(0, 0, z, 0, 0, HALF)]);
+  for (const s of [-1, 1]) l.push([new THREE.TorusGeometry(r * 0.94, r * 0.19, 8, 28), STEEL, 1, at(s * w * 0.42, 0, z, 0, HALF, 0)], [new THREE.TorusGeometry(r * 0.60, r * 0.10, 8, 24), LIT, 0, at(s * w * 0.505, 0, z, 0, HALF, 0)], [discs(r * 0.42, 6), STEEL, 3, at(s * (w * 0.5 + 0.012), 0, z, 0, s * HALF, 0)]);
+};
+// (drawn as long as that, so thick; and then made to measure)
+const drawn = (l, wide, long) => { const M = at(0, 0, 0, 0, 0, 0, new V3(wide, wide, long)); return l.map(([g, m, d, q]) => [g, m, d, q ? M.clone().multiply(q) : M]); };
+function femur() {
+  const L = 1.95, l = [
+    [new THREE.SphereGeometry(0.21, 20, 14), DARK, 5, null], [loft([[0.05, 0.12, 0.13, 0.5], [0.30, 0.15, 0.16, 0.5], [1.50, 0.12, 0.13, 0.5], [L, 0.10, 0.10, 0.5]]), DARK, 5, null],
+    [loft([[0.16, 0.18, 0.08, 0.5, 0.14], [0.46, 0.27, 0.13, 0.45, 0.17], [1.15, 0.23, 0.11, 0.45, 0.15], [1.66, 0.14, 0.06, 0.5, 0.11]]), HIDE, 8, null],
+    [loft([[0.34, 0.12, 0.05, 0.5, 0.29], [0.56, 0.16, 0.06, 0.45, 0.32], [1.10, 0.13, 0.05, 0.45, 0.275], [1.42, 0.07, 0.03, 0.5, 0.215]]), HIDE, 13, null],
+    [loft([[0.30, 0.15, 0.06, 0.5, -0.15], [0.60, 0.20, 0.09, 0.5, -0.17], [1.30, 0.15, 0.07, 0.5, -0.145]]), HIDE, 4, null],
+    [slab(0.10, 0.09, 0.34, 0.3), STEEL, 2, at(0, 0.29, 1.52, 0.10)],
+  ];
+  for (const s of [-1, 1]) l.push([slab(0.03, 0.045, 0.80, 0.3), LIT, 0, at(s * 0.215, 0.015, 0.86, 0, -s * 0.05)], [rod(0.036, 0.75, 8), STEEL, 6, at(s * 0.16, -0.05, 1.50, HALF)], [rod(0.056, 0.42, 10), DARK, 7, at(s * 0.17, -0.05, 1.10, HALF)]);
+  const o = drawn(l, 0.80, LEG[0] / L);
+  knuckle(o, LEG[0], 0.165, 0.35);
+  return o;
 }
-// a link of it: engines at its sides (true), or none
-function plate(drive) {
-  const l = [[loft([[-0.82, 0.60, 0.40, 0.6], [-0.62, 0.86, 0.54, 0.6], [0.46, 0.86, 0.54, 0.6], [0.76, 0.60, 0.40, 0.6]]), DARK, 4, null], [loft([[0.50, 0.94, 0.60, 0.6], [0.58, 0.96, 0.62, 0.6], [0.64, 0.92, 0.58, 0.6]]), LIT, 0, null], [loft([[-0.70, 0.95, 0.60, 0.6], [-0.60, 0.98, 0.63, 0.6], [-0.54, 0.94, 0.60, 0.6]]), STEEL, 1, null]];
-  // (over it and under it, plates; open to the back, over the next link's front)
-  for (const s of [1, -1]) {
-    const t = s * HALF;
-    l.push([wrap([[-0.98, 1.10], [-0.62, 1.09], [0.12, 1.00], [0.50, 0.86], [0.62, 0.74]], t - 56 * DEG, t + 56 * DEG, 0.10, 0.03, 14), HIDE, s > 0 ? 8 : 4, flat(1.32, 0.76)]);
-    l.push([wrap([[-0.74, 1.155], [-0.10, 1.105], [0.30, 1.00]], t - 26 * DEG, t + 26 * DEG, 0.07, 0.024, 8), HIDE, s > 0 ? 13 : 5, flat(1.32, 0.76)]);
-    for (const q of [-1, 1]) l.push([wrap([[-0.55, 1.165], [0.05, 1.105]], t + q * 15 * DEG - 1.5 * DEG, t + q * 15 * DEG + 1.5 * DEG, 0.04, 0.008, 2), LIT, 0, flat(1.32, 0.76)], [wrap([[-0.62, 1.12], [0.16, 1.035]], t + q * 42 * DEG - 5 * DEG, t + q * 42 * DEG + 5 * DEG, 0.05, 0.02, 3), STEEL, 2, flat(1.32, 0.76)]);
-  }
-  // its edge, either side: broad, laid back, and blunt
-  for (const s of [-1, 1]) {
-    const M = at(s * 0.98, 0, -0.10, 0, s * 0.34, 0), put = (g, m, d, x, y, z, rx = -HALF) => l.push([g, m, d, M.clone().multiply(at(s * x, y, z, rx))]);
-    put(slab(1.24, 1.02, 0.15, 0.40, 0.16), HIDE, 6, 0.52, 0, 0);
-    for (const v of [1, -1]) put(slab(0.86, 0.62, 0.08, 0.40, 0.16), v > 0 ? HIDE : STEEL, v > 0 ? 13 : 3, 0.46, v * 0.10, 0.02);
-    put(slab(0.055, 0.66, 0.19, 0.3), LIT, 0, 1.06, 0, 0);
-    if (!drive) continue;
-    for (const v of [1, -1]) l.push([loft([[-1.02, 0.17, 0.15, 0.6], [-0.74, 0.24, 0.20, 0.5], [0.10, 0.22, 0.18, 0.5], [0.46, 0.09, 0.07, 0.5]]), STEEL, 1, at(s * 1.18, v * 0.30, 0)], [new THREE.TorusGeometry(0.135, 0.032, 8, 24), DARK, 8, at(s * 1.18, v * 0.30, -1.03)], [new THREE.CircleGeometry(0.13, 20), LIT, 0, at(s * 1.18, v * 0.30, -1.0, 0, Math.PI)]);
-  }
-  return l;
+function tibia() {
+  const L = 2.10, l = [
+    [loft([[0.0, 0.09, 0.10, 0.5], [0.30, 0.12, 0.12, 0.5], [1.60, 0.085, 0.09, 0.5], [L, 0.07, 0.07, 0.5]]), DARK, 5, null],
+    [loft([[0.20, 0.13, 0.07, 0.5, 0.10], [0.44, 0.20, 0.11, 0.45, 0.13], [1.20, 0.155, 0.08, 0.45, 0.11], [1.84, 0.09, 0.045, 0.5, 0.075]]), HIDE, 6, null],
+    [loft([[0.50, 0.075, 0.03, 0.5, 0.245], [0.72, 0.095, 0.04, 0.45, 0.245], [1.30, 0.065, 0.03, 0.45, 0.20]]), STEEL, 2, null],
+    [slab(0.028, 0.035, 0.50, 0.3), LIT, 0, at(0, 0.185, 1.52, 0.075)],
+  ];
+  // (and what she holds on with, all down the inside of it)
+  for (let i = 0; i < 6; i++) { const z = 0.42 + i * 0.25; l.push([blade(0.27 - i * 0.022, 0.17, 0.04, 0.07, 0.12), i % 2 ? HIDE : STEEL, i % 2 ? 5 : 2, at(0, -0.09, z, 0, HALF, 0).multiply(at(0, 0, 0, 0, 0, -HALF))]); }
+  for (const s of [-1, 1]) l.push([rod(0.026, 0.62, 8), STEEL, 6, at(s * 0.115, -0.03, 0.62, HALF)], [slab(0.024, 0.032, 0.62, 0.3), LIT, 0, at(s * 0.155, 0.01, 0.92, 0, -s * 0.045)]);
+  const o = drawn(l, 0.86, LEG[1] / L);
+  knuckle(o, LEG[1], 0.115, 0.25);
+  return o;
+}
+function claw() {
+  const l = [
+    [loft([[0.0, 0.085, 0.10, 0.5], [0.22, 0.11, 0.15, 0.5, 0.02], [0.60, 0.075, 0.13, 0.5, 0.03], [0.95, 0.045, 0.085, 0.5, 0.0], [1.20, 0.020, 0.040, 0.5, -0.045], [1.35, 0.003, 0.006, 0.5, -0.085]]), STEEL, 1, null],
+    [loft([[0.10, 0.105, 0.05, 0.5, 0.13], [0.28, 0.13, 0.06, 0.45, 0.16], [0.66, 0.08, 0.04, 0.45, 0.14], [0.90, 0.035, 0.02, 0.5, 0.09]]), HIDE, 13, null],
+    [loft([[0.36, 0.014, 0.022, 0.4, -0.115], [0.70, 0.013, 0.022, 0.4, -0.100], [1.02, 0.010, 0.016, 0.4, -0.085], [1.22, 0.004, 0.006, 0.4, -0.085]]), LIT, 0, null],
+  ];
+  for (const s of [-1, 1]) l.push([blade(0.46, 0.13, 0.05, 0.10, 0.1), STEEL, 2, at(s * 0.09, -0.05, 0.16, 0, 0, 0).multiply(turned(new V3(), new V3(0, 1, 0), new V3(-s * 0.80, 0, 0.60)))]);
+  return drawn(l, 0.92, LEG[2] / 1.35);
 }
 
 // ---------------------------------------------------------------------------
 // The Dreadnought
 // ---------------------------------------------------------------------------
 export const HULLS = [-27, -20, -13, -6, 1, 8, 15, 21.5, 27].map((z, i) => ({ z, r: [5, 6.4, 7.2, 7.2, 7.0, 5.6, 5.6, 4.4, 3.0][i], y: [0, 0, 1.4, 1.2, 0.4, 0, 0, 0, 0][i] })); // (what of it one flies into)
+// What of it is solid, as near as anyone has to know: rounded blocks, run into one another. [its
+// middle, half of it each way, how round, which of its halves (0, 1); 2: what holds the two together]
+const BLOCKS = [
+  [0, 0.4, -11.5, 6.7, 5.0, 19.2, 2.2, 0], [0, 9.4, -11.4, 2.9, 4.0, 4.9, 1.0, 0], [0, -5.6, -8.4, 1.4, 1.9, 13.0, 0.8, 0], [0, 0, -28.4, 5.1, 3.7, 3.5, 1.4, 0],
+  [0, 6.4, 2.6, 1.9, 1.7, 3.4, 0.6, 0], [0, 6.2, -21.6, 1.9, 1.7, 3.2, 0.6, 0], [7.4, 0.9, -1.5, 1.7, 1.9, 3.4, 0.6, 0], [7.4, 0.9, -14.5, 1.7, 1.9, 3.4, 0.6, 0], [-7.4, 0.9, -1.5, 1.7, 1.9, 3.4, 0.6, 0], [-7.4, 0.9, -14.5, 1.7, 1.9, 3.4, 0.6, 0],
+  [0, 0, 10, 4.6, 3.9, 4.0, 1.4, 2],
+  [0, 0.1, 17.2, 4.9, 4.3, 4.8, 1.8, 1], [0, 0, 24.4, 3.5, 3.2, 4.2, 1.4, 1], [0, 0, 31, 1.7, 1.8, 4.2, 0.9, 1], [0, 5.4, 17.5, 1.9, 1.7, 3.4, 0.6, 1],
+];
+// → how far off its hull that is (less than nothing: in it). half: of that half of it alone
+export function hullAt(x, y, z, half = -1) {
+  let d = 1e9;
+  for (const B of BLOCKS) {
+    if (half >= 0 && B[7] !== half) continue;
+    const r = B[6], a = Math.abs(x - B[0]) - B[3] + r, b = Math.abs(y - B[1]) - B[4] + r, c = Math.abs(z - B[2]) - B[5] + r;
+    const e = Math.hypot(Math.max(a, 0), Math.max(b, 0), Math.max(c, 0)) + Math.min(Math.max(a, b, c), 0) - r, h = Math.max(0, 1 - Math.abs(d - e) / 2.4);
+    d = Math.min(d, e) - 0.6 * h * h;
+  }
+  return d;
+}
 // where its guns stand: [x, y, z, which way is up from there (rad, round z)]
 export const GUNS = [[0, 5.55, 2.6, 0], [0, 4.7, 17.5, 0], [0, 5.5, -21.6, 0], [6.55, 0.9, -1.5, -HALF], [6.55, 0.9, -14.5, -HALF], [-6.55, 0.9, -1.5, HALF], [-6.55, 0.9, -14.5, HALF], [0, -5.0, -6, Math.PI]];
 function warship(many) {
@@ -378,10 +448,12 @@ export async function makeGiants(low, rest) {
   await make('link', () => link(false), low ? 0.05 : 0.022, 0.045);
   await make('drive', () => link(true), low ? 0.05 : 0.022, 0.045);
   await make('tail', tail, low ? 0.05 : 0.022, 0.06);
-  await make('crown', crown, low ? 0.030 : 0.013, 0.045);
-  await make('shovel', shovel, low ? 0.026 : 0.012, 0.045);
-  await make('plate', () => plate(false), low ? 0.05 : 0.022, 0.045);
-  await make('wing', () => plate(true), low ? 0.05 : 0.022, 0.045);
+  await make('thorax', thorax, low ? 0.030 : 0.012, 0.045);
+  await make('belly', belly, low ? 0.034 : 0.014, 0.05);
+  await make('fang', fang, low ? 0.026 : 0.010, 0.04);
+  await make('femur', femur, low ? 0.034 : 0.012, 0.04);
+  await make('tibia', tibia, low ? 0.034 : 0.012, 0.04);
+  await make('claw', claw, low ? 0.030 : 0.010, 0.04);
   await make('shard', shard, low ? 0.05 : 0.02, 0.05);
   const P = {};
   await make('ship', () => warship(low ? 240 : 760), low ? 0.10 : 0.032, 0.17, P);

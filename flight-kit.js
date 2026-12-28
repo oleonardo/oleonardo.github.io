@@ -200,7 +200,7 @@ uniform vec4 uHaze;    // what of the sky lies before what is as far off as that
 uniform float uWorn;   // (how long it has been dead)
 uniform vec2 uVast;    // how many of its great plates there are to a unit of it, and of its windows
 uniform float uGone;   // (and none of it there at all, 0..1: let through a speck at a time)
-uniform vec4 uKin;     // the light of its kind; and whose: 0 the Leviathan's, 1 the Basilisk's, which is pale
+uniform vec4 uKin;     // the light of its kind; and whose: 0 the Leviathan's, 1 the Arachne's, which is pale
 #endif
 #ifdef RIVAL
 uniform vec4 uMark[6]; // where a shot has just landed on it, and how long ago (s; less than nothing: nowhere)

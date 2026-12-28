@@ -367,7 +367,7 @@ export function createDuel({ space, host, hear, on }) {
       const l = (B.hp / B.max) * M;
       H.boss += (l - H.boss) * damp(22, dt);
       H.bossTrail = l > H.bossTrail ? l : H.bossTrail + (l - H.bossTrail) * damp(2.6, dt);
-      const say = B.giant ? { bite: 'Mordida', beam: 'Raio', spit: 'Rajada' }[B.act] || 'Invulnerável' : B.bare > 0.05 ? 'Núcleo exposto: atire!' : B.load > 0.02 && B.act ? { fan: 'Rajada', beam: 'Raio', ring: 'Pulso', ram: 'Investida', blades: 'Lâminas', shock: 'Onda de choque', cross: 'Tesoura' }[B.act] : G.link > 0 ? I.touch || (box.boss && box.boss.width < 340) ? 'Protegido' : 'Protegido: destrua os retransmissores' : '';
+      const say = B.giant ? { bite: B.she ? 'Bote' : 'Mordida', beam: 'Raio', spit: 'Rajada' }[B.act] || 'Invulnerável' : B.bare > 0.05 ? 'Núcleo exposto: atire!' : B.load > 0.02 && B.act ? { fan: 'Rajada', beam: 'Raio', ring: 'Pulso', ram: 'Investida', blades: 'Lâminas', shock: 'Onda de choque', cross: 'Tesoura' }[B.act] : G.link > 0 ? I.touch || (box.boss && box.boss.width < 340) ? 'Protegido' : 'Protegido: destrua os retransmissores' : '';
       if (say !== H.act) { H.act = say; bossI.textContent = say; bossEl.classList.toggle('is-bare', B.bare > 0); }
     } else H.boss = H.bossTrail = M;
     bossU.uFill.value = H.boss;

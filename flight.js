@@ -4410,7 +4410,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     }
     if (!fight.down && B.off < WILD.back && !giants.striking) {
       leaveWild();
-      note = { t: ['De volta ao mapa: eles não passam daqui', 'De volta ao mapa'], till: clock + 5 };
+      note = { t: ['De volta ao mapa: aqui o robô está a salvo', 'De volta ao mapa'], till: clock + 5 };
       sfx('duel-clear');
       controls.live.textContent = 'De volta ao mapa.';
     }
@@ -4691,6 +4691,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   });
 
   // The two past the edge of the map: what a blow is to him is the same, whoever it is from.
+  const its = (f) => `${f.she ? 'A' : 'O'} ${f.name}`;
   const from2 = (id, p, k = 1, rate = 1, far = 2600) => { const q = k * clamp(1.08 - p.distanceTo(ship.p) / far, 0, 1); if (q > 0.03) sfx(id, { gain: q, rate }); }, by2 = (p, k, far) => { shake = Math.max(shake, k * clamp01(1 - p.distanceTo(ship.p) / far)); };
   {
     const { hurt, evade, now, guard, near: by1, lost: down1, hit } = arena.on;
@@ -4699,16 +4700,10 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       start(f) {
         fight.cred.clear();
         Object.assign(gifts, { two: 0, charge: 2 });
-        fight.duel.call('Fora do mapa', `O ${f.name} viu o robô. Fuja.`, 3.4, 'foe');
+        fight.duel.call('Fora do mapa', `${its(f)} viu o robô. Fuja.`, 3.4, 'foe');
         fight.duel.tip(coarse.matches ? 'Siga a marca para voltar ao mapa' : 'Siga a marca para voltar ao mapa · <kbd>Q</kbd><kbd>E</kbd> esquiva · <kbd>Shift</kbd> turbo', 11);
         sfx('duel-in');
-        controls.live.textContent = `Fora do mapa. O ${f.name} está atrás do robô. Volte para a rota, ou Esc para voltar.`;
-      },
-      // (now the other one)
-      swap(f, was) {
-        fight.duel.as(f.name);
-        fight.duel.call(f.name, `O ${was.name} recuou. Agora o ${f.name} caça o robô.`, 2.6, 'foe');
-        controls.live.textContent = `O ${f.name} está atrás do robô.`;
+        controls.live.textContent = `Fora do mapa. ${its(f)} está atrás do robô. Volte para a rota, ou Esc para voltar.`;
       },
       // (the ship: gone through; heard and felt as far as it is seen)
       fall(f, p) {
@@ -4716,11 +4711,11 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
         by2(p, 2.0, 6000);
         if (fight.wild && !fight.down && p.distanceTo(ship.p) < 4200) slowly(0.4, 0.55);
       },
-      back(f) { fight.duel.call(f.name, 'Voltou do escuro, atrás do robô.', 2.4, 'foe'); controls.live.textContent = `O ${f.name} voltou e está atrás do robô.`; },
-      roar(f, reels) { from2('giant-roar', f.p, 1, reels ? 1.15 : 1, 7000); by2(f.p, 1.1, 5000); if (reels) { slowly(0.4, 0.4); fight.duel.tip('<b>Ele recuou</b> aproveite para fugir', 3); } },
+      back(f) { fight.duel.call(f.name, 'Voltou do escuro, atrás do robô.', 2.4, 'foe'); controls.live.textContent = `${its(f)} voltou e está atrás do robô.`; },
+      roar(f, reels) { from2('giant-roar', f.p, 1, (reels ? 1.15 : 1) * (f.she ? 1.5 : 1), 7000); by2(f.p, 1.1, 5000); if (reels) { slowly(0.4, 0.4); fight.duel.tip(`<b>${f.she ? 'Ela' : 'Ele'} recuou</b> aproveite para fugir`, 3); } },
       tell(f) {
         from2('giant-tell', f.p, 1, f.act === 'beam' ? 1.2 : 1, 4000);
-        const how = { beam: '<b>Raio</b> saia da linha de luz', bite: '<b>Mordida</b> esquive quando ele chegar perto', spit: '<b>Rajada</b> esquive antes dos tiros chegarem' }[f.act];
+        const how = { beam: '<b>Raio</b> saia da linha de luz', bite: f.she ? '<b>Bote</b> esquive quando ela saltar' : '<b>Mordida</b> esquive quando ele chegar perto', spit: '<b>Rajada</b> esquive antes dos tiros chegarem' }[f.act];
         if (how && !beyond.told1.has(f.act)) { beyond.told1.add(f.act); fight.duel.tip(how, 2.6); }
       },
       beam(f) { from2('foe-beam', f.p, 1, 0.7, 4000); shake = Math.max(shake, 0.7); },
