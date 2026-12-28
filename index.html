@@ -74,7 +74,7 @@
           if (rel === "preload") { l.as = "fetch"; l.crossOrigin = "anonymous"; }
           d.head.append(l);
         }
-        ["assets/vendor/three/three.module.min.js", "flight.js", "flight-scene.js", "flight-objects.js", "flight-kit.js", "flight-map.js", "flight-places.js", "flight-free.js", "flight-hud.js", "flight-rocks.js", "flight-shots.js", "flight-far.js", "flight-career.js", "flight-hearts.js", "flight-relics.js", "flight-lead.js", "flight-weather.js", "flight-aid.js", "flight-gate.js", "flight-ship.js", "flight-nova.js", "flight-track.js", "flight-arena.js", "flight-rivals.js", "flight-ranks.js", "flight-zero.js", "flight-duel.js", "flight-giants.js", "flight-wild.js", "flight-tour.js", "avatar-scene.js", "avatar-evo.js", "avatar-boots.js", "avatar-nova.js", "avatar-hit.js", "avatar-gain.js"].forEach(function (f) { ahead("modulepreload", f); });
+        ["assets/vendor/three/three.module.min.js", "flight.js", "flight-scene.js", "flight-objects.js", "flight-kit.js", "flight-map.js", "flight-places.js", "flight-free.js", "flight-hud.js", "flight-rocks.js", "flight-shots.js", "flight-far.js", "flight-career.js", "flight-hearts.js", "flight-relics.js", "flight-lead.js", "flight-weather.js", "flight-aid.js", "flight-gate.js", "flight-ship.js", "flight-nova.js", "flight-surge.js", "flight-track.js", "flight-arena.js", "flight-rivals.js", "flight-ranks.js", "flight-zero.js", "flight-duel.js", "flight-giants.js", "flight-wild.js", "flight-tour.js", "avatar-scene.js", "avatar-evo.js", "avatar-boots.js", "avatar-nova.js", "avatar-pulse.js", "avatar-hit.js", "avatar-gain.js"].forEach(function (f) { ahead("modulepreload", f); });
         ["slate", "key", "bits"].forEach(function (f) { ahead("preload", "assets/objects/" + f + ".bin"); });
       })(document);
     </script>
@@ -420,15 +420,17 @@
           </article>
 
           <article class="beat beat-platform">
-            <p class="kicker mono">Plataforma agêntica</p>
-            <h3 class="beat-title">Uma plataforma <em class="is-human">que a auditoria consegue ler.</em></h3>
-            <ol class="layers" id="layers">
-              <li class="layer"><b>Experiência</b><span>Canais, portais e ferramentas que o time já usa.</span></li>
-              <li class="layer"><b>Agentes especializados</b><span>Requisitos, código, testes, operação e atendimento.</span></li>
-              <li class="layer"><b>Orquestração</b><span>Fluxos, memória e escolha de modelo, sem depender de um único fornecedor.</span></li>
-              <li class="layer is-human"><b>Governança</b><span>Identidade e limite por agente, aprovação humana, trilha de auditoria e custo por uso.</span></li>
-              <li class="layer"><b>Fundação</b><span>Dados, APIs e sistemas legados, com acesso controlado.</span></li>
-            </ol>
+            <div class="platform-screen">
+              <p class="kicker mono">Plataforma agêntica</p>
+              <h3 class="beat-title">Uma plataforma <em class="is-human">que a auditoria consegue ler.</em></h3>
+              <ol class="layers" id="layers">
+                <li class="layer"><b>Experiência</b><span>Canais, portais e ferramentas que o time já usa.</span></li>
+                <li class="layer"><b>Agentes especializados</b><span>Requisitos, código, testes, operação e atendimento.</span></li>
+                <li class="layer"><b>Orquestração</b><span>Fluxos, memória e escolha de modelo, sem depender de um único fornecedor.</span></li>
+                <li class="layer is-human"><b>Governança</b><span>Identidade e limite por agente, aprovação humana, trilha de auditoria e custo por uso.</span></li>
+                <li class="layer"><b>Fundação</b><span>Dados, APIs e sistemas legados, com acesso controlado.</span></li>
+              </ol>
+            </div>
           </article>
 
           <article class="beat beat-road">
@@ -466,17 +468,19 @@
           </article>
 
           <article class="beat beat-seat">
-            <p class="kicker mono">Sua cadeira</p>
-            <h3 class="beat-title">Cada cadeira <em class="is-human">faz uma pergunta.</em></h3>
-            <div class="seats mono" role="tablist" aria-label="Escolha a sua cadeira">
-              <button class="seat" type="button" role="tab" id="seat-ceo" aria-controls="seat-panel" aria-selected="true" data-seat="ceo">CEO</button>
-              <button class="seat" type="button" role="tab" id="seat-cio" aria-controls="seat-panel" aria-selected="false" tabindex="-1" data-seat="cio">CIO / CTO</button>
-              <button class="seat" type="button" role="tab" id="seat-cro" aria-controls="seat-panel" aria-selected="false" tabindex="-1" data-seat="cro">Riscos</button>
-              <button class="seat" type="button" role="tab" id="seat-cfo" aria-controls="seat-panel" aria-selected="false" tabindex="-1" data-seat="cfo">CFO</button>
-            </div>
-            <div class="seat-panel" id="seat-panel" role="tabpanel" aria-labelledby="seat-ceo" tabindex="0">
-              <p class="seat-ask" id="seat-ask">“Quando isso vira resultado?”</p>
-              <p class="seat-answer" id="seat-answer">O piloto nasce com um ponto de partida medido. Ajudo a escolher por onde começar e a ler o número com honestidade antes de qualquer decisão de escalar.</p>
+            <div class="seat-screen">
+              <p class="kicker mono">Sua cadeira</p>
+              <h3 class="beat-title">Cada cadeira <em class="is-human">faz uma pergunta.</em></h3>
+              <div class="seats mono" role="tablist" aria-label="Escolha a sua cadeira">
+                <button class="seat" type="button" role="tab" id="seat-ceo" aria-controls="seat-panel" aria-selected="true" data-seat="ceo">CEO</button>
+                <button class="seat" type="button" role="tab" id="seat-cio" aria-controls="seat-panel" aria-selected="false" tabindex="-1" data-seat="cio">CIO / CTO</button>
+                <button class="seat" type="button" role="tab" id="seat-cro" aria-controls="seat-panel" aria-selected="false" tabindex="-1" data-seat="cro">Riscos</button>
+                <button class="seat" type="button" role="tab" id="seat-cfo" aria-controls="seat-panel" aria-selected="false" tabindex="-1" data-seat="cfo">CFO</button>
+              </div>
+              <div class="seat-panel" id="seat-panel" role="tabpanel" aria-labelledby="seat-ceo" tabindex="0">
+                <p class="seat-ask" id="seat-ask">“Quando isso vira resultado?”</p>
+                <p class="seat-answer" id="seat-answer">O piloto nasce com um ponto de partida medido. Ajudo a escolher por onde começar e a ler o número com honestidade antes de qualquer decisão de escalar.</p>
+              </div>
             </div>
             <div class="hero-actions">
               <a href="#contato" class="btn btn-amber" data-exec>Continuar a conversa</a>

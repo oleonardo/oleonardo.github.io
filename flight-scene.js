@@ -28,6 +28,7 @@ import { createArena } from './flight-arena.js';
 import { createWild } from './flight-wild.js';
 import { createPassage } from './flight-gate.js';
 import { createNova } from './flight-nova.js';
+import { createSurge } from './flight-surge.js';
 import { createTrack } from './flight-track.js';
 
 const TAU = Math.PI * 2;
@@ -941,6 +942,7 @@ uniform float uGrain;  // in the fog: how much of the picture is noise
 uniform vec4 uAir;     // the air of the weather one is in: its light, how much of it is before all else
 uniform float uDim;
 uniform vec4 uShock;   // the guide's core, let go of: where that is, how far out its front is, how hard it bends what is behind it
+uniform float uCalm;   // it only bends it: no light of its own, and no colours apart (1; the wave from its chest: flight-surge.js)
 uniform vec2 uWell;    // and while it is loaded: how much is drawn in to it; how dark it gets round that
 uniform vec4 uHurt;    // the guide, hit: from which side of the screen, how hard; and how little is left of it
 uniform float uFight;  // in among those out of control: how far into that
@@ -1003,7 +1005,7 @@ void main() {
     for (int i = 0; i < TAPS; i++) c += min(texture2D(uT, uv - st * (float(i) + j)).rgb, vec3(3.0)); // (a single spark is no snow)
     c /= float(TAPS);
   } else c = even(uv);
-  if (uShock.w > 0.0005) { // (it takes the colours apart, as thick glass does; and is alight itself, in threads)
+  if (uShock.w > 0.0005 && uCalm < 0.5) { // (it takes the colours apart, as thick glass does; and is alight itself, in threads)
     vec2 q = (vP - uShock.xy) * vec2(uAspect, 1.0);
     float r = length(q), a = atan(q.y, q.x), o = r - uShock.z, g = uShock.w * 5.0;
     vec2 d = q / max(r, 1e-4) * 7.0;
@@ -1488,6 +1490,7 @@ export function createSpace(canvas, { low = false } = {}) {
   const nova = createNova({ scene, time, low, field, shots, bodies });
   const track = createTrack({ scene, time, low, kit, relics });
   const weather = createWeather({ scene, time, sun, low, kit, relics, noise: billows, tri, dice });
+  const surge = createSurge({ scene, time, many: relics.cores.length });
   const arena = createArena({ scene, time, low, kit, shots });
   const giants = createWild({ scene, time, low, kit, shots });
   // (who shoots back: there, or past the edge of the map; never both)
@@ -1527,7 +1530,7 @@ export function createSpace(canvas, { low = false } = {}) {
     uT: { value: null }, uBloom: { value: null }, uAspect: { value: 1 }, uTime: time, uRush: { value: 0 }, uHead: { value: new THREE.Vector2() },
     uFlare: { value: new THREE.Vector4() }, uHeat: { value: 0 }, uFlash: { value: new THREE.Vector4(0.95, 0.56, 0.25, 0) }, uDim: { value: 1 },
     uCloud: { value: new THREE.Vector4() }, uShade: { value: new THREE.Vector4() }, uRun: { value: 0 }, uGrain: { value: 0 }, uAir: { value: new THREE.Vector4() },
-    uShock: { value: new THREE.Vector4() }, uWell: { value: new THREE.Vector2() }, uHurt: { value: new THREE.Vector4() }, uFight: { value: 0 }, uTx: { value: new V3(1, 1, 0) },
+    uShock: { value: new THREE.Vector4() }, uCalm: { value: 0 }, uWell: { value: new THREE.Vector2() }, uHurt: { value: new THREE.Vector4() }, uFight: { value: 0 }, uTx: { value: new V3(1, 1, 0) },
   });
   // what each world's are like: in the light, and in the shade
   const CLOUDS = [[[0.50, 0.44, 0.38], [0.010, 0.040, 0.062]], [[0.95, 0.44, 0.12], [0.075, 0.022, 0.008]], [[0.66, 0.43, 0.24], [0.045, 0.024, 0.018]], [[0.62, 0.55, 0.48], [0.018, 0.045, 0.085]]];
@@ -1742,7 +1745,7 @@ export function createSpace(canvas, { low = false } = {}) {
     if (S.track) track.step(dt, Object.assign(S.track, { eye: camera.position, aspect: camera.aspect, h: inner.h }));
     if (S.relics) relics.step(dt, Object.assign(S.relics, { eye: camera.position, aspect: camera.aspect, h: inner.h }));
     if (S.lead) lead.step(dt, Object.assign(S.lead, { eye: camera.position, aspect: camera.aspect, h: inner.h }));
-    if (S.nova) nova.step(dt, S.nova, camera, inner.h);
+    if (S.nova) { nova.step(dt, S.nova, camera, inner.h); surge.step(dt, camera, inner.h); }
     if (S.arena) { arena.step(dt, Object.assign(S.arena, { eye: camera.position, aspect: camera.aspect, h: inner.h })); giants.step(dt, S.arena); }
     shots.step(dt, { aspect: camera.aspect, h: inner.h });
 
@@ -1817,7 +1820,7 @@ export function createSpace(canvas, { low = false } = {}) {
     // (the flash of the guide's core is the colour of that: near white, a little teal)
     const V = S.nova, own = V && V.flash > (S.flash || 0);
     if (own) L.uFlash.value.set(0.70, 1.0, 0.95, V.flash); else L.uFlash.value.set(0.95, 0.56, 0.25, S.flash || 0);
-    if (V) { L.uShock.value.set(V.x, V.y, V.r, V.s); L.uWell.value.set(V.pull, V.dark); } else { L.uShock.value.w = 0; L.uWell.value.set(0, 0); }
+    if (V) { L.uShock.value.set(V.x, V.y, V.r, V.s); L.uCalm.value = V.calm ? 1 : 0; L.uWell.value.set(V.pull, V.dark); } else { L.uShock.value.w = 0; L.uWell.value.set(0, 0); }
     const K = S.cloud;
     if (K && K.k > 0) { const [light, dark] = CLOUDS[K.i]; L.uCloud.value.set(...light, K.k); L.uShade.value.set(...dark, K.part); L.uRun.value = K.run; } else L.uCloud.value.w = 0;
     L.uDim.value = S.dim == null ? 1 : S.dim;
@@ -1846,7 +1849,7 @@ export function createSpace(canvas, { low = false } = {}) {
   const whole = ready.then(() => make(0));
 
   return {
-    renderer, scene, deck, showDeck, strip, seal, camera, worlds, bodies, places, kit, rocks, field, shots, far, relics, lead, nova, track, weather, arena, giants, inlay, overlay, passage, ready, whole, resize, render, clearRoad, clearView, layHoops, lightHoop, showRoad,
+    renderer, scene, deck, showDeck, strip, seal, camera, worlds, bodies, places, kit, rocks, field, shots, far, relics, lead, nova, surge, track, weather, arena, giants, inlay, overlay, passage, ready, whole, resize, render, clearRoad, clearView, layHoops, lightHoop, showRoad,
     sun, clock: time,
     get time() { return time.value; },
     get left() { return left; },

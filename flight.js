@@ -33,6 +33,7 @@ import { HOOP } from './flight-gate.js';
 import { createPanel, createPlay, createRec, createThumb, createFire } from './flight-hud.js';
 import { createDuel } from './flight-duel.js';
 import { createTour } from './flight-tour.js';
+import { RINGS } from './flight-surge.js';
 import { WILD } from './flight-wild.js';
 
 const V3 = THREE.Vector3;
@@ -126,7 +127,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // the last of them, and the one it goes on at, which is what is lit out there and in the
   // instruments: the next one after that not seen yet, or else the first that was passed over.
   // o, t: where one is now, and for how long
-  const trail = { seen: new Set(), at: -1, next: null, o: null, t: 0, gate: false, door: null, step: { goal: null, k: 0 } };
+  const trail = { seen: new Set(), at: -1, told: false, next: null, o: null, t: 0, gate: false, door: null, step: { goal: null, k: 0 } };
   try { const [l, at] = (sessionStorage.getItem('abissal_trail') || '').split('|'); if (at) { l.split(',').forEach((k) => trail.seen.add(+k)); trail.at = +at; } } catch (e) { /* private mode */ }
   try { (sessionStorage.getItem('abissal_worlds') || '').split(',').filter(Boolean).forEach((k) => visited.add(k)); } catch (e) { /* private mode */ }
 
@@ -1408,7 +1409,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
         a.subVectors(to.c, ship.p);
         yv += clamp(wrapPi(yawOf(a) - ship.yaw) * mix(1.6, 2.2, ringed), -mix(0.6, 0.42, ringed), mix(0.6, 0.42, ringed)) * w;
         pv += clamp((pitchOf(a) - ship.pitch) * mix(1.6, 2.2, ringed), -0.42, 0.42) * w;
-      } else if (!prize) pv -= ship.pitch * 0.6 * w;
+      } else if (!prize && !called.aim) pv -= ship.pitch * 0.6 * w;
       // (let go of: on to what is right ahead, if that is near; or else it stops where it is, and
       // there is a key to be taken down with: see stepOffer)
       if (out.moved && !go && !glides && !busy1 && out.idle < G.let + 0.3 && to && !to.core && to !== GATE && best > 0.93 && to.d < 640) { land(to); return; }
@@ -1431,7 +1432,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       const lets = Math.max(help, ramp(best, 0.95, 0.985) * (ringed ? 0 : 1), Y.free ? 0 : ramp(Y.level, 0.7, 2)), mostP = mix(0.5, goes1 ? 1.25 : 0.95, help), mostY = mix(0.35, goes1 ? 0.95 : 0.55, help);
       if (!my || by1) pv += clamp(dp * mix(1.3, 2.6, help), -mostP, mostP) * (my ? by1 : lets);
       if (!mx || by1) yv += clamp(dy * mix(1.1, 2.2, help), -mostY, mostY) * Math.max(help, ramp(best, 0.93, 0.975)) * (mx ? by1 : 1);
-    } else if (!my && !course && !Y.free) pv -= ship.pitch * 0.5 * ramp(Y.level, 0.9, 2.4);
+    } else if (!my && !course && !Y.free && !called.aim) pv -= ship.pitch * 0.5 * ramp(Y.level, 0.9, 2.4);
     // (nothing brings it back from far off the road: what there is out there, it is up to him)
     beyond.off = astray(ship.p, beyond.on);
     // (in among those out of control nobody leaves by its edge: it is turned round into it again)
@@ -2163,13 +2164,25 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     NV.x = N.x;
     NV.y = N.y;
     NV.r = 0.05 + 3.3 * (1 - Math.exp(-t * 1.35));
+    NV.calm = false;
     NV.s = t < 1.8 ? 0.20 * Math.exp(-t * 2.2) * (soft ? 0.75 : 1) : 0;
     NV.pull = NV.k * (0.050 * NV.k + 0.012 * Math.sin(clock * 41) * NV.k) + 0.20 * hush;
-    NV.dark = Math.min(0.92, 0.70 * NV.k + 0.35 * hush + 0.75 * Math.exp(-t * 4.5));
+    NV.dark = Math.min(0.92, 0.70 * NV.k + 0.35 * hush + 0.75 * Math.exp(-t * 4.5) + 0.55 * called.dim);
+    // (the wave its chest sends out bends what it goes by, a little: one ring of it at a time)
+    if (called.t < 3 && t > 1.8) {
+      const W = guide.wave, at = (i) => (2 * W.px[i]) / view.h, on = (r) => r > 0.01 && r < 2.3;
+      if (!on(at(called.lens))) { called.bend = 0; called.lens = Math.max(0, W.px.findIndex((x, i) => on(at(i)))); }
+      const r = at(called.lens);
+      called.bend += (0.045 * ramp(r, 0.08, 0.4) * (1 - ramp(r, 1.3, 2.3)) - called.bend) * 0.4;
+      NV.calm = true;
+      NV.r = r;
+      NV.s = called.bend * (soft ? 0.75 : 1);
+    }
     NV.flash = N.flash || 0;
     return NV;
   }
   guide.slow = 1;
+  guide.wave = { call: false, bar: 0, k: 0, t: 99, lag: RINGS, px: RINGS.map(() => 0) };
   guide.core = { has: nova.has, k: 0, full: 0, face: 0, wide: 0, back: 0, hold: 0, go: 99, rest: 1, ready: 0, no: 0 };
   // What is out there to be found: near enough it is the guide's, and says so.
   function stepGifts(dt) {
@@ -3117,6 +3130,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (s < 5 && !busy) lead(dt);
     stepRoad(dt);
     stepNova(dt, real);
+    stepCall(dt);
     stepFight(dt, real);
     see(dt, O);
     if (orbits) tend(dt, O);
@@ -3527,7 +3541,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     R0.view = tour.on ? tour : null; // (who looks at them, while the guide is not who does)
     R0.dash = Math.min(1, guide.dash || 0);
     R0.agents = got('agents');
-    R0.calls = trail.seen.size > 0 && !trail.next && !fight.on; // (all of the story has been seen)
+    R0.calls = ((trail.seen.size > 0 && !trail.next) || called.on) && !fight.on; // (all of the story has been seen)
     R0.way = track.point;
     R0.off = track.near;
     R0.guard = got('guard') && mode === 'hand' ? 1 - ramp(gifts.brush || 0, 10, 52) : 0;
@@ -3727,11 +3741,12 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // To AI Governada it goes by the gate, from this side of that.
   const byGate = () => !!trail.next && trail.next.id === 'ai-governada' && trail.next.i === 0 && (abroad() ? a.subVectors(ship.p, GATE.c).dot(GATE.n) > 0 : s > 4.5 && s < 5.9);
   // It goes on, and never back for one that was gone past: with none ahead it is over, but for an
-  // area nothing at all has been seen of (who came right to the contact by a link, say). The hero
-  // is where it sets off from, and no stop of it.
+  // area nothing at all has been seen of (who came right to the contact by a link, say), and that no
+  // more once he has been sent off to find the signals (told: stepCall). The hero is where it sets
+  // off from, and no stop of it.
   function lead1() {
     const all = chart.places, left = (o, i) => !trail.seen.has(i), whole = (o, k) => k > 0 && !all.some((q, i) => q.id === o.id && trail.seen.has(i));
-    trail.next = all.find((o, i) => i > trail.at && left(o, i)) || all.find(whole) || null;
+    trail.next = all.find((o, i) => i > trail.at && left(o, i)) || (trail.told ? null : all.find(whole)) || null;
     choose(mode === 'hand' ? out.here : null);
     paintRoute();
     if (api.onNext) api.onNext(trail.next);
@@ -3802,16 +3817,93 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // The first time it is taken off by hand: shown round (flight-tour.js). The guide waits where it
   // is, and nobody has the stick, till the camera is on its way in behind it again
   const tour = createTour({
-    M: { stops: chart.places.slice(1, 5), get next() { return trail.next; }, cores: space.relics.cores, track: TRACK, worlds: WORLDS, zones: weather.zones, gate: GATE, arena: ARENA, get wild() { return giants.T.at || giants.T.next ? giants.D.p : null; } },
+    M: { stops: chart.places.slice(1, 5), get next() { return trail.next; }, cores: space.relics.cores, track: TRACK, worlds: WORLDS, zones: weather.zones, gate: GATE, arena: ARENA, left: () => space.relics.cores.filter((C) => !C.got).sort((p, q) => p.c.distanceTo(ship.p) - q.c.distanceTo(ship.p)), get won() { return fight.won; }, get none() { return !carried(); }, get all() { return carried() >= space.relics.cores.length + weather.zones.length; }, get wild() { return giants.T.at || giants.T.next ? giants.D.p : null; } },
     ship, sfx, soft: coarse.matches, home(o) { o.p.copy(lens.p); o.q.copy(lens.q); o.fov = lens.fov; }, say(t) { live.textContent = t; },
     seen() { try { sessionStorage.setItem('abissal_tour', '1'); } catch (e) { /* private mode */ } },
   });
+  // And the first time it sets off from the contact, the story told: the reactor in its chest sends
+  // out a wave, by itself, ring after ring; the signals still to be found answer it, and it is sent
+  // off to those, and then to the zone (flight-tour.js, lead). They go on answering a while after
+  // that, and the nearest till it is found.
+  //   k: how far that is drawn in; t: since its first ring left; sent: how many have; dim: how dark
+  //   it gets about it; lens, bend: which of them bends the view, and how much; turned: it has been turned to where it
+  //   is to go; rest: for how long yet they answer
+  const surge = space.surge, called = { done: false, on: false, k: 0, wide: 0, face: 0, t: 99, sent: 9, dim: 0, lens: 0, bend: 0, turned: false, aim: false, rest: 0, n: 0 };
+  try { called.done = called.on = trail.told = !!sessionStorage.getItem('abissal_lead'); } catch (e) { /* private mode */ }
+  const last1 = chart.places.find((o) => o.id === 'contato'), still2 = () => space.relics.cores.filter((C) => !C.got);
+  const sends = () => !called.done && !!last1 && out.start === last1 && (still2().length > 0 || !fight.won);
+  function stepCall(dt) {
+    const Q = called, C = guide.core, W = guide.wave, on = tour.on && tour.kind === 'lead', by = on && tour.leaving < 0;
+    // (what that is drawn with is made while one is at the contact, and nothing goes on)
+    W.call = !Q.done && s > 10.2 && !fight.on || on;
+    if (W.call && !surge.S.warm && born >= 1) surge.S.warm = 1;
+    if (Q.t < 99) Q.t += dt;
+    if (by && Q.t > 90) {
+      const was = Q.k;
+      Q.k = clamp01((tour.t - (tour.mark - 1.15)) / 1.15);
+      if (Q.k > 0 && !was) sfx('wave-in');
+      if (tour.t >= tour.mark) letGo();
+    } else Q.k = Math.max(0, Q.k - dt * 5);
+    // (each of its rings, as it leaves: heard, and felt a little)
+    if (Q.sent < RINGS.length && Q.t >= RINGS[Q.sent]) {
+      sfx('wave', { gain: 1 - 0.2 * Q.sent, rate: 1 - 0.05 * Q.sent });
+      shake = Math.max(shake, 0.16);
+      body.v.give += 1.6;
+      Q.push = 1;
+      Q.sent++;
+    }
+    Q.push = (Q.push || 0) * (1 - damp(5, dt));
+    W.k = Q.k;
+    W.t = Q.t;
+    W.bar = tour.on ? tour.bar : 0;
+    Q.dim += ((Q.k > 0.01 || Q.t < 1.3 ? 1 : 0) - Q.dim) * damp(Q.k > 0.01 ? 4 : 2.2, dt);
+    // (its chest to us, and its arms away from it; a little wider with each)
+    const show = (Q.k > 0.01 || Q.t < 1.9) && by;
+    Q.face += ((show ? 1 : 0) - Q.face) * damp(show ? 7 : 4, dt);
+    Q.wide += ((Q.t < 1.9 ? 0.46 + 0.16 * Q.push : 0.22) - Q.wide) * damp(Q.t < 1.9 ? 9 : 5, dt);
+    if (Q.face > 1e-3) Object.assign(C, { face: Math.max(C.face, clamp01(Q.face)), wide: Math.max(C.wide, clamp01(Q.wide)) });
+    // It is turned while nobody looks at it, so that what it is sent to is right ahead of it
+    if (by && !Q.turned && tour.face && tour.t > tour.wide + 0.3) {
+      Q.turned = Q.aim = true;
+      Object.assign(ship, { yaw: tour.face.yaw, pitch: tour.face.pitch, yawV: 0, pitchV: 0, speed: 0 });
+      ship.v.set(0, 0, 0);
+      cam.yaw = ship.yaw;
+      cam.pitch = ship.pitch;
+      cam.roll = 0;
+      still();
+      frameCam();
+    }
+    // (and it goes on looking there, till a hand has it look elsewhere)
+    if (Q.aim && !tour.on && (out.idle < 0.1 || yoke.on || course || mode !== 'hand')) Q.aim = false;
+    // Whatever the wave has come to answers, each ring of it; and from then on by itself
+    if (!Q.on) return;
+    Q.rest = on ? 26 : Math.max(0, Q.rest - dt);
+    for (const o of space.relics.cores) {
+      if (o.got) { o.blink = 0; continue; }
+      const p = o.special && o.hid ? track.point : o.c;
+      if (surge.S.on && o.rung < RINGS.length && p.distanceTo(surge.S.c) < surge.S.R[o.rung]) {
+        surge.answer(o.i, p);
+        if (!o.rung++) { o.struck = clock; sfx('signal', { rate: 0.8 + 0.12 * Q.n++, gain: 1.1 }); }
+      }
+      const t = o.struck >= 0 ? clock - o.struck : -1;
+      // (all of them at once: it is one call)
+      o.blink = t < 0 ? 0 : 0.8 * Math.exp(-t * 3) + (0.36 + 0.64 * Math.pow(0.5 + 0.5 * Math.cos(Q.t * 7.4), 2)) * ramp(Q.rest, 0, 5);
+    }
+  }
+  function letGo() {
+    Object.assign(called, { t: 0, k: 0, sent: 0, lens: 0, bend: 0, rest: 26 });
+    for (const o of space.relics.cores) { o.struck = -1; o.rung = 0; }
+    // (across the plane they all lie in, more or less: from here to the other end of it)
+    surge.fire(nova.c, a.set(0.05, 1, -0.045).normalize());
+    controls.live.textContent = 'O reator no peito do robô soltou uma onda de energia';
+  }
   let toured = false;
   try { toured = !!sessionStorage.getItem('abissal_tour'); } catch (e) { /* private mode */ }
   const shownRound = () => tour.on && tour.leaving < 0;
   function stepTour(dt, O) {
     if (!tour.on) {
-      if (toured || mode !== 'hand' || !out.moved || out.t < 1.1 || !clear || near >= 0 || course || pass || fight.on || fight.dark || weather.taking || relics.taking || weather.feel.k > 0.1 || gifts.card || track.count || nova.k > 0.02 || ship.p.distanceTo(ARENA.c) < ARENA.r + 900) return;
+      const leads = sends();
+      if ((toured && !leads) || mode !== 'hand' || !out.moved || out.t < 1.1 || !clear || near >= 0 || course || pass || fight.on || fight.dark || weather.taking || relics.taking || weather.feel.k > 0.1 || gifts.card || (track.count && !leads) || nova.k > 0.02 || ship.p.distanceTo(ARENA.c) < ARENA.r + 900) return;
       toured = true;
       freeHands();
       gifts.told = 1; // (it is told all of that now)
@@ -3819,7 +3911,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       note = null;
       if (!giants.asked) giants.prepare(space.renderer, space.camera);
       if (!giants.T.at) setWar();
-      tour.start(view.tall);
+      if (leads) { Object.assign(called, { done: true, on: true, turned: false, t: 99, k: 0, n: 0 }); trail.told = true; lead1(); try { sessionStorage.setItem('abissal_lead', '1'); sessionStorage.setItem('abissal_tour', '1'); } catch (e) { /* private mode */ } }
+      tour.start(view.tall, leads ? 'lead' : 'tour');
     }
     if (mode !== 'hand' || fight.on || pass || cut.on || O.jump || O.aside || O.shut) { tour.drop(); return; }
     if (shownRound()) ship.speed *= 1 - damp(2.4, dt); // (and it waits there)
@@ -4778,7 +4871,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     furnish(dom) { objects.furnish({ ...dom, gift: controls.gift, dock: controls.dock }); objects.lay(); }, relay: objects.lay, letGo: objects.free, send: objects.send,
     // the pad on the screen: { x, y } and how large it is to what it was at rest
     pad() { const T = objects.things.find((q) => q.name === 'pad'); if (!T.o) return null; project(T.top, a); return { x: (a.x * 0.5 + 0.5) * view.w, y: (0.5 - a.y * 0.5) * view.h, z: a.z, d: T.d }; },
-    dbg: { quality, pin(r) { quality.pin = r; resize(view.w, view.h); }, tour, trail, fight, beyond, astray, setWar, zone1, yoke, track, core1, nova, prime, let1, stick, gaze, gun, trigger, letOff, gifts, relics, evo, weather, dash, sidestep, space, get hold() { return hold; }, aimAt(p) { a.subVectors(p, ship.p); ship.yaw = cam.yaw = yawOf(a); ship.pitch = cam.pitch = pitchOf(a); }, E, out, chart, marked, controls, takeOff, land, voyageAt, get landing() { return landing; }, get pass() { return pass; }, GATE, aid, aid3, objects, ship, cam, lens, cut, voyage, space, key, quality, view, slot, get leg() { return leg; }, get course() { return course; }, get ways() { return ways; }, get clock() { return clock; } },
+    dbg: { quality, pin(r) { quality.pin = r; resize(view.w, view.h); }, tour, called, surge, trail, fight, beyond, astray, setWar, zone1, yoke, track, core1, nova, prime, let1, stick, gaze, gun, trigger, letOff, gifts, relics, evo, weather, dash, sidestep, space, get hold() { return hold; }, aimAt(p) { a.subVectors(p, ship.p); ship.yaw = cam.yaw = yawOf(a); ship.pitch = cam.pitch = pitchOf(a); }, E, out, chart, marked, controls, takeOff, land, voyageAt, get landing() { return landing; }, get pass() { return pass; }, GATE, aid, aid3, objects, ship, cam, lens, cut, voyage, space, key, quality, view, slot, get leg() { return leg; }, get course() { return course; }, get ways() { return ways; }, get clock() { return clock; } },
   };
   guide.sun = SUN;
   resize(window.innerWidth, window.innerHeight);

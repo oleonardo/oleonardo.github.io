@@ -314,10 +314,10 @@ export function createRelics({ scene, time, low, kit, shots }) {
       C.look += (eyed - C.look) * damp(eyed > C.look ? 5 : 1.8, dt);
       C.call += ((C === lit ? 1 : 0) - C.call) * damp(1.5, dt);
       if (C.call < 3e-3) C.call = 0;
-      const K = C.special ? 1 : Math.max(C.look, C.call), seen = C.special ? 1 : Math.max(K, 0.34 * (1 - ramp(d, NEAR[1], NEAR[0])));
-      glow(C.i, C.c, C.on * seen, C.special ? 44 : 20 + Math.max(12 * C.look, 8 * C.call), C.special ? 42 : 14 + Math.max(20 * C.look, 18 * C.call), C.special ? 1 : 0.25 + 0.75 * K);
+      const B = C.blink || 0, K = C.special ? 1 : Math.max(C.look, C.call, Math.min(1, B)), seen = C.special ? 1 : Math.max(K, 0.34 * (1 - ramp(d, NEAR[1], NEAR[0])));
+      glow(C.i, C.c, C.on * seen, C.special ? 44 : 20 + Math.max(12 * C.look, 8 * C.call), C.special ? 42 + 50 * B : 14 + Math.max(20 * C.look, 18 * C.call, 78 * B), C.special ? 1 : 0.25 + 0.75 * K);
       // (there is nothing to be taken at a ring: by the time one is there it is the ring that is seen)
-      if (C.special && C.hid && C.call) glow(C.i, S.way, S.on ? C.call * ramp(S.way.distanceTo(ship.p), 110, 420) : 0, 28, 32, 1);
+      if (C.special && C.hid && Math.max(C.call, B)) glow(C.i, S.way, S.on ? Math.max(C.call, Math.min(1, B)) * ramp(S.way.distanceTo(S.view ? S.view.cam.p : ship.p), 110, 420) : 0, 28, 32 + 60 * B, 1);
     }
     if (S.on && !asked && near) bring();
     if (T.i >= 0 && T.hand) handed(dt, S); else if (rig) { if (T.i >= 0) opening(dt, S); else hang(near, S, t); } else if (T.i >= 0) { T.t += dt; if (T.t > 0.5) { const i = T.i; T.i = -1; cores[i].got = true; if (on.got) on.got(i); } }

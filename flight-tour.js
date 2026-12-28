@@ -7,6 +7,10 @@
 // Each place has a slow pass of the camera of its own (a to b, looking at la to lb), that goes on
 // before and after it is looked at; from one to the next is all the way over from the one pass to
 // the other. So nothing of it ever starts or stops: it is at rest nowhere.
+//
+// And once more, the first time it sets off from the contact, all of the story told (lead): the
+// guide sends a wave out of its chest (flight-surge.js), the signals still to be found answer from
+// all over the galaxy, and it is said what there is to be done now: those first, then the zone.
 import * as THREE from 'three';
 
 const V3 = THREE.Vector3;
@@ -19,7 +23,8 @@ const mix = (a, b, k) => a + (b - a) * k;
 const over = (x) => { x = clamp01(x); return x * x * x * (x * (x * 6 - 15) + 10); };
 
 // M: what is where { stops: the years' places, next: where the story goes on, cores, track, worlds,
-//    zones, gate, arena }; ship: { p, yaw }; home(out): the camera the flight has, { p, q, fov }
+//    zones, gate, arena; left(): the signals still to be found, the nearest first; won: the zone has
+//    been, none, all: how much there is he has found }; ship: { p, yaw }; home(out): the camera the flight has, { p, q, fov }
 // seen(): it has been, or was asked not to be
 export function createTour({ M, ship, home, sfx, soft, say, seen }) {
   const make = (tag, cls, html = '', attrs = {}) => { const n = document.createElement(tag); n.className = cls; n.innerHTML = html; for (const k in attrs) n.setAttribute(k, attrs[k]); return n; };
@@ -32,7 +37,8 @@ export function createTour({ M, ship, home, sfx, soft, say, seen }) {
 
   // T: how long a place is looked at; X: how long to the next one (s)
   const T = 1.95, X = 1.15, OUT = 1.25;
-  const tour = { on: false, t: 0, rush: 0, k: 0, cam: { p: new V3(), q: new THREE.Quaternion(), fov: 50 }, F: new V3(), core: null, shots: [], el: root, skip, leaving: -1, at: -1 };
+  const bar = root.querySelector('.tour-bar');
+  const tour = { on: false, t: 0, rush: 0, k: 0, cam: { p: new V3(), q: new THREE.Quaternion(), fov: 50 }, F: new V3(), core: null, shots: [], el: root, skip, leaving: -1, at: -1, kind: '', mark: 0, wide: 0, face: null, bar: 0 };
   const a = new V3(), b = new V3(), c = new V3(), F = new V3(), R = new V3(), UP = new V3(0, 1, 0), m = new THREE.Matrix4(), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), e1 = new THREE.Euler(0, 0, 0, 'YXZ');
   const from = { p: new V3(), q: new THREE.Quaternion(), fov: 50 }, to = { p: new V3(), q: new THREE.Quaternion(), fov: 50 };
   const v = (x, y, z) => new V3(x, y, z);
@@ -44,7 +50,7 @@ export function createTour({ M, ship, home, sfx, soft, say, seen }) {
   function lay() {
     const L = [], far = tall ? 1.34 : 1;
     // (on: how far over to what is on its right it looks, on a tall screen)
-    const pass = (o, p0, p1, l0, l1, more) => { const S = { o, a: p0.clone().multiplyScalar(far), b: p1.clone().multiplyScalar(far), la: l0.clone(), lb: l1.clone(), T, fov: tall ? 60 : 48, side: 0.10, ...more }; if (tall && S.on) { S.la.x += S.on; S.lb.x += S.on; } L.push(S); };
+    const pass = (o, p0, p1, l0, l1, more) => { const S = { o, a: p0.clone().multiplyScalar(far), b: p1.clone().multiplyScalar(far), la: l0.clone(), lb: l1.clone(), T, X, fov: tall ? 60 : 48, side: 0.10, ...more }; if (tall && S.on) { S.la.x += S.on; S.lb.x += S.on; } L.push(S); };
     F.set(Math.sin(ship.yaw), 0, -Math.cos(ship.yaw));
     R.crossVectors(F, UP);
     const by = (f, u, r) => new V3().addScaledVector(F, f).addScaledVector(UP, u).addScaledVector(R, r);
@@ -67,8 +73,54 @@ export function createTour({ M, ship, home, sfx, soft, say, seen }) {
     pass(A.c, v(600, 470, A.r + 2700), v(500, 400, A.r + 2200), v(0, 0, 0), v(0, 0, 0), { T: 2.4, side: 0.15, name: A.name, say: 'O desafio final. Sem melhorias, o robô não aguenta.' });
     if (M.wild) pass(M.wild, v(-560, 330, 1500), v(-430, 250, 1230), v(0, 0, 0), v(60, 0, 0), { T: 2.6, side: 0.12, on: 150, name: 'Fora do mapa', say: 'Duas máquinas em guerra. Daqui em diante, por sua conta e risco.' });
     pass(ship.p, by(-31, 6, 6), by(-20, 3, 3), by(0, 1.6, 0.4), by(0, 1.6, 0.4), { T: 1.5, side: 0, name: 'Agora é com você', say: soft ? 'Arraste para guiar o robô.' : '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> voa, <kbd>Mouse</kbd> aponta o caminho.' });
-    let t = X;
-    for (const S of L) { S.t = t; t += S.T + X; }
+    return timed(L);
+  }
+  // (when each of them begins: X, how long the way to it takes)
+  function timed(L) {
+    let t = 0;
+    for (const S of L) { S.t = t + S.X; t = S.t + S.T; }
+    return L;
+  }
+  // On from the contact. mark: when it lets go of it all; wide: from when on the camera is off, and
+  // face: which way it can be turned meanwhile, so that what it is sent to is right ahead of it
+  const COUNT = ['', 'Uma melhoria de IA espera', 'Duas melhorias de IA esperam', 'Três melhorias de IA esperam', 'Quatro melhorias de IA esperam', 'Cinco melhorias de IA esperam', 'Seis melhorias de IA esperam'];
+  function lead() {
+    const L = [], left = M.left(), C = left.find((o) => !o.special), K = left.find((o) => o.special), A = M.arena;
+    const pass = (o, p0, p1, l0, l1, more) => { L.push({ o, a: p0, b: p1, la: l0, lb: l1, T, X, fov: tall ? 60 : 48, side: 0.10, ...more }); };
+    const frame = (yaw) => { F.set(Math.sin(yaw), 0, -Math.cos(yaw)); R.crossVectors(F, UP); };
+    const by = (f, u, r) => new V3().addScaledVector(F, f).addScaledVector(UP, u).addScaledVector(R, r);
+    frame(ship.yaw);
+    const n = tall ? 1.25 : 1;
+    pass(ship.p, by(-7.4 * n, 0.8, 1.2), by(-6.7 * n, 0.35, 0.4), by(0, 0.15, 0), by(0, 0.15, 0), { T: 2.6, X: 0.95, side: 0, fov: tall ? 50 : 44 });
+    if (left.length) pass(new V3(), tall ? v(900, 5200, -19800) : v(3600, 4000, -18200), tall ? v(700, 4700, -18600) : v(3320, 3860, -17850), tall ? v(250, -1500, -8200) : v(-300, -1700, -7600), tall ? v(150, -1400, -7600) : v(-300, -1610, -7330), { T: 3.3, X: 1.5, side: 0, tilt: 0, fov: tall ? 58 : 50, name: left.length > 1 ? 'Os sinais responderam' : 'Um sinal respondeu', say: `${COUNT[left.length] || 'Melhorias de IA esperam'} pelo robô nesta galáxia.` });
+    if (C) {
+      a.subVectors(C.c, ship.p).setY(0).normalize();
+      b.crossVectors(a, UP);
+      const at = (f, u, r) => new V3().addScaledVector(a, f).addScaledVector(UP, u).addScaledVector(b, r).multiplyScalar(tall ? 1.3 : 1);
+      pass(C.c, at(-46, 7, -15), at(-34, 4.5, -9), v(0, 0, 0), v(0, 0, 0), { core: C, T: 2.1, name: 'Encontre as melhorias', say: 'Voe até cada sinal: a cada um, o robô fica mais forte.' });
+    }
+    const far = tall ? 1.34 : 1;
+    // (none left but the core that the training track is flown for: there, then)
+    if (!C && K) {
+      const r0 = M.track.rings[0], r1 = M.track.rings[1];
+      a.copy(r0.dir).normalize();
+      b.crossVectors(a, UP).normalize();
+      const at = (f, u, r) => new V3().addScaledVector(a, f).addScaledVector(UP, u).addScaledVector(b, r).multiplyScalar(tall ? 1.3 : 1);
+      if (K.hid) pass(r0.p, at(-128, 17, -26), at(-70, 9, -13), a.clone().multiplyScalar(60), r1.p.clone().sub(r0.p), { T: 2.3, name: 'Falta o núcleo central', say: 'Voe pelas argolas do circuito de treino para ganhar o último sinal.' });
+      else pass(K.c, at(-46, 7, -15), at(-34, 4.5, -9), v(0, 0, 0), v(0, 0, 0), { core: K, T: 2.3, name: 'Falta o núcleo central', say: 'As argolas já foram. Voe até ele e pegue o último sinal.' });
+    }
+    // (and the zone, but to who has won it already)
+    if (!M.won) pass(A.c, v(600, 470, A.r + 2700).multiplyScalar(far), v(470, 380, A.r + 2050).multiplyScalar(far), v(0, 0, 0), v(0, 0, 0), { T: 2.5, side: 0.15, name: left.length ? 'Depois, o confronto' : 'Falta o confronto', say: left.length ? `Enfrente a Zona sem controle. ${M.none ? 'Sem melhorias, o robô não aguenta.' : 'Quanto mais melhorias, mais o robô aguenta.'}` : `O robô já tem ${M.all ? 'todas as melhorias' : 'todos os sinais'}. Enfrente a Zona sem controle.` });
+    // (what it is sent to: the nearest of them, or there; and that a little to its right and over
+    // it, or it would be right behind its back)
+    const to = C ? C.c : K ? (K.hid ? M.track.rings[0].p : K.c) : A.c, what = C ? 'o sinal' : K ? (K.hid ? 'as argolas' : 'o núcleo') : 'a zona';
+    a.subVectors(to, ship.p);
+    tour.face = { yaw: Math.atan2(a.x, -a.z) - (tall ? 0.05 : 0.17), pitch: clamp(Math.asin(a.y / Math.max(a.length(), 1e-3)) - (tall ? 0.20 : 0.10), -0.7, 0.5) };
+    frame(tour.face.yaw);
+    pass(ship.p, by(-31 * far, 6, 6), by(-20 * far, 3, 3), by(0, 1.6, 0.4), by(0, 1.6, 0.4), { T: 1.8, side: 0, name: 'Agora é com você', say: soft ? `Arraste para levar o robô até ${what}.` : `<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> voa, <kbd>Mouse</kbd> aponta para ${what}.` });
+    timed(L);
+    tour.mark = L[0].t + 0.62;
+    tour.wide = L[1].t;
     return L;
   }
   // that pass, t into the take
@@ -80,7 +132,7 @@ export function createTour({ M, ship, home, sfx, soft, say, seen }) {
     m.lookAt(out.p, a, UP);
     out.q.setFromRotationMatrix(m);
     // (what is shown stands clear of its words: over them, or to their right)
-    out.q.multiply(q2.setFromEuler(e1.set(tall ? -0.13 : -0.05, S.side * (tall ? 0.2 : 1), 0)));
+    out.q.multiply(q2.setFromEuler(e1.set(S.tilt !== undefined ? S.tilt : tall ? -0.13 : -0.05, S.side * (tall ? 0.2 : 1), 0)));
     out.fov = S.fov;
     return out;
   }
@@ -95,8 +147,8 @@ export function createTour({ M, ship, home, sfx, soft, say, seen }) {
     if (i === tour.at) return;
     tour.at = i;
     const S = tour.shots[i];
-    root.classList.toggle('is-told', !!S);
-    if (!S) return;
+    root.classList.toggle('is-told', !!S && !!S.name);
+    if (!S || !S.name) return;
     name.textContent = S.name;
     line.innerHTML = S.say;
     say(`${S.name}. ${line.textContent}`);
@@ -104,13 +156,16 @@ export function createTour({ M, ship, home, sfx, soft, say, seen }) {
   const shows = (on) => { document.documentElement.classList.toggle('is-tour', on); root.classList.toggle('is-on', on); };
   let gone = 0;
   Object.assign(tour, {
-    start(isTall) {
+    start(isTall, kind = 'tour') {
       tall = isTall;
+      tour.kind = kind;
+      tour.face = null;
       clearTimeout(gone);
       Object.assign(tour, { on: true, t: 0, rush: 0, k: 1, leaving: -1, at: -1, shots: [] });
-      tour.shots = lay();
+      tour.shots = kind === 'lead' ? lead() : lay();
       was = -1;
       root.hidden = false;
+      tour.bar = bar.offsetHeight; // (once: asked for every frame, the page would be laid out anew for it)
       root.classList.remove('is-told', 'is-asked');
       void root.offsetWidth;
       shows(true);
@@ -150,11 +205,11 @@ export function createTour({ M, ship, home, sfx, soft, say, seen }) {
         if (x >= 1) tour.drop();
       } else {
         let i = 0;
-        while (i < Q.length - 1 && tour.t >= Q[i + 1].t - X) i++;
+        while (i < Q.length - 1 && tour.t >= Q[i + 1].t - Q[i + 1].X) i++;
         const S = Q[i], end = S.t + S.T;
         if (tour.t < S.t) {
           // on the way to it
-          const x = 1 - (S.t - tour.t) / X;
+          const x = 1 - (S.t - tour.t) / S.X;
           if (i) posed(Q[i - 1], tour.t, from); else { from.p.copy(to.p); from.q.copy(to.q); from.fov = to.fov; }
           posed(S, tour.t, to);
           blend(x, from.p.distanceTo(to.p), tour.t);

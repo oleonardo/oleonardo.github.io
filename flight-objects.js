@@ -960,6 +960,7 @@ export function createObjects({ space, voyage, view, low }) {
         for (let i = 0; i < 4; i++) out.push({ name: 'cell', x: b.x + w * i + 1.4, y: b.y, w: w - 2.8, h: b.h, u: b.h, lit: () => (i <= S.i ? 0.62 + 0.38 * S.hot : 0.03) });
       });
     }
+    if (S.kind === 'layers') all('.layers').forEach((n) => { const b = placeOf(n, host), v = placeOf(S.el.querySelector('.beat-title'), host); seam({ x: b.x, w: b.w }, (v.y + v.h + b.y) / 2, 0.30); });
     if (S.kind === 'layers') all('.layer').forEach((n, i) => {
       const b = placeOf(n, host), v = getComputedStyle(n, '::before'), a = parseFloat(v.top) || 14, z = parseFloat(v.bottom) || 14;
       const L = { k: 0 };
@@ -971,6 +972,8 @@ export function createObjects({ space, voyage, view, low }) {
       all('.hero-actions').forEach((n) => { const b = placeOf(n, host), v = placeOf(S.el.querySelector('.hero-copy'), host); seam({ x: b.x, w: host.offsetWidth - b.x * 2 }, (v.y + v.h + b.y - 7) / 2, 0.16); }); // (the ring of a key is that much over it)
     }
     if (S.kind === 'vision') all('.beat-copy').forEach((n) => { const b = placeOf(n, host), v = placeOf(S.el.querySelector('.beat-lead'), host); seam({ x: b.x, w: host.offsetWidth - b.x * 2 }, (v.y + v.h + b.y) / 2, 0.16); });
+    if (S.kind === 'head') all('.help').forEach((n) => { const b = placeOf(n, host); out.push({ name: 'lamp', x: b.x - 1.5, y: b.y + 1, w: 4, h: b.h - 2, u: 21, up: true, lit: () => 0.8 }); });
+    if (S.kind === 'seat') all('.seat-panel').forEach((n) => { const b = placeOf(n, host), v = placeOf(S.el.querySelector('.seats'), host); seam({ x: b.x, w: host.offsetWidth - b.x * 2 }, (v.y + v.h + b.y) / 2 + 3, 0.16); });
     if (S.kind === 'info') all('.contact-copy').forEach((n) => { const b = placeOf(n, host), v = placeOf(S.el.querySelector('.contact-title'), host); seam({ x: b.x, w: host.offsetWidth - b.x * 2 }, (v.y + v.h + b.y) / 2, 0.16); });
     if (S.kind === 'form') {
       all('.terminal-bar').forEach((n) => { const b = placeOf(n, host); seam({ x: b.x + 14, w: b.w - 28 }, b.y + b.h - 0.5, 0.10); });
@@ -1486,6 +1489,7 @@ export function createObjects({ space, voyage, view, low }) {
   // flow: the page runs on as it is, and what is of a card stands behind it wherever that is
   let going = false;
   const slim = () => view.tall || going;
+  const inTurn = (S) => S.kind === 'phase' || S.kind === 'level'; // (on a tall screen they come one at a time)
   function furnish(dom) {
     held = true;
     going = !!dom.flow;
@@ -1502,6 +1506,8 @@ export function createObjects({ space, voyage, view, low }) {
     groups.phases = dom.phases.map((el, i) => slate(el, { kind: 'phase', i, beat: 1, unit: 62 }));
     groups.levels = levelSlates = dom.levels.map((el, i) => slate(el, { kind: 'level', i, beat: 3, unit: 58 }));
     groups.seat = [slate(dom.seat, { kind: 'seat', i: 0, beat: 4, unit: 74 })];
+    // (what a part of the area is called, where its cards are screens of their own)
+    groups.heads = dom.heads.flatMap((el, beat) => (el ? [slate(el, { kind: 'head', i: 0, beat, unit: 66 })] : []));
     groups.form = [slate(dom.form, { kind: 'form', i: 0, unit: 84 })];
     groups.cases = dom.cases.map((el, i) => slate(el, { kind: 'case', i, unit: 76 }));
     if (dom.gift) groups.gift = slate(dom.gift, { kind: 'gift', i: 0, unit: 66, d: 28.6 });
@@ -1537,7 +1543,7 @@ export function createObjects({ space, voyage, view, low }) {
     groups.work = dom.work;
     // (and the ship's own: to fly it, to come down; they go with no part of the page)
     Object.assign(spots, { ship: (C) => C.keys, help: (C) => C.help, offer: (C) => C.offer, dock: (C) => ramp(C.dock, 0.5, 1) });
-    for (const [el, at, opt] of dom.keys) key(el, 'key', spots[at], { ...opt, host: at === 'hero' ? groups.hero[0] : null, own: at === 'ship' || at === 'offer' || at === 'dock' || at === 'work' });
+    for (const [el, at, opt] of dom.keys) key(el, 'key', spots[at], { ...opt, host: [groups.hero[0], groups.seat[0]].find((S) => S.el.contains(el)) || null, own: at === 'ship' || at === 'offer' || at === 'dock' || at === 'work' });
     // (the worlds' numbers, small ones: the lit one is where the ship is)
     for (const el of dom.stops) key(el.querySelector('.route-n'), 'key', spots.work, { hand: el, here: true, unit: 28, own: true });
     dom.letters.forEach((el) => { const i = dom.cases.findIndex((c) => c.contains(el)); key(el, 'key', (C) => (C.near === i ? 1 : 0), { unit: 23, code: 'KeyE', d: 28.8, own: true }); });
@@ -1551,7 +1557,7 @@ export function createObjects({ space, voyage, view, low }) {
 
   const YEAR_AT = { d: [40, 40], x: [0.355, 0.5], y: [0.535, 0.70], yaw: [0.17, 0] };
   // (a phone's frames are slighter)
-  const UNIT = { hero: [84, 56], vision: [78, 54], info: [80, 56], year: [96, 62], phase: [62, 54], level: [58, 54], layers: [70, 54], seat: [74, 56], form: [84, 60], case: [76, 58], gift: [66, 54], dock: [72, 56], proof: [40, 30], film: [84, 46], sheet: [80, 56], door: [84, 58] };
+  const UNIT = { hero: [84, 56], vision: [78, 54], info: [80, 56], year: [96, 62], phase: [62, 54], level: [58, 54], layers: [70, 54], seat: [74, 56], head: [66, 52], form: [84, 60], case: [76, 58], gift: [66, 54], dock: [72, 56], proof: [40, 30], film: [84, 46], sheet: [80, 56], door: [84, 58] };
   function measure() {
     for (const k of Object.keys(room)) delete room[k];
     origin();
@@ -1560,12 +1566,12 @@ export function createObjects({ space, voyage, view, low }) {
     const free = (key, top, foot) => { const h = Math.max(60, foot - top), c = (top + foot) / 2; room[key] = { y: 1 - (c / view.h) * 2, h, top, foot }; };
     const bar = Math.max(0, boxOf(groups.bar).bottom);
     const box = (sel, i) => { const n = groups.beats[i].querySelector(sel); return n ? placeOf(n, groups.stage) : null; };
-    const v = box('.vision-screen', 0), c0 = box('.beat-head', 1), p1 = groups.phases[0], t2 = box('.beat-title', 2), c3 = box('.beat-head', 3), v4 = box('.kicker', 4);
+    const v = box('.vision-screen', 0), c0 = box('.beat-head', 1), p1 = groups.phases[0], c3 = box('.beat-head', 3), v2 = box('.platform-screen', 2), v4 = box('.seat-screen', 4);
     free(0, bar, v.y - 12);
-    free(1, c0.y + c0.h, placeOf(p1.el, groups.stage).y - 12);
-    free(2, t2.y + t2.h, placeOf(groups.layers[0].el, groups.stage).y - 12);
-    free(3, c3.y + c3.h, placeOf(levelSlates[0].el, groups.stage).y - 12);
-    free(4, bar, v4.y);
+    free(1, c0.y + c0.h + 8, placeOf(p1.el, groups.stage).y - 12);
+    free(2, bar, v2.y - 12);
+    free(3, c3.y + c3.h + 8, placeOf(levelSlates[0].el, groups.stage).y - 12);
+    free(4, bar, v4.y - 8);
   }
   function lay() {
     measure();
@@ -1574,7 +1580,7 @@ export function createObjects({ space, voyage, view, low }) {
       S.last = '';
       if (S.set) S.set.sign = '';
       S.unit = UNIT[S.kind][slim() ? 1 : 0];
-      if (!view.tall && (S.beat === 1 || S.beat === 3) && S.wasO) { S.wasO = ''; S.el.style.opacity = S.el.style.visibility = S.el.style.pointerEvents = ''; }
+      if (!view.tall && inTurn(S) && S.wasO) { S.wasO = ''; S.el.style.opacity = S.el.style.visibility = S.el.style.pointerEvents = ''; }
     }
     if (groups.years && held && !going) {
       for (const S of groups.years) {
@@ -1627,12 +1633,12 @@ export function createObjects({ space, voyage, view, low }) {
       }
       layHero();
       layInfo();
-      for (const S of [...groups.vision, ...groups.phases, ...groups.layers, ...groups.levels, ...groups.seat]) {
+      for (const S of [...groups.vision, ...groups.phases, ...groups.layers, ...groups.levels, ...groups.seat, ...groups.heads]) {
         const b = S.box = placeOf(S.el, groups.stage), pad = S.kind === 'seat' ? 0 : 0;
         S.ox = b.x;
         S.oy = b.y;
-        const n = S.kind === 'phase' ? 1 : 1.5, side = view.tall ? 0 : S.beat === 0 ? 0.07 : S.beat === 4 || S.beat === 2 ? 0.05 : (n - S.i) * (S.kind === 'phase' ? 0.10 : 0.07);
-        stand(S, B[S.beat], b.x + b.w / 2, b.y + b.h / 2, b.w + pad, b.h + pad, S.kind === 'level' ? 38 : 32, side, S.kind === 'seat' || S.kind === 'vision' ? 0 : -0.03);
+        const n = S.kind === 'phase' ? 1 : 1.5, side = view.tall ? 0 : S.beat === 0 || S.kind === 'head' ? 0.07 : S.beat === 4 || S.beat === 2 ? 0.05 : (n - S.i) * (S.kind === 'phase' ? 0.10 : 0.07);
+        stand(S, B[S.beat], b.x + b.w / 2, b.y + b.h / 2, b.w + pad, b.h + pad, S.kind === 'level' ? 38 : 32, side, S.kind === 'seat' || S.kind === 'vision' || S.kind === 'head' ? 0 : -0.03);
         S.home = S.p.clone();
         S.q0 = S.q.clone();
         S.px0 = S.px;
@@ -1997,7 +2003,7 @@ export function createObjects({ space, voyage, view, low }) {
       if (S.kind === 'phase') hot = C.phase === S.i ? 1 : C.phase > S.i ? 0.3 : 0;
       else if (S.kind === 'level') hot = clamp01(1 - Math.abs(C.road - (S.i + 0.5) / 4) / 0.12);
       else hot = 0.35;
-      if (view.tall && (S.beat === 1 || S.beat === 3)) {
+      if (view.tall && inTurn(S)) {
         // dealt one at a time, the others waiting at the sides
         const o = S.i - deal[S.beat], a = Math.abs(o);
         S.p.copy(S.home).addScaledVector(va.set(1, 0, 0).applyQuaternion(S.q0), Math.sign(o) * S.w * S.px * (1.06 * a - 0.03 * a * a)).addScaledVector(va.set(0, 0, 1).applyQuaternion(S.q0), -7 * a);
@@ -2011,7 +2017,7 @@ export function createObjects({ space, voyage, view, low }) {
       // near enough. (Its page is there to be laid over it when the page is at that place.)
       const d = va.subVectors(C.lens.p, S.home).length(), side = va.dot(vb.set(0, 0, 1).applyQuaternion(S.q0)) / Math.max(d, 1e-3);
       const mine = S.kind === 'hero' ? s < 0.2 : S.kind === 'year' ? Math.abs(s - S.i - 1) < 0.2 : s > 5.9 && s < 10.1 && Math.abs(C.b - S.beat) < 0.1;
-      const k = 1 - ramp(d, 300, 420), dealt = view.tall && (S.beat === 1 || S.beat === 3) ? on : 1;
+      const k = 1 - ramp(d, 300, 420), dealt = view.tall && inTurn(S) ? on : 1;
       on = Math.max(mine && S.beat !== undefined ? on : 0, k * (dealt || (mine ? 0 : 1)));
       text = mine ? Math.min(view.tall && S.beat !== undefined ? text : 1, ramp(side, 0.25, 0.5) * (1 - ramp(d, 95, 150))) : 0;
       hot = Math.max(hot * 0.6, 0.35 * k);
@@ -2086,7 +2092,7 @@ export function createObjects({ space, voyage, view, low }) {
     // (flown by hand it was hidden from here; back on the page it is the page's own to show
     // again, on any screen: left out on a tall one, the seat's words never came back)
     if (S.beat !== undefined && C.free !== S.freed) { S.freed = C.free; S.wasO = ''; if (!C.free) st.opacity = st.visibility = st.pointerEvents = ''; }
-    if (S.kind === 'year' || S.kind === 'hero' || C.free || (view.tall && (S.beat === 1 || S.beat === 3))) {
+    if (S.kind === 'year' || S.kind === 'hero' || C.free || (view.tall && inTurn(S))) {
       const o = show ? S.text.toFixed(3) : '0';
       if (o !== S.wasO) { S.wasO = o; st.opacity = o; st.visibility = show ? 'visible' : 'hidden'; st.pointerEvents = S.text > 0.6 && !C.free ? 'auto' : 'none'; }
     }

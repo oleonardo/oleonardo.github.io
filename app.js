@@ -297,10 +297,9 @@
       flight.furnish({
         flow: mode === 'flow',
         hero: el.heroInner, vision: $('.vision-screen'), info: $('.contact-screen'),
-        years: el.items, phases: el.phases, layers: $('#layers'), levels: el.levels, seat: $('.seat-panel'), form: $('#terminal'), cases: el.projectCards, proof: $$('.proof > div'),
+        years: el.items, phases: el.phases, layers: $('.platform-screen'), heads: el.beats.map((n) => n.querySelector('.beat-head')), levels: el.levels, seat: $('.seat-screen'), form: $('#terminal'), cases: el.projectCards, proof: $$('.proof > div'),
         stage: el.orbitStage, beats: el.beats, bar: el.bar, head: $('.story-head'), rail: el.railBox, ways: [[el.railBox, 'story'], [el.orbitRail, 'orbit'], [el.ring, 'years']], last: $('.social'), foot: $('.footer'),
-        trims: [[$('.scroll-cue-line'), 'beam', 'hero'],
-          ...$$('.beat .help').map((n) => [n, 'lamp', `beat${el.beats.indexOf(n.closest('.beat'))}`])],
+        trims: [[$('.scroll-cue-line'), 'beam', 'hero']],
         // what is pressed: where it is, and whether it is the lit one
         keys: [['.hero', 'hero'], ['.beat-vision', 'vision'], ['.beat-seat', 'seat'], ['.contact', 'contact'], ['.free-bar', 'ship']]
           .flatMap(([sel, at]) => $$(`${sel} :is(.btn, .seat, .social-link, .hero-exec-what)`).map((n) => [n, at, { hand: n.closest('a, button'), lit: n.classList.contains('btn-amber'), dim: n.id === 'terminal-submit-btn' }])).concat($$('.land-btn').map((n) => [n, 'offer', { lit: true }]), $$('.dock-btn').map((n) => [n, 'dock', { lit: n.classList.contains('btn-amber'), d: 27.4 }])),
@@ -319,7 +318,7 @@
 
   function clearInlineStyles() {
     el.heroInner.style.translate = '';
-    el.items.concat(el.beats, el.levels, [el.heroInner, $('.vision-screen'), $('.contact-screen'), el.workStage, el.orbitStage, el.ring]).forEach((node) => {
+    el.items.concat(el.beats, el.levels, [el.heroInner, $('.vision-screen'), $('.contact-screen'), $('.platform-screen'), $('.seat-screen'), ...$$('.beat-head'), el.workStage, el.orbitStage, el.ring]).forEach((node) => {
       node.style.transform = '';
       node.style.opacity = '';
       node.style.visibility = '';

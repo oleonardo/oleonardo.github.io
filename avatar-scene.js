@@ -21,6 +21,7 @@ import { makeRepulse } from './avatar-repulse.js';
 import { makeEvolution } from './avatar-evo.js';
 import { makeBoots } from './avatar-boots.js';
 import { makeNova } from './avatar-nova.js';
+import { makePulse } from './avatar-pulse.js';
 import { makeHit, makeSwirl } from './avatar-hit.js';
 import { makeGain, WHEN, PLACES } from './avatar-gain.js';
 
@@ -2527,7 +2528,7 @@ export async function start({ reduced = false } = {}) {
   const look = { yaw: 0, pitch: 0 };
   const nod = { x: 0, v: 0 }; // keystroke nods: a damped spring on the head pitch
   let shakeT = 9; // seconds since a "no" head shake started
-  const grip = { w: 0 }; // how firmly it holds the contact card (0..1)
+  const grip = { w: 0, box: { x: 0, y: 0, w: 0, h: 0 } }; // how firmly it holds the contact card (0..1), and where that card was from it, last held
   const tug = { x: 0, v: 0 }; // a jolt on the card when the focus moves: a springy wobble
   let tugAsked = 0; // when a pull was asked for before the hands were on the card
   let cardStyled = false;
@@ -2981,7 +2982,7 @@ export async function start({ reduced = false } = {}) {
     // (where the palm it fires from is while it is out: px, or none)
     palm: () => (aimed.k > 0.3 ? aimed.at : null),
     // (and where the core in its chest is)
-    heart: () => (nova.fx ? toCanvas(nova.at) : null),
+    heart: () => (nova.fx || (pulse.fx && pulse.fx.mesh.visible) ? toCanvas(nova.at) : null),
     // (in the middle of something it cannot be flown out of: a message going out, a case)
     tied: () => !!trans && trans.kind !== 'hop',
     away: () => gameOn() && !view.dock && section !== 'projetos' || !!trans || scrub.mid, // (not out there yet)
@@ -5223,6 +5224,32 @@ export async function start({ reduced = false } = {}) {
       X1.lent = true;
     } else if (X1.lent) { X1.lent = false; chest.light.position.set(0, 0, chest.z0); }
   }
+  // (the wave its reactor sends out, on its way from the contact: flight.js, stepCall)
+  const pulse = { fx: null };
+  function stepPulse(dt) {
+    const W = gameOn() && window.abissalFlight ? window.abissalFlight.guide.wave : null;
+    if (!W || !chest.group) return;
+    if (!pulse.fx) {
+      // (made while nothing happens: see stepEvo)
+      if (reduced || !rigOK || !W.call) return;
+      pulse.fx = makePulse();
+      scene.add(pulse.fx.mesh);
+      pulse.fx.mesh.visible = true;
+      renderer.compile(scene, camera);
+      pulse.fx.mesh.visible = false;
+    }
+    if (!(pilot.on && (W.k > 0 || W.t < 4)) && !pulse.fx.mesh.visible) return;
+    chest.group.updateWorldMatrix(true, false);
+    chest.group.getWorldPosition(nova.at);
+    const s = root.scale.x, K = pulse.fx.step(dt, W, nova.at, at.h * view.wpp, 1.2 * Math.hypot(view.w, view.h) * view.wpp, at.h, time, view.h, view.dpr) * (1 - shared.uDissolve.value);
+    chest.ring.emissiveIntensity *= 1 + 2.4 * K;
+    chest.mid.emissiveIntensity *= 1 + 3.2 * K;
+    chest.halo.opacity = Math.min(1, chest.halo.opacity + 0.8 * K);
+    chest.light.position.z = chest.z0 + (chest.zFar || 0) * clamp01(K);
+    chest.light.distance = (2.2 + 2.4 * clamp01(K)) * modelH * s;
+    chest.light.intensity += 2.6 * K * s * s;
+    chest.flare = Math.max(chest.flare, 0.5 * K);
+  }
   // (what that is built of, and its light: once the body is where it is to be this frame)
   function stepNova(dt) {
     const C = gameOn() && window.abissalFlight ? window.abissalFlight.guide.core : null;
@@ -5240,7 +5267,7 @@ export async function start({ reduced = false } = {}) {
       nova.fx.meshes.forEach((o, i) => { o.visible = was[i]; });
       nova.cost = Date.now() - t0;
     }
-    const on = C.has && !tun.hidden && shared.uDissolve.value < 0.98, live = pilot.on && on;
+    const there = !tun.hidden && shared.uDissolve.value < 0.98, on = C.has && there, live = pilot.on && there && C.has;
     // (over the bezel it had)
     chest.over += ((C.has ? 1 : 0) - chest.over) * damp(C.has ? 1.6 : 6, dt);
     if (chest.bezel) chest.bezel.visible = chest.over < 0.85;
@@ -5574,12 +5601,15 @@ export async function start({ reduced = false } = {}) {
       const wc = deliv.st === 'push' || deliv.st === 'slide' ? 'translate' : ''; // (a layer of its own only while it slides)
       if (card.style.willChange !== wc) card.style.willChange = wc;
     }
+    // (off flying by hand, there is no card at its side any more: the page's cards are out in
+    // the space, turning, and their box on the screen can be all of it)
+    const flying = pilot.on && !view.dock;
     const near = goal && Math.hypot(goal.x - at.x, goal.y - at.y) < at.h * 0.25;
-    const on = !!(here && goal.grip && near && !trans && !scrub.mid && !oneShot && arms.length);
+    const on = !!(here && !flying && goal.grip && near && !trans && !scrub.mid && !oneShot && arms.length);
     // a pull asked for while it was arriving or waving: take hold quickly, then pull
     // (asked from afar, it pulls on arrival, as long as the field still has focus)
     if (tugAsked && (performance.now() - tugAsked > 6000 || !formFocused())) tugAsked = 0;
-    grip.w += ((on ? 1 : 0) - grip.w) * (reduced ? 1 : damp(tugAsked && on ? 9 : 3.5, dt));
+    grip.w += ((on ? 1 : 0) - grip.w) * (reduced ? 1 : damp(flying ? 15 : tugAsked && on ? 9 : 3.5, dt)); // (taking off, it lets go at once)
     if (tugAsked && on && grip.w > 0.3) { tug.v += 4.6; tugAsked = 0; sfx('card-tug'); }
     // The left arm is behind the card whenever the guide stands at it (holding it,
     // waving, dancing, or dissolving on the way out), never flipping sides mid-view:
@@ -5590,14 +5620,19 @@ export async function start({ reduced = false } = {}) {
     // behind it as it turns into the hold)
     const pushing = here && (deliv.st === 'push' || deliv.st === 'tuck');
     const tk = deliv.st === 'tuck' ? smooth(clamp01(deliv.t / DELIV.tuck)) : 0;
-    const atCard = card && !view.dock && (here
+    const atCard = card && !view.dock && !flying && (here
       ? (deliv.st === 'tuck' && tk > 0.15) || (goal && goal.grip && !hopFlying && (!jr.on || jr.air < 0.3))
       : trans && trans.from === 'contato' && (trans.phase === 'out' || (hopFlying && jr.air < 0.3)));
     shared.uCardOn.value = atCard ? 1 : 0;
     if (!card || view.dock || (!atCard && !pushing && grip.w < 0.01)) return;
     // (parked as the hands let go, scrolling away, or off to fetch it: they let go of
     // where it was, not reach after it off the left edge)
-    const r = deliv.st === 'parked' || deliv.st === 'fetch' ? homeRect() : card.getBoundingClientRect();
+    // (and taking off, of where it had it: by its side, not wherever that card flies to)
+    const G = grip.box;
+    if (flying && !G.w) return;
+    const r = flying ? { left: G.x + at.x, top: G.y + at.y, width: G.w, height: G.h }
+      : deliv.st === 'parked' || deliv.st === 'fetch' ? homeRect() : card.getBoundingClientRect();
+    if (!flying) { G.x = r.left - at.x; G.y = r.top - at.y; G.w = r.width; G.h = r.height; }
     const [ox, oy] = clientToCanvas(r.left, r.top);
     const pr = renderer.getPixelRatio();
     shared.uCardRect.value.set(ox * pr, (view.h - oy - r.height) * pr, (ox + r.width) * pr, (view.h - oy) * pr);
@@ -8024,6 +8059,7 @@ export async function start({ reduced = false } = {}) {
     stepSalvo(dt);
     stepChest(dt);
     stepNova(dt);
+    stepPulse(dt);
     maskTunnel();
     stepPhones(dt);
     stepShade();

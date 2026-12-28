@@ -86,6 +86,9 @@
         { id: 'portal-out', gain: 0.45, rate: 0.6, late: 0.10 }, { id: 'thunder', gain: 0.34, rate: 0.42, late: 0.32 },
       ] },
       'nova-full': { file: 'shield', gain: 0.36, cool: 0.5, rate: 0.72, with: [{ id: 'zap', gain: 0.18, rate: 0.7 }] },
+      // the wave that leaves it, from the contact on (flight.js, stepCall): drawn in; and each ring of it
+      'wave-in': { file: 'portal-in', gain: 0.30, cool: 1, rate: 0.62, with: [{ id: 'signal', gain: 0.12, rate: 0.55, late: 0.25 }] },
+      wave: { file: 'portal-out', gain: 0.40, cool: 0.2, rate: 0.66, with: [{ id: 'signal', gain: 0.26, rate: 0.5 }, { id: 'shield', gain: 0.20, rate: 0.55 }] },
       'nova-ready': { file: 'relic', gain: 0.2, cool: 1, rate: 1.25, with: [{ id: 'wings', gain: 0.16, rate: 1.2 }] },
       // the training track (flight-track.js): each ring a step up from the last; and the cradle, open
       // what it finds, taken (avatar-gain.js): into its palm; the case, apart; and home, on its own armour
