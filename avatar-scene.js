@@ -2361,7 +2361,9 @@ export async function start({ reduced = false } = {}) {
       case 3: {
         // (over each level it holds, turned to the visitor; between them it flies on)
         const t = sub <= 0 ? 0.125 : sub >= 1 ? 0.875 : orbitNow().road;
-        return { x: t, y: 0.6 - 0.09 * roadUp(t), h: 0.18, yaw: 0.18 };
+        // (they stand as one group in the middle of a wide window: style.css, .beat-road)
+        const wide = Math.min(1, (1480 + 2 * 48) / view.w);
+        return { x: 0.5 + (t - 0.5) * wide, y: 0.6 - 0.09 * roadUp(t), h: 0.18, yaw: 0.18 };
       }
       default: return { x: 0.74, y: 0.8, h: Math.min(0.42, 400 / view.h), yaw: -0.35 };
     }

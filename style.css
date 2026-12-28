@@ -4275,6 +4275,11 @@ html[data-sound="on"] .sound-bars i {
     font-size: clamp(28px, min(3.1vw, 5.2vh), 46px);
   }
 
+  /* (out here the levels stand as one group in the middle, however wide the window is) */
+  .js.in-space .beat-road {
+    --edge: max(var(--gutter), calc((100vw - 1480px) / 2));
+  }
+
   /* (wide and low: the guide flies over the road just under it) */
   .js.in-space .beat-road .beat-head {
     display: grid;
