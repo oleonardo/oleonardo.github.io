@@ -582,7 +582,10 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   //   still: since then (s); over: on something of the page's; free: as high or low as it was
   //   pointed it stays; level: since the keys last said up or down (s); rx, ry, tx, ty: which
   //   way the keys are held, and for how long; carve: how long it has been hard over
-  const yoke = { has: false, x: 0, y: 0, on: false, k: 0, far: 0, still: 9, over: false, free: false, level: 9, rx: 0, ry: 0, tx: 0, ty: 0, carve: 0, used: 0, told: 0, lost: 0, off: 0, against: 0, dir: new V3() };
+  // And there is no cursor out there (style.css, is-flying): the sight goes where that would be.
+  //   live, a: whether the mouse has the sight, and how far; went: how far it was moved, for that;
+  //   at: when it last was, anywhere
+  const yoke = { has: false, x: 0, y: 0, on: false, k: 0, live: false, a: 0, went: 0, at: -9, far: 0, still: 9, over: false, free: false, level: 9, rx: 0, ry: 0, tx: 0, ty: 0, carve: 0, used: 0, told: 0, lost: 0, off: 0, against: 0, dir: new V3() };
   let hold = null; // the pointer held down: { x, y, id }; a finger: { touch, x0, y0: where its stick is }
   let soft = false; // flown by touch
   const stick = { x: 0, y: 0 };
@@ -676,7 +679,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     course = null;
     Object.assign(gaze, { live: false, to: null, k: 0, yaw: 0, pitch: 0, cy: 0, cp: 0 });
     for (const k in gaze.v) gaze.v[k] = 0;
-    Object.assign(yoke, { on: false, k: 0, far: 0, free: false, level: 9, tx: 0, ty: 0, carve: 0 });
+    Object.assign(yoke, { on: false, k: 0, live: false, a: 0, went: 0, far: 0, free: false, level: 9, tx: 0, ty: 0, carve: 0 });
     Object.assign(out, { t: 0, idle: 0, moved: false, pulled: false, sync: 0, side: 0, here: null, from: with1 ? 1 : 0, seen: 0, rise: 0, deck: false });
     out.p0.copy(ship.p);
     chart.settle();
@@ -1226,6 +1229,12 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     const to = hold && !hold.touch ? 1 : Y.on && !Y.over && !course && !weather.taking && !relics.taking && Math.abs(evo.turn) < 0.05 && nova.k < 0.02 ? (1 - clamp01(brk.k)) * (go ? 1 : ramp(ship.speed, 14, 60)) : 0;
     Y.k += (to - Y.k) * damp(to > Y.k ? 8 : 6, dt);
     if (Y.k < 1e-3) Y.k = 0;
+    // (the sight is the mouse's from when that is moved, whether or not it steers: braking, or
+    // stopped; and the nose's again once the keys fly and it only lies there)
+    Y.went *= 1 - damp(1.2, dt);
+    if (soft || !Y.has) Y.live = false; else if (Y.went > 10) Y.live = true; else if (go && !Y.on && Y.still > 0.5) Y.live = false;
+    Y.a += ((hold ? !hold.touch : Y.live && !Y.over) - Y.a) * damp(14, dt);
+    if (Y.a < 1e-3) Y.a = 0;
   }
   function stepHand(dt) {
     out.t += dt;
@@ -1814,8 +1823,10 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   const letOff = (who) => gun.by.delete(who);
   // (a place on the screen, that far into it)
   const into = (x, y, z, o) => { const t = tanV(lens.fov); return o.set(((x / view.w) * 2 - 1) * t * (view.w / view.h) * z, (1 - (y / view.h) * 2) * t * z, -z).applyQuaternion(lens.q).add(lens.p); };
+  // (how far it is the mouse that says where)
+  const pointed = () => Math.max(gaze.k, yoke.k, yoke.a);
   // (where it would fire: ahead of its nose; or, looking round, at what it looks at)
-  const heading = (o) => { aim(ship.yaw, ship.pitch, o); const k = Math.max(gaze.k, yoke.k); return k > 1e-3 ? o.lerp(yoke.k > gaze.k ? into(hold ? hold.x : yoke.x, hold ? hold.y : yoke.y, 700, u1).sub(ship.p).normalize() : into(gaze.x, gaze.y, 700, u1).sub(ship.p).normalize(), clamp01(k)).normalize() : o; };
+  const heading = (o) => { aim(ship.yaw, ship.pitch, o); const k = pointed(); return k > 1e-3 ? o.lerp(Math.max(yoke.k, yoke.a) >= gaze.k ? into(hold ? hold.x : yoke.x, hold ? hold.y : yoke.y, 700, u1).sub(ship.p).normalize() : into(gaze.x, gaze.y, 700, u1).sub(ship.p).normalize(), clamp01(k)).normalize() : o; };
   function seek(dt) {
     if (gun.point) into(gun.point.x, gun.point.y, 700, way1).sub(ship.p).normalize(); else heading(way1);
     // (the search: it knows what is meant from farther off)
@@ -3485,6 +3496,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (novaKey) novaKey.step(dt, nova.by.has('key') ? 1 : 0, nova.k > 0.01 ? 0.4 + 0.6 * nova.k : nova.rest > 0 ? 0 : 0.42 + 0.58 * nova.ready, nova.k > 0.01 ? 2 + 14 * nova.k : nova.rest > 0 ? 0 : 0.5, nova.rest > 0 ? 0.42 * (1 - nova.rest / NOVA.gap) : 1);
     say();
     if (shown) hud(dt, O);
+    bareNow();
     showFight(dt);
 
     // Half the frames are plenty behind the open video; and on a phone, wherever the view
@@ -4156,6 +4168,20 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   }
 
   const km = (d) => { const n = Math.round((d * KM) / 1000); return n < 1 ? 'órbita' : `${n} mil km`; };
+  // No cursor in the flight (style.css, is-bare): there is the sight, or, coming down, nothing to
+  // point at. Over a key of the page's there is one, till it is flown on with the mouse left there.
+  // Shown round, it is there for as long as it moves; into a world, and out of it, not at all.
+  let bared = '';
+  function bareNow() {
+    if (coarse.matches) return;
+    const by = mode === 'hand' && !tour.on && !(fight.on && fight.free), down = mode === 'home' && !!landing && !landing.late && !landing.on && !landing.line;
+    const idle = clock - yoke.at > 1.6, now = mode === 'dive' || mode === 'rise' || (idle && (tour.on || (by && ship.speed > 34))) ? 'is-unseen' : by || down ? 'is-bare' : '';
+    if (now === bared) return;
+    const L = document.documentElement.classList;
+    if (bared) L.remove(bared);
+    if (now) L.add(now);
+    bared = now;
+  }
   let hudT = 0;
   function hud(dt) {
     hudT += dt;
@@ -4228,23 +4254,30 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     }
     if (text) clearTags();
     // the sight: what is about to be shot at, or, with nothing there, where it would go
-    // (with the mouse, that says where it would go: then it is only seen on something to shoot at)
-    const aimOn = mode === 'hand' && (fight.on ? !fight.down && !fight.free && !loading() : !shown) && !(yoke.k > 0.5 && !gun.lock) ? 1 : 0;
+    // (with the mouse it is where that points, and there is no other cursor: but over a key of the
+    // page's, that has the cursor there, and there is no sight)
+    const mine = pointed(), aimOn = mode === 'hand' && (fight.on ? !fight.down && !fight.free && !loading() : !shown) && !(yoke.over && !hold && mine > 0.5) ? 1 : 0;
     if (aimOn !== sight.k) { sight.k = aimOn; sight.classList.toggle('is-on', !!aimOn); }
     if (aimOn) {
       heading(F);
-      project(b.copy(ship.p).addScaledVector(F, 90), a);
+      // (so far off, for the mouse, that it is right where that is)
+      project(b.copy(ship.p).addScaledVector(F, mix(90, 700, mine)), a);
       const q = [(a.x * 0.5 + 0.5) * view.w, (0.5 - a.y * 0.5) * view.h];
       // (it goes to the target, and closes on it)
-      const L = gun.lock, k = damp(L ? 17 : 9, dt);
+      const L = gun.lock, k = damp(L || mine > 0.5 ? 17 : 9, dt);
       if (L) project(L.p, b);
-      const near1 = L && b.z > 0, x = near1 ? (b.x * 0.5 + 0.5) * view.w - q[0] : 0, y = near1 ? (0.5 - b.y * 0.5) * view.h - q[1] : 0;
+      let near1 = L && b.z > 0, x = near1 ? (b.x * 0.5 + 0.5) * view.w - q[0] : 0, y = near1 ? (0.5 - b.y * 0.5) * view.h - q[1] : 0;
+      // (with the mouse, only to one close to where that points: else nothing would say where that
+      // is. One of a fight's, farther off, has its own frame lit)
+      sight.on = !!near1 && (mine < 0.5 || Math.hypot(x, y) < (sight.on ? 0.125 : 0.095) * view.h);
+      if (!sight.on) { near1 = false; x = y = 0; }
       gun.off.x += (x - gun.off.x) * k;
       gun.off.y += (y - gun.off.y) * k;
       gun.fit += ((near1 ? clamp(((L.r * view.h) / tanV(lens.fov) / b.z) * 1.1, 28, 54) : 0) - gun.fit) * k;
       q[0] += gun.off.x;
       q[1] += gun.off.y;
       sight.fit = gun.fit;
+      sight.mine = mine;
       sight.at = q;
       sight.firstElementChild.style.transform = `translate3d(${q[0].toFixed(1)}px, ${q[1].toFixed(1)}px, 0)`;
     }
@@ -4836,9 +4869,19 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       if (e.pointerType === 'touch') return;
       const Y = yoke, d = Y.has ? Math.hypot(e.clientX - Y.x, e.clientY - Y.y) : 0;
       Object.assign(Y, { has: true, x: e.clientX, y: e.clientY, over: !!(e.target.closest && e.target.closest(`${USES}, .topbar`)) });
+      if (d >= 0.5) Y.at = clock;
       if (mode !== 'hand' || d < 0.5) return;
       Y.far += d;
+      Y.went += d;
       Y.still = 0;
+    }, { passive: true });
+    // (and what comes up under it, or goes from there, with the mouse lying still)
+    hear(document, 'pointerover', (e) => {
+      if (e.pointerType === 'touch') return;
+      const on = (list) => (e.target.closest ? e.target.closest(list) : null), m = on('.mark');
+      yoke.over = !!on(`${USES}, .topbar`);
+      // (a place's mark, that a click flies to: it lights)
+      for (const o of marked) o.under = o.el === m;
     }, { passive: true });
   }
   hear(window, 'pointermove', (e) => {
@@ -4857,7 +4900,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   const drop = (e) => {
     if (e.pointerId === gun.finger) { gun.finger = null; letOff('finger'); return; }
     // (one that only taps, or clicks, in the air: that is what to shoot at)
-    const shoots = (o) => { if (mode === 'hand' && !o.key && e.type === 'pointerup' && !(e.target.closest && e.target.closest('.mark'))) trigger(null, o.touch ? 3 : 1, { x: e.clientX, y: e.clientY }); };
+    const shoots = (o) => { if (mode === 'hand' && !o.key && e.type === 'pointerup' && !(e.target.closest && e.target.closest('.mark'))) trigger(null, o.touch ? 3 : 1, o.touch || pointed() > 0.5 ? { x: e.clientX, y: e.clientY } : null); };
     if (press && e.pointerId === press.id) { clearTimeout(press.timer); if (!press.off && performance.now() - press.t < 280) shoots(press); press = null; }
     // (a finger that only taps, in the air: on a place's mark, that is where it is to fly)
     if (hold && e.pointerId === hold.id) { const tap = !hold.took && hold.far < 10 && performance.now() - hold.t < 280; if (hold.touch && tap) held = false; if (tap) shoots(hold); hold = null; document.documentElement.classList.remove('is-held'); }
@@ -4928,7 +4971,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       playKey.drop();
       recLamp.drop();
       if (abroad() && api.onFree) api.onFree(false);
-      document.documentElement.classList.remove('is-pilot', 'is-held');
+      document.documentElement.classList.remove('is-pilot', 'is-held', 'is-bare', 'is-unseen');
       controls.drop();
       for (const n of [layer, bar]) n.remove();
       for (const n of nodes) { n.classList.remove('is-active'); n.querySelector('.cta').textContent = n.ctaWas; const h = n.querySelector('.flight-hint'); if (h) h.remove(); }

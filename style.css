@@ -1775,10 +1775,6 @@ html[data-sound="on"] .sound-bars i {
   -webkit-touch-callout: none;
 }
 
-.has-flight .work-stage.is-hand {
-  cursor: crosshair;
-}
-
 /* the panel's shades: what is written over the sky always reads */
 .has-flight .work-stage::before {
   content: "";
@@ -2633,8 +2629,14 @@ html[data-sound="on"] .sound-bars i {
   transition: opacity 0.3s ease, transform 0.45s var(--ease-out), visibility 0s;
 }
 
-.is-flying body {
-  cursor: crosshair;
+/* no cursor in the flight: there is the sight, that goes where the mouse does (flight.js,
+   bareNow). Over what is the page's own there is one, as anywhere */
+.is-bare :is(body, .mark, .mark *) {
+  cursor: none;
+}
+
+.is-bare :is(.topbar > :not(a), .project-card, dialog, .sound-gate) {
+  cursor: default;
 }
 
 /* (what is there to read goes out; the areas themselves stay where they are) */
@@ -2659,9 +2661,14 @@ html[data-sound="on"] .sound-bars i {
   overflow: clip;
 }
 
-.is-held,
-.is-held * {
+html.is-held,
+.is-held > body * {
   cursor: grabbing !important;
+}
+
+:is(.is-unseen, .is-bare.is-held),
+:is(.is-unseen, .is-bare.is-held) * {
+  cursor: none !important;
 }
 
 /* (gone before it is behind the menu: app.js, fadeUnder) */
