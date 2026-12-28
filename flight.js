@@ -1079,16 +1079,24 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   //   one is let be, till it has been well away from it; t: for how long it has been heading there
   //   push: since when the forward key is down again on that way (tapped along, it goes on landing;
   //   held, it is taken back)
-  const bound = { by: null, at: -9, no: null, t: 0, push: -1, stood: 0 };
+  const bound = { by: null, at: -9, no: null, t: 0, push: -1, stood: 0, lit: null };
   function bind(o) { bound.by = o; bound.at = clock; bound.t = 0; bound.push = -1; land(o); }
-  // (there, and a moment after, it is any place it stands at)
+  // (on its way there, still)
+  const lands = () => mode === 'home' || (mode === 'auto' && (!!leg || ship.speed > 14));
+  // Every frame, wherever it is: down, the key is its own again, and one pressed as it came down,
+  // and still held, counts. (only a tap in that very moment does not have it off again)
   function stepPush(dt) {
-    if (mode === 'home' || (mode === 'auto' && (leg || ship.speed > 14))) bound.stood = 0; else bound.stood += dt;
-    if (bound.stood > 1 || mode === 'dive' || mode === 'inside') { bound.by = null; bound.push = -1; return; }
-    if (bound.push >= 0 && clock - bound.push > 0.6 && takeOff()) { key.go = 1; bound.push = -1; }
+    const way = lands();
+    bound.stood = way ? 0 : bound.stood + dt;
+    if (mode === 'hand' || mode === 'dive' || mode === 'inside' || mode === 'rise') { bound.by = null; bound.push = -1; return; }
+    if (bound.push >= 0) { if (clock - bound.push > (way ? 0.6 : 0.2) && takeOff()) { key.go = 1; bound.push = -1; } } else if (bound.stood > 0.5) bound.by = null;
   }
   function stepBound(dt, go, busy, mx, my) {
-    const o = trail.next, g = bound;
+    // (the light may go on to the next one while it is still coming in to this: this one, then,
+    // till it is out of its reach)
+    const g = bound;
+    if (!g.lit || g.lit !== out.near) g.lit = trail.next;
+    const o = g.lit;
     if (g.no && g.no.c.distanceTo(ship.p) > (g.no.world ? zone(g.no.i) * g.no.r + 200 : 1100)) g.no = null;
     if (!o || !go || busy || course || fight.on || beyond.off > WILD.back || o === g.no || o === out.start || o === out.home || out.t < 1.2 || byGate() || weather.taking || relics.taking || (track.count && track.near < 430)) { g.t = 0; return false; }
     const d = a.subVectors(o.c, ship.p).length(), on = a.dot(F) / Math.max(d, 1e-3), miss = d * Math.sqrt(Math.max(0, 1 - on * on));
@@ -3140,6 +3148,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     long = !!O.long;
     stepCut(dt, O);
     warp = clamp01(s - 5);
+    if (bound.by) stepPush(dt);
     const busy = mode === 'dive' || mode === 'inside' || mode === 'rise', by = abroad();
     clear = born > 0.6 && !O.aside && !O.shut && !O.jump && !cut.on;
     const there = clear && !busy && !(O.under && !by);
@@ -3343,8 +3352,6 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     if (mode === 'inside') stepInside(dt);
     if (dt > 1e-4) ship.push += (clamp((ship.speed - was) / dt, -600, 600) - ship.push) * damp(9, dt);
     if (mode !== 'hand' && mode !== 'dive') ship.lean *= 1 - damp(6, dt);
-
-    if (bound.by) stepPush(dt);
 
     // whose card is up
     let n = -1;
@@ -4833,6 +4840,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     gun.by.clear();
     nova.by.clear();
     grips.clear();
+    bound.push = -1;
     hold = null;
     document.documentElement.classList.remove('is-held');
   }
