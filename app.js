@@ -2048,8 +2048,9 @@
 
     const bad = [name, email, message].filter((f) => invalid(f, !f.value.trim() || !f.checkValidity()));
     if (bad.length) {
-      line('SYSTEM ERROR: PARÂMETROS INCOMPLETOS.', 'error');
-      line(bad[0] === email && email.value.trim() ? 'Confira o formato do email de contato.' : 'Preencha nome, email e mensagem para transmitir.', 'muted', true);
+      const typo = bad[0] === email && email.value.trim();
+      line(typo ? 'Confira o email.' : bad.length > 1 ? 'Faltam alguns campos.' : 'Falta preencher um campo.', 'error');
+      line(typo ? 'O endereço parece incompleto.' : 'Nome, email e mensagem são necessários para enviar.', 'muted', true);
       bad[0].focus();
       return;
     }
@@ -2057,8 +2058,8 @@
     const lastSent = parseInt(store.get('quantum_transmission_cooldown') || '0', 10);
     if (lastSent && Date.now() - lastSent < COOLDOWN) {
       const secs = Math.ceil((COOLDOWN - (Date.now() - lastSent)) / 1000);
-      line('SYSTEM ERROR: TRANSCEPTOR NEURAL SUPERAQUECIDO!', 'error');
-      line(`Aguarde o resfriamento dos servidores quânticos (${secs}s) para evitar sobrecarga de coordenadas.`, 'muted', true);
+      line('Sua mensagem anterior já foi enviada.', 'amber');
+      line(`Para mandar outra, aguarde ${secs} s.`, 'muted', true);
       return;
     }
 
@@ -2071,27 +2072,27 @@
     if (guide) await Promise.race([guide.beginSend(), wait(1800)]);
 
     submit.disabled = true;
-    submitLabel.textContent = 'Transmitindo dados...';
+    submitLabel.textContent = 'Enviando...';
 
-    line('SYSTEM: COMPILANDO PACOTE DE TRANSMISSÃO...', 'amber');
+    line('Preparando sua mensagem...', 'amber');
     await wait(700);
-    line('SYSTEM: APLICANDO CRIPTOGRAFIA NEURAL QUANTICA...', 'muted', true);
+    line('Dados conferidos.', 'muted', true);
     await wait(700);
-    line('SYSTEM: DISPARANDO PACOTE DE DADOS PARA LEONARDO DE OLIVEIRA!', 'key', true);
+    line('Enviando para Leonardo.', 'key', true);
     const origin = guide ? guide.fire() : null;
     if (flight) flight.send(); // (the dish turns to it, and off it goes)
 
     const done = (ok) => {
       if (ok) {
-        line('TRANSMISSÃO CONCLUÍDA COM SUCESSO!', 'key');
-        line(`Obrigado, ${who}. Sua mensagem foi enviada ao terminal do Léo.`, 'muted', true);
+        line('Mensagem enviada.', 'key');
+        line(`Obrigado, ${who}. Respondo pelo email que você deixou.`, 'muted', true);
         form.reset();
       } else {
-        line('FALHA NA TRANSMISSÃO QUANTICA!', 'error');
-        line('Erro ao rotear pacote de dados. Por favor, verifique sua conexão e tente novamente.', 'muted', true);
+        line('Não consegui enviar.', 'error');
+        line('Seu texto continua aqui. Tente de novo ou use o botão Email.', 'muted', true);
       }
       submit.disabled = false;
-      submitLabel.textContent = 'Executar transmissão';
+      submitLabel.textContent = 'Enviar mensagem';
       sending = false;
       if (guide) guide.result(ok);
     };
@@ -2115,7 +2116,8 @@
         body: JSON.stringify({ Nome: who, Email: email.value.trim(), Mensagem: message.value, _captcha: 'false', _honey: '' }),
       });
       if (!res.ok) throw new Error('FormSubmit ' + res.status);
-      await res.json();
+      const said = await res.json(); // (it answers 200 to what it did not deliver, too)
+      if (String(said.success) === 'false') throw new Error('FormSubmit: ' + said.message);
       store.set('quantum_transmission_cooldown', String(Date.now()));
       await wait(600);
       done(true);
