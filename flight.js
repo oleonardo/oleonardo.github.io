@@ -3860,12 +3860,18 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   });
   const coarse = matchMedia('(hover: none), (pointer: coarse)'), thumbs = coarse.matches ? createThumb({ space, root: controls.root }) : null, fireKey = coarse.matches ? createFire({ space, button: controls.fire }) : null;
   let dashKey = null, novaKey = null; // (once there is a use for them)
+  // What is shown but once, ever: kept by the browser itself, and not by the visit, so that who
+  // comes back another day is not told it all again (where it may keep nothing: by the visit)
+  const shown1 = {
+    has(k) { try { if (localStorage.getItem(k)) return true; } catch (e) { /* private mode */ } try { return !!sessionStorage.getItem(k); } catch (e) { return false; } },
+    keep(k) { for (const at of ['localStorage', 'sessionStorage']) try { window[at].setItem(k, '1'); } catch (e) { /* private mode */ } },
+  };
   // The first time it is taken off by hand: shown round (flight-tour.js). The guide waits where it
   // is, and nobody has the stick, till the camera is on its way in behind it again
   const tour = createTour({
     M: { stops: chart.places.slice(1, 5), get next() { return trail.next; }, cores: space.relics.cores, track: TRACK, worlds: WORLDS, zones: weather.zones, gate: GATE, arena: ARENA, left: () => space.relics.cores.filter((C) => !C.got).sort((p, q) => p.c.distanceTo(ship.p) - q.c.distanceTo(ship.p)), get won() { return fight.won; }, get none() { return !carried(); }, get all() { return carried() >= space.relics.cores.length + weather.zones.length; }, get wild() { return giants.T.at || giants.T.next ? giants.D.p : null; } },
     ship, sfx, soft: coarse.matches, home(o) { o.p.copy(lens.p); o.q.copy(lens.q); o.fov = lens.fov; }, say(t) { live.textContent = t; },
-    seen() { try { sessionStorage.setItem('abissal_tour', '1'); } catch (e) { /* private mode */ } },
+    seen() { shown1.keep('abissal_tour'); },
   });
   // And the first time it sets off from the contact, the story told: the reactor in its chest sends
   // out a wave, by itself, ring after ring; the signals still to be found answer it, and it is sent
@@ -3875,6 +3881,9 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   //   it gets about it; lens, bend: which of them bends the view, and how much; turned: it has been turned to where it
   //   is to go; rest: for how long yet they answer
   const surge = space.surge, called = { done: false, on: false, k: 0, wide: 0, face: 0, t: 99, sent: 9, dim: 0, lens: 0, bend: 0, turned: false, aim: false, rest: 0, n: 0 };
+  // (told on this visit; and the scene itself, on whichever: from then on the wave goes out as it
+  // flies on, and nothing stops for it)
+  let led = shown1.has('abissal_lead');
   try { called.done = called.on = trail.told = !!sessionStorage.getItem('abissal_lead'); } catch (e) { /* private mode */ }
   const last1 = chart.places.find((o) => o.id === 'contato'), still2 = () => space.relics.cores.filter((C) => !C.got);
   const sends = () => !called.done && !!last1 && out.start === last1 && (still2().length > 0 || !fight.won);
@@ -3943,21 +3952,29 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     surge.fire(nova.c, a.set(0.05, 1, -0.045).normalize());
     controls.live.textContent = 'O reator no peito do robô soltou uma onda de energia';
   }
-  let toured = false;
-  try { toured = !!sessionStorage.getItem('abissal_tour'); } catch (e) { /* private mode */ }
+  let toured = shown1.has('abissal_tour');
   const shownRound = () => tour.on && tour.leaving < 0;
   function stepTour(dt, O) {
     if (!tour.on) {
       const leads = sends();
       if ((toured && !leads) || mode !== 'hand' || !out.moved || out.t < 1.1 || !clear || near >= 0 || course || pass || fight.on || fight.dark || weather.taking || relics.taking || weather.feel.k > 0.1 || gifts.card || (track.count && !leads) || nova.k > 0.02 || ship.p.distanceTo(ARENA.c) < ARENA.r + 900) return;
+      if (leads && led) {
+        Object.assign(called, { done: true, on: true, turned: true, n: 0 });
+        trail.told = true;
+        lead1();
+        shown1.keep('abissal_lead');
+        letGo();
+        return;
+      }
       toured = true;
+      shown1.keep('abissal_tour');
       freeHands();
       gifts.told = 1; // (it is told all of that now)
       yoke.told = 2;
       note = null;
       if (!giants.asked) giants.prepare(space.renderer, space.camera);
       if (!giants.T.at) setWar();
-      if (leads) { Object.assign(called, { done: true, on: true, turned: false, t: 99, k: 0, n: 0 }); trail.told = true; lead1(); try { sessionStorage.setItem('abissal_lead', '1'); sessionStorage.setItem('abissal_tour', '1'); } catch (e) { /* private mode */ } }
+      if (leads) { Object.assign(called, { done: true, on: true, turned: false, t: 99, k: 0, n: 0 }); trail.told = led = true; lead1(); shown1.keep('abissal_lead'); }
       tour.start(view.tall, leads ? 'lead' : 'tour');
     }
     if (mode !== 'hand' || fight.on || pass || cut.on || O.jump || O.aside || O.shut) { tour.drop(); return; }

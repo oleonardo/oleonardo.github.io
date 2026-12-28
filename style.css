@@ -4133,8 +4133,16 @@ html[data-sound="on"] .sound-bars i {
     font-size: clamp(40px, min(5vw, 8vh), 72px);
   }
 
+  /* (on the card itself, side by side however narrow that is) */
   .js.in-space .beat-vision .hero-actions {
-    margin: clamp(26px, 3.8vh, 38px) 0 0 6px;
+    flex-wrap: nowrap;
+    gap: clamp(18px, 1.8vw, 26px);
+    margin: clamp(22px, 3.4vh, 34px) 0 0 6px;
+  }
+
+  .js.in-space .beat-vision .btn {
+    padding-inline: clamp(12px, 1.7vw, 26px);
+    white-space: nowrap;
   }
 
   /* (what stands on their edges is clear of the keys) */
@@ -4182,7 +4190,7 @@ html[data-sound="on"] .sound-bars i {
   }
 
   .js.in-space .beat-vision .vision-screen {
-    padding-block: 14px 16px;
+    padding-block: 14px 25px;
   }
 
   .js.in-space .beat-vision :is(.kicker, .beat-title) {
@@ -4190,7 +4198,7 @@ html[data-sound="on"] .sound-bars i {
   }
 
   .js.in-space .beat-vision .hero-actions {
-    margin-top: 22px;
+    margin-top: 20px;
   }
 
   .js.in-space .beat-vision .btn {
@@ -7766,7 +7774,7 @@ html.is-detail:has(.is-air[open]) .avatar-stage:not(.is-over) {
   position: absolute;
   bottom: calc(clamp(46px, 8.4vh, 92px) + clamp(26px, 6vh, 64px));
   left: calc(var(--gutter) + 1.2vw);
-  max-width: min(660px, 62vw);
+  max-width: min(860px, 62vw);
   text-shadow: 0 0 22px rgba(4, 7, 14, 0.9), 0 1px 3px rgba(4, 7, 14, 0.85);
 }
 
@@ -7775,7 +7783,7 @@ html.is-detail:has(.is-air[open]) .avatar-stage:not(.is-over) {
   position: absolute;
   inset: -70% -34% -60% -30%;
   z-index: -1;
-  background: radial-gradient(closest-side, rgba(4, 7, 14, 0.62), rgba(4, 7, 14, 0.34) 55%, transparent);
+  background: radial-gradient(closest-side, rgba(4, 7, 14, 0.82), rgba(4, 7, 14, 0.56) 55%, transparent);
   opacity: 0;
   transition: opacity 0.3s ease;
   content: "";
@@ -7798,7 +7806,7 @@ html.is-detail:has(.is-air[open]) .avatar-stage:not(.is-over) {
 .tour-say {
   margin-top: 12px;
   color: var(--ink);
-  font-size: clamp(16px, 1.45vw, 22px);
+  font-size: clamp(18px, 1.8vw, 28px);
   line-height: 1.4;
   text-wrap: pretty;
 }
@@ -7967,7 +7975,7 @@ html.is-detail:has(.is-air[open]) .avatar-stage:not(.is-over) {
   }
 
   .on-stage .vision-screen {
-    padding: 13px 16px 14px;
+    padding: 13px 16px 19px;
   }
 
   .on-stage .beat-vision .vision-screen .beat-title {

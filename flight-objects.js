@@ -1543,7 +1543,7 @@ export function createObjects({ space, voyage, view, low }) {
     groups.work = dom.work;
     // (and the ship's own: to fly it, to come down; they go with no part of the page)
     Object.assign(spots, { ship: (C) => C.keys, help: (C) => C.help, offer: (C) => C.offer, dock: (C) => ramp(C.dock, 0.5, 1) });
-    for (const [el, at, opt] of dom.keys) key(el, 'key', spots[at], { ...opt, host: [groups.hero[0], groups.seat[0]].find((S) => S.el.contains(el)) || null, own: at === 'ship' || at === 'offer' || at === 'dock' || at === 'work' });
+    for (const [el, at, opt] of dom.keys) key(el, 'key', spots[at], { ...opt, host: [groups.hero[0], groups.vision[0], groups.seat[0]].find((S) => S.el.contains(el)) || null, own: at === 'ship' || at === 'offer' || at === 'dock' || at === 'work' });
     // (the worlds' numbers, small ones: the lit one is where the ship is)
     for (const el of dom.stops) key(el.querySelector('.route-n'), 'key', spots.work, { hand: el, here: true, unit: 28, own: true });
     dom.letters.forEach((el) => { const i = dom.cases.findIndex((c) => c.contains(el)); key(el, 'key', (C) => (C.near === i ? 1 : 0), { unit: 23, code: 'KeyE', d: 28.8, own: true }); });

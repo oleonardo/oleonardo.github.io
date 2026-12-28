@@ -1,7 +1,7 @@
 // The first time it is flown by hand, what there is out there is shown first: the camera lets go of
 // the guide, goes the length of the galaxy in one take, by each kind of place there is to be found,
 // says of each in a line what it is for, and comes all the way back to over its shoulder. It is
-// what is really there, as it stands. Once a visit; and out of it at any moment, but by its own
+// what is really there, as it stands. Once, ever (see flight.js, shown1); and out of it at any moment, but by its own
 // button only: whoever wants to be off already, and tries the keys, has not asked to miss it.
 //
 // Each place has a slow pass of the camera of its own (a to b, looking at la to lb), that goes on
@@ -35,7 +35,7 @@ export function createTour({ M, ship, home, sfx, soft, say, seen }) {
   document.body.append(root);
   const [name, line] = root.querySelector('.tour-text').children;
 
-  // T: how long a place is looked at; X: how long to the next one (s)
+  // T: how long a place is looked at, at the least; X: how long to the next one (s)
   const T = 1.95, X = 1.15, OUT = 1.25;
   const bar = root.querySelector('.tour-bar');
   const tour = { on: false, t: 0, rush: 0, k: 0, cam: { p: new V3(), q: new THREE.Quaternion(), fov: 50 }, F: new V3(), core: null, shots: [], el: root, skip, leaving: -1, at: -1, kind: '', mark: 0, wide: 0, face: null, bar: 0 };
@@ -75,10 +75,16 @@ export function createTour({ M, ship, home, sfx, soft, say, seen }) {
     pass(ship.p, by(-31, 6, 6), by(-20, 3, 3), by(0, 1.6, 0.4), by(0, 1.6, 0.4), { T: 1.5, side: 0, name: 'Agora é com você', say: soft ? 'Arraste para guiar o robô.' : '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> voa, <kbd>Mouse</kbd> aponta o caminho.' });
     return timed(L);
   }
-  // (when each of them begins: X, how long the way to it takes)
+  // (when each of them begins: X, how long the way to it takes; and each stays for as long as its
+  // words take to be read by someone who is looking at the place as well: so many letters a second)
+  const LETTERS = 16;
   function timed(L) {
     let t = 0;
-    for (const S of L) { S.t = t + S.X; t = S.t + S.T; }
+    for (const S of L) {
+      if (S.name) S.T = Math.max(S.T, 0.6 + (S.name + S.say.replace(/<[^>]+>/g, '')).length / LETTERS);
+      S.t = t + S.X;
+      t = S.t + S.T;
+    }
     return L;
   }
   // On from the contact. mark: when it lets go of it all; wide: from when on the camera is off, and

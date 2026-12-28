@@ -1991,6 +1991,7 @@
   const out = $('#terminal-output');
   const submit = $('#terminal-submit-btn');
   const submitLabel = $('span', submit);
+  const mail = $('.social-link[href^="mailto:"]'), mailTo = mail.getAttribute('href');
   const COOLDOWN = 60 * 1000;
   const wait = (ms) => new Promise((r) => setTimeout(r, reduced ? 0 : ms));
 
@@ -2083,13 +2084,15 @@
     if (flight) flight.send(); // (the dish turns to it, and off it goes)
 
     const done = (ok) => {
+      // (the other way out: his own mail, with what was written already in it)
+      mail.href = ok ? mailTo : `${mailTo}?subject=${encodeURIComponent(`Contato pelo site: ${who}`)}&body=${encodeURIComponent(message.value)}`;
       if (ok) {
         line('Mensagem enviada.', 'key');
         line(`Obrigado, ${who}. Respondo pelo email que você deixou.`, 'muted', true);
         form.reset();
       } else {
         line('Não consegui enviar.', 'error');
-        line('Seu texto continua aqui. Tente de novo ou use o botão Email.', 'muted', true);
+        line('Seu texto continua aqui. O botão Email já abre com a sua mensagem pronta.', 'muted', true);
       }
       submit.disabled = false;
       submitLabel.textContent = 'Enviar mensagem';
@@ -2109,15 +2112,30 @@
       wake();
     }
 
+    // (the service has hours in which it takes the call and never answers: it is given so long,
+    // asked once more, and after that the visitor is told, not left waiting)
+    const post = async () => {
+      const stop = new AbortController(), late = setTimeout(() => stop.abort(), 15000);
+      try {
+        const res = await fetch('https://formsubmit.co/ajax/leonardooliveira.sl@gmail.com', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ Nome: who, Email: email.value.trim(), Mensagem: message.value, _captcha: 'false', _honey: '' }),
+          signal: stop.signal,
+        });
+        if (!res.ok) throw new Error('FormSubmit ' + res.status);
+        const said = await res.json(); // (it answers 200 to what it did not deliver, too)
+        if (String(said.success) === 'false') throw Object.assign(new Error('FormSubmit: ' + said.message), { final: true });
+      } finally {
+        clearTimeout(late);
+      }
+    };
     try {
-      const res = await fetch('https://formsubmit.co/ajax/leonardooliveira.sl@gmail.com', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ Nome: who, Email: email.value.trim(), Mensagem: message.value, _captcha: 'false', _honey: '' }),
+      await post().catch((err) => {
+        if (err.final) throw err;
+        line('O envio está demorando. Tentando de novo...', 'amber');
+        return post();
       });
-      if (!res.ok) throw new Error('FormSubmit ' + res.status);
-      const said = await res.json(); // (it answers 200 to what it did not deliver, too)
-      if (String(said.success) === 'false') throw new Error('FormSubmit: ' + said.message);
       store.set('quantum_transmission_cooldown', String(Date.now()));
       await wait(600);
       done(true);
