@@ -76,6 +76,10 @@
   --t-big: clamp(36px, 4.1vw, 62px); /* a screen of its own */
 
   --gutter: max(clamp(16px, 4vw, 48px), env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+  /* (where a stop's own things start, in a window wider than they need: one group with what
+     is in the middle, not out at its edges; and up from its foot, in a tall one) */
+  --side: max(var(--gutter), calc((100vw - max(1480px, 135vh)) / 2));
+  --lift: clamp(0px, calc((100vh - 900px) * 0.24), 150px);
   --topbar-h: 60px;
   --radius: 14px;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
@@ -1794,8 +1798,8 @@ html[data-sound="on"] .sound-bars i {
 
 .has-flight .work-head {
   position: absolute;
-  top: calc(var(--topbar-h) + clamp(16px, 4.2vh, 40px));
-  left: var(--gutter);
+  top: calc(var(--topbar-h) + clamp(16px, 4.2vh, 40px) + var(--lift) * 0.5);
+  left: var(--side);
   z-index: 2;
   max-width: 420px;
   margin: 0;
@@ -1811,8 +1815,8 @@ html[data-sound="on"] .sound-bars i {
 /* the card of the world in front: a panel, its poster is the world itself */
 .has-flight .deck {
   position: absolute;
-  bottom: calc(clamp(20px, 3.6vh, 34px) + 62px);
-  left: var(--gutter);
+  bottom: calc(clamp(20px, 3.6vh, 34px) + 62px + var(--lift));
+  left: var(--side);
   z-index: 3;
   display: grid;
   width: min(430px, 34vw);
@@ -2162,7 +2166,7 @@ html[data-sound="on"] .sound-bars i {
   position: absolute;
   right: var(--gutter);
   bottom: clamp(20px, 3.6vh, 34px);
-  left: var(--gutter);
+  left: var(--side);
   z-index: 4;
   display: flex;
   align-items: center;
@@ -2179,6 +2183,11 @@ html[data-sound="on"] .sound-bars i {
 
 .is-live > .flight-bar :is(button) {
   pointer-events: auto;
+}
+
+.route-bar {
+  position: relative;
+  bottom: var(--lift);
 }
 
 .route-bar ol {
@@ -2716,6 +2725,10 @@ html.is-held,
       linear-gradient(180deg, rgba(4, 7, 14, 0.66), transparent 22%);
   }
 
+  .route-bar {
+    bottom: 0;
+  }
+
   .has-flight .work-head {
     top: calc(var(--topbar-h) + 10px);
     right: var(--gutter);
@@ -3017,7 +3030,7 @@ html.is-held,
   .js .story-head {
     position: absolute;
     top: calc(var(--topbar-h) + 20px);
-    left: var(--gutter);
+    left: var(--side);
     z-index: 2;
     margin: 0;
   }
