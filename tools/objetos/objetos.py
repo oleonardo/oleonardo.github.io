@@ -749,27 +749,97 @@ def dish():
 def pad():
     I = Matrix()
     n = Node('pad', 131)
-    n.lathe(I, [(0, -0.7, GRAPHITE), (2.7, -0.7, GRAPHITE), (3.6, -0.45, GRAPHITE), (3.8, -0.25, METAL), (3.8, -0.08, METAL), (3.7, 0, GRAPHITE), (0, 0, GRAPHITE)], 80)
-    n.wrap(I, 3.72, -0.24, -0.06, 1, 36, seg=2, skip=0.08, thick=(0.02, 0.06), mats=((WHITE, 6), (GRAPHITE, 2)))
-    sectors(n, I, 2.62, 3.62, 1, 28, seg=3, skip=0.02, thick=(0.02, 0.05), mats=((WHITE, 6), (GRAPHITE, 2), (METAL, 1)))
-    sectors(n, I, 1.0, 2.3, 2, 18, seg=3, skip=0.02, thick=(0.02, 0.04), mats=((GRAPHITE, 6), (WHITE, 1), (METAL, 1)))
-    for k in range(16):
-        a = TAU * k / 16
-        n.lathe(I, [(2.38, -0.02, GRAPHITE), (2.38, 0.035, AMBER), (2.54, 0.035, GRAPHITE), (2.54, -0.02, GRAPHITE)], 6, AMBER, a + 0.04, a + TAU / 16 - 0.04)
-    n.lathe(I, [(0, 0.03, METAL), (0.72, 0.03, METAL), (0.78, 0.05, AMBER), (0.88, 0.05, GRAPHITE), (0.94, 0, GRAPHITE)], 48)
+    R = n.rnd
+    ring = lambda prof, seg=96: n.lathe(I, prof, seg)
+    # the body: stepped, a rim of steel, and a belt of it between two shadows
+    ring([(0, -0.74, GRAPHITE), (2.6, -0.74, GRAPHITE), (3.35, -0.58, GRAPHITE), (3.62, -0.40, GRAPHITE), (3.72, -0.34, METAL), (3.84, -0.30, METAL), (3.88, -0.24, METAL), (3.88, -0.12, METAL), (3.84, -0.06, GRAPHITE), (3.74, -0.045, GRAPHITE), (3.74, -0.02, GRAPHITE), (2.60, -0.02, GRAPHITE), (2.60, -0.045, GRAPHITE), (0, -0.045, GRAPHITE)])
+    # the outer ring: twelve fields, a rib between each two; every third is for the works
+    for k in range(12):
+        a0, a1 = TAU * k / 12 + 0.022, TAU * (k + 1) / 12 - 0.022
+        works = k % 3 == 1
+        z = 0.016 if works else 0.036
+        def field(r0, r1, b0, b1, m, h=z, e=0.012): n.lathe(I, [(r0, -0.03), (r0, h - e), (r0 + e, h), (r1 - e, h), (r1, h - e), (r1, -0.03)], max(3, round((b1 - b0) * 14)), m, b0, b1)
+        g = 0.007
+        if works:
+            field(2.70, 2.86, a0, a1, METAL, 0.028)
+            for q in range(3):
+                b0, b1 = a0 + (a1 - a0) * q / 3, a0 + (a1 - a0) * (q + 1) / 3
+                field(2.875, 3.44, b0 + g * (q > 0), b1 - g * (q < 2), GRAPHITE)
+            field(3.455, 3.70, a0, a1, WHITE, 0.036)
+        else:
+            m = (a0 + a1) / 2 + (0.05 if k % 2 else -0.05)
+            field(2.70, 2.98, a0, a1, WHITE)
+            field(2.995, 3.70, a0, m - g, WHITE)
+            field(2.995, 3.70, m + g, a1, WHITE)
+        # the rib, its two bolts, and at its foot a guide light
+        F = RZ(TAU * k / 12)
+        n.box(F @ T(3.20, 0, 0.012), 1.02, 0.085, 0.075, GRAPHITE, 0.016)
+        for x in (2.80, 3.20, 3.58): n.cyl(F @ T(x, 0, 0.046), 0.021, 0.014, 10, METAL, 0.004)
+        n.lathe(F @ T(3.80, 0, -0.05), [(0.060, -0.02, METAL), (0.060, 0.022, METAL), (0.046, 0.030, AMBER), (0.034, 0.048, AMBER), (0, 0.054, AMBER)], 16)
+    # the channel of light: let in between two lips of steel, a bridge over it at each rib
+    ring([(2.34, -0.02, METAL), (2.34, 0.030, METAL), (2.355, 0.042, METAL), (2.385, 0.042, METAL), (2.40, 0.030, GRAPHITE), (2.40, -0.035, GRAPHITE), (2.58, -0.035, GRAPHITE), (2.58, 0.030, METAL), (2.595, 0.042, METAL), (2.655, 0.042, METAL), (2.67, 0.030, METAL), (2.67, -0.02, METAL)])
+    for k in range(24):
+        a0, a1 = TAU * k / 24 + 0.030, TAU * (k + 1) / 24 - 0.030
+        n.lathe(I, [(2.435, -0.04, GRAPHITE), (2.435, -0.006, AMBER), (2.545, -0.006, GRAPHITE), (2.545, -0.04, GRAPHITE)], 5, AMBER, a0, a1)
+        n.box(RZ(TAU * k / 24) @ T(2.49, 0, 0.008), 0.21, 0.050 if k % 2 else 0.085, 0.044, METAL if k % 2 else GRAPHITE, 0.010)
+    # the floor within: six-sided tiles, close laid, each with its own way of being worn
+    s = 0.158
+    hexa = lambda r: [(r * math.cos(TAU * (k + 0.5) / 6), r * math.sin(TAU * (k + 0.5) / 6)) for k in range(6)]
+    for i in range(-14, 15):
+        for j in range(-14, 15):
+            x, y = s * math.sqrt(3) * (i + 0.5 * (j & 1)), s * 1.5 * j
+            d = math.hypot(x, y)
+            if d + s * 0.97 > 2.335 or d - s * 0.97 < 1.165: continue
+            q = R.random()
+            n.plate(T(x, y, -0.02), hexa(s - 0.010), 0.042 if q < 0.9 else 0.034, GRAPHITE if q < 0.93 else METAL, 0.010)
+    # (what the tiles leave at their two edges)
+    for r0, r1 in ((1.165, 1.245), (2.255, 2.34)): ring([(r0, -0.02, GRAPHITE), (r0, 0.012, GRAPHITE), (r1, 0.012, GRAPHITE), (r1, -0.02, GRAPHITE)])
+    # the middle: a collar, a thread of light, and the shutter the jets blow on, its blades one over the other
+    ring([(0.93, -0.02, METAL), (0.93, 0.044, METAL), (0.945, 0.056, METAL), (1.145, 0.056, METAL), (1.165, 0.040, METAL), (1.165, -0.02, METAL)])
+    for k in range(24):
+        F = RZ(TAU * (k + 0.5) / 24)
+        n.box(F @ T(1.045, 0, 0.058), 0.115, 0.045, 0.014, GRAPHITE, 0.005)
+    for k in range(4): n.lathe(I, [(0.862, -0.02, GRAPHITE), (0.862, 0.026, AMBER), (0.908, 0.026, GRAPHITE), (0.908, -0.02, GRAPHITE)], 12, AMBER, TAU * k / 4 + 0.03, TAU * (k + 1) / 4 - 0.03)
+    ring([(0.80, -0.03, METAL), (0.80, 0.036, METAL), (0.812, 0.046, METAL), (0.838, 0.046, METAL), (0.85, 0.036, METAL), (0.85, -0.03, METAL)])
+    m = 9
+    for k in range(m):
+        a = TAU * k / m
+        # (from its pin on the rim across to past the middle; the edge that shows is ground bright)
+        p = [Vector((0.80 * math.cos(a + t * TAU / m * 1.9), 0.80 * math.sin(a + t * TAU / m * 1.9))) for t in (0, 0.25, 0.5, 0.75, 1.0)]
+        c = Vector((0.115 * math.cos(a + 2.0), 0.115 * math.sin(a + 2.0)))
+        F = T(0, 0, -0.018) @ Matrix.Rotation(0.034, 4, Vector((math.cos(a + 0.75), math.sin(a + 0.75), 0)))
+        n.plate(F, [(q.x, q.y) for q in p] + [(c.x, c.y)], 0.014, METAL if k % 3 else GRAPHITE, 0.005, plain=True)
+    n.lathe(I, [(0.125, 0.0, METAL), (0.125, 0.026, METAL), (0.110, 0.036, GRAPHITE), (0.062, 0.036, AMBER), (0.040, 0.034, GRAPHITE), (0, 0.040, GRAPHITE)], 32)
+    # three arms, each with an engine that keeps it where it is; between them, the blocks of the clamps
     for k in range(3):
         F = RZ(TAU * k / 3 + 0.5)
-        n.truss(F @ Vector((3.5, 0, -0.3)), F @ Vector((6.4, 0, -0.3)), 0.44, 6, 0.028, METAL)
+        n.truss(F @ Vector((3.6, 0, -0.32)), F @ Vector((6.4, 0, -0.32)), 0.44, 6, 0.028, METAL)
+        n.tube([F @ Vector((3.6, 0.10, -0.20)), F @ Vector((5.0, 0.13, -0.24)), F @ Vector((6.4, 0.10, -0.20))], 0.035, 8, COPPER)
+        n.box(F @ T(3.76, 0, -0.32), 0.34, 0.74, 0.50, GRAPHITE, 0.06, 2)
         n.box(F @ T(6.8, 0, -0.3), 1.0, 1.2, 0.7, WHITE, 0.09, 2)
         n.box(F @ T(6.8, 0, -0.3), 1.08, 0.4, 0.78, GRAPHITE, 0.04)
         n.bell(F @ T(6.8, 0, -0.65) @ RX(math.pi), 0.34, 0.55)
         n.lamp(F @ T(6.8, 0, 0.08), 0.7, 0.07)
         n.whip(F @ T(7.1, 0.4, 0.05), 1.0)
-        F = RZ(TAU * (k + 0.5) / 3 + 0.5) @ T(3.15, 0, 0)
-        n.box(F @ T(0.35, 0, 0.12), 0.5, 1.3, 0.26, WHITE, 0.06, 2)
-        n.lamp(F @ T(0.35, 0, 0.26) @ RZ(math.pi / 2), 0.9, 0.06)
-    n.clutter(T(0, 0, -0.7) @ RX(math.pi), 3.4, 3.4, 22, (0.2, 0.7), (0.1, 0.5))
-    n.bell(T(0, 0, -0.75) @ RX(math.pi), 0.8, 1.0)
+        F = RZ(TAU * (k + 0.5) / 3 + 0.5) @ T(3.44, 0, 0)
+        n.box(F @ T(0, 0, 0.055), 0.58, 1.44, 0.10, GRAPHITE, 0.03)
+        n.box(F @ T(0, 0, 0.175), 0.48, 1.30, 0.20, WHITE, 0.055, 2, (0.86, 0.94))
+        for y in (0.665, -0.665): n.box(F @ T(0, y, 0.15), 0.42, 0.10, 0.24, GRAPHITE, 0.03, 2)
+        n.box(F @ T(0, 0, 0.272), 0.20, 1.02, 0.030, GRAPHITE, 0.012)
+        n.lamp(F @ T(0, 0, 0.284) @ RZ(math.pi / 2), 0.84, 0.055)
+        for y in (0.45, -0.45): n.box(F @ T(-0.245, y, 0.165), 0.035, 0.24, 0.10, METAL, 0.012)
+        n.box(F @ T(-0.243, 0, 0.165), 0.02, 0.44, 0.035, AMBER, 0.006)
+        # (the claw, folded back: what holds a ship by its feet)
+        for y in (0.28, -0.28):
+            n.bar(F @ Vector((0.26, y, 0.10)), F @ Vector((0.50, y, -0.10)), 0.10, METAL, 0.02)
+            n.cyl(F @ T(0.24, y - 0.09, 0.15) @ RX(-math.pi / 2), 0.055, 0.18, 14, METAL, 0.01)
+    # its belt, all the way round: plates, and what is plugged into them
+    n.wrap(I, 3.60, -0.40, -0.33, 1, 36, seg=2, skip=0.1, thick=(0.02, 0.05), mats=((GRAPHITE, 4), (METAL, 1)))
+    for k in range(24):
+        if k % 4 == 0: continue
+        n.lamp(RZ(TAU * (k + 0.5) / 24) @ T(3.885, 0, -0.18) @ RZ(math.pi / 2) @ RX(math.pi / 2), 0.34, 0.032)
+    n.clutter(T(0, 0, -0.74) @ RX(math.pi), 3.4, 3.4, 22, (0.2, 0.7), (0.1, 0.5))
+    n.bell(T(0, 0, -0.78) @ RX(math.pi), 0.8, 1.0)
     return [n]
 
 
@@ -788,6 +858,19 @@ def slate():
     for s in (1, -1):
         n.box(T(0, s * (Y - 0.0), -0.02), 2 * X - 2 * c, w, 0.13, GRAPHITE, 0.02)
         n.box(T(s * (X - 0.0), 0, -0.02), w, 2 * Y - 2 * c, 0.13, GRAPHITE, 0.02)
+        # (on each bar a rail, and a lip of steel toward the glass. In pieces, from the middle of the
+        # side to under the claw: a long one has nothing of its own to be lit by but its two
+        # ends, and those are in the dark, under the claws)
+        for cuts, up in (((0.34, 0.62, 0.98, 1.16, 1.30), False), ((0.27, 0.46, 0.64, 0.80), True)):
+            for q in (1, -1):
+                for u0, u1 in zip(cuts, cuts[1:]):
+                    m, L = q * (u0 + u1) / 2, u1 - u0
+                    def bar(off, z, wide, high, mat, e):
+                        if up: n.box(T(s * (X + off), m, z), wide, L, high, mat, e)
+                        else: n.box(T(m, s * (Y + off), z), L, wide, high, mat, e)
+                    bar(0.0, -0.016, w + 0.012, 0.130, GRAPHITE, 0.014)
+                    bar(0.030, 0.048, 0.050, 0.030, WHITE, 0.009)
+                    bar(-0.040, 0.046, 0.016, 0.018, METAL, 0.005)
         for q in (1, -1):
             a, b = Vector((s * (X - c), q * Y, 0)), Vector((s * X, q * (Y - c), 0))
             F = along((a + b) / 2, b - a) @ RY(0)
@@ -798,6 +881,12 @@ def slate():
             n.box(T(s * (X + 0.01), q * (Y - c - 0.20), 0.005), w + 0.05, 0.42, 0.16, WHITE, 0.03)
             for d in ((-c - 0.32, 0.0), (0.0, -c - 0.32)): n.cyl(T(s * (X + d[0]), q * (Y + d[1]), 0.08), 0.022, 0.02, 8, METAL, 0.004)
             n.box(T(s * (X - c - 0.20), q * (Y + 0.01), 0.09), 0.24, 0.022, 0.012, AMBER, 0.003)
+            # (the elbow of it: a plate let in, two bolts, and the end of the claw shod in steel)
+            G = T(*((a + b) / 2)) @ RZ(math.atan2((b - a).y, (b - a).x))
+            n.box(G @ T(0, 0, 0.088), L - 0.10, 0.075, 0.020, GRAPHITE, 0.006)
+            for d in (-0.13, 0.13): n.cyl(G @ T(d, 0, 0.096), 0.016, 0.012, 10, METAL, 0.003)
+            n.box(T(s * (X - c - 0.415), q * (Y + 0.01), 0.005), 0.035, w + 0.075, 0.175, METAL, 0.010)
+            n.box(T(s * (X + 0.01), q * (Y - c - 0.415), 0.005), w + 0.075, 0.035, 0.175, METAL, 0.010)
     # the middle of each side
     n.box(T(0, Y + 0.02, 0.0), 0.7, w + 0.09, 0.17, WHITE, 0.035)
     n.box(T(0, Y + 0.02, 0.09), 0.42, 0.028, 0.012, AMBER, 0.003)

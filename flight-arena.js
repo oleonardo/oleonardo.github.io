@@ -88,7 +88,7 @@ uniform vec4 uHits[4]; // which way, and how long ago
 varying vec3 vB, vO, vW;
 void main() {
   vec3 V = normalize(cameraPosition - vW);
-  float nv = abs(dot(vO, V)), rim = pow(1.0 - nv, 3.0), e = min(vB.x, min(vB.y, vB.z)), px = fwidth(e);
+  float nv = min(abs(dot(vO, V)), 1.0), rim = pow(1.0 - nv, 3.0), e0 = min(vB.x, min(vB.y, vB.z)), px = fwidth(e0), e = max(e0, 0.0); // (at its rim a pixel's middle may lie outside the triangle)
   float line = 1.0 - smoothstep(0.012, 0.012 + px * 1.6, e), soft1 = exp(-e * 26.0), d = distance(vW, uHim), near = exp(-d * d / 26000.0), wave = 0.0;
   for (int i = 0; i < 4; i++) {
     float t = uTime - uHits[i].w;

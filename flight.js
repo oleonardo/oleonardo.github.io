@@ -88,9 +88,10 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   space.signal = over1.signal;
   const hear = (n, what, f, o) => n.addEventListener(what, f, { ...o, signal: over1.signal });
   const nodes = [...stage.querySelectorAll('.project')];
-  const view = { w: 1, h: 1, tall: false, fov: 50, dpr: 1 };
-  const quality = { step: 0, scale: [1.5, 1.25, 1, 0.8, 0.65], avg: 0.016, calm: 0, hold: 0 };
-  if (low) quality.scale = [1.4, 1.15, 0.95, 0.8, 0.65];
+  const view = { w: 1, h: 1, tall: false, fov: 50, dpr: 1, own: 1 }; // (dpr: how fine the space is made; own: the screen's)
+  // (at: how many steps down it is where one stands and reads, and where one flies; wait: how long
+  // all has to go well before one more is tried)
+  const quality = { step: 0, scale: low ? [1.4, 1.15, 0.95, 0.8, 0.65] : [2, 1.7, 1.4, 1.2, 1, 0.8, 0.65], at: [0, 0], avg: 0.016, hold: -3, wait: 7, up: false, pin: 0 };
 
   // ---------- state ----------
   const ship = { p: START.p.clone(), v: new V3(), yaw: START.yaw, pitch: START.pitch, yawV: 0, pitchV: 0, speed: 0, thrust: 0.4, rest: 0, push: 0, lean: 0 };
@@ -3495,7 +3496,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     }, idle);
     drawOver(idle, O);
     space.showDeck({ ...objects.deck, dim: Math.pow(1 - 0.94 * smooth(cut.k), 1.5) });
-    fight.duel.paint(view.dpr);
+    fight.duel.paint(view.own);
     space.seal();
     idle = 0;
   }
@@ -3581,38 +3582,50 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     return out.set(a.x / d / (th * (view.w / view.h)), a.y / d / th, z);
   }
 
-  // Slow for a while: fewer pixels. On high-refresh monitors (120–165+ Hz), supersampling above
-  // 1.0x steps down sooner if frames miss the display's VSync cadence, keeping native pixels sharp
-  // while unlocking the monitor's full refresh rate.
+  // Slow for a while: fewer pixels to the space (the screens and keys keep all of theirs); and
+  // more of them again once there is time for it. Where one reads, what counts is how sharp it
+  // is: sixty a second will do. In the flight a screen that can show more gets more, down to
+  // where it would begin to look coarse and no further.
   function watch(dt) {
+    const Q = quality;
     if (dt > 0.002 && dt < 0.0105) {
-      quality.hi = (quality.hi || 0) + 1;
-      if (quality.hi > 16) quality.hzDt = Math.min(quality.hzDt || 0.0167, Math.max(0.004, dt));
+      Q.hi = (Q.hi || 0) + 1;
+      if (Q.hi > 16) Q.hzDt = Math.min(Q.hzDt || 0.0167, Math.max(0.004, dt));
     }
-    quality.hold += dt;
-    quality.avg += (dt - quality.avg) * 0.05;
-    if (quality.hold < (quality.hzDt ? 1.8 : 2.5) || document.hidden) return;
-    const superSampled = quality.scale[quality.step] > 1.01 && (window.devicePixelRatio || 1) > 1.05;
-    const limit = quality.hzDt ? (superSampled ? Math.max(0.0095, quality.hzDt * 1.45) : 0.0185) : 0.0225;
-    if (quality.avg > limit && quality.step < quality.scale.length - 1) {
-      quality.step++;
-      quality.hold = 0;
-      quality.avg = quality.hzDt || 0.016;
-      resize(view.w, view.h);
-    }
+    Q.hold += dt;
+    Q.avg += (dt - Q.avg) * 0.05;
+    if (Q.pin || document.hidden) return;
+    const by = mode === 'hand' ? 1 : 0;
+    if (Q.at[by] !== Q.step && Q.hold > 0.6) { fine(Q.at[by]); return; }
+    if (Q.hold < 2) return;
+    const limit = !Q.hzDt ? 0.0225 : by && Q.scale[Q.step] > 1.45 ? Math.max(0.0095, Q.hzDt * 1.45) : 0.0185;
+    if (Q.avg > limit) {
+      if (Q.up) { Q.wait = Math.min(120, Q.wait * 3); Q.up = false; } // (it was one too many: not again for a while)
+      if (Q.at[by] < Q.scale.length - 1) fine(++Q.at[by]);
+    } else if (!by && Q.at[0] > 0 && Q.hold > Q.wait && Q.avg < (Q.hzDt || 0.0167) * 1.12) {
+      Q.up = true;
+      fine(--Q.at[0]);
+    } else if (Q.hold > 6) Q.up = false;
   }
-  const fitOver = () => { if (over) { over.setQuality({ dpr: view.dpr, count: Math.round(over.most * [1, 1, 0.8, 0.65, 0.5][quality.step]) }); over.resize(view.w, view.h); } };
+  function fine(step) {
+    quality.step = step;
+    quality.hold = 0;
+    quality.avg = quality.hzDt || 0.016;
+    resize(view.w, view.h);
+  }
+  const fitOver = () => { if (over) { over.setQuality({ dpr: view.own, count: Math.round(over.most * ramp(view.dpr, 0.3, 1.2)) }); over.resize(view.w, view.h); } };
   function resize(w, h) {
     const was = view.tall, fresh = view.w === 1;
     view.w = w;
     view.h = h;
     view.tall = w / h < 0.92;
     view.fov = view.tall ? 58 : 50;
-    let dpr = Math.min(window.devicePixelRatio || 1, quality.scale[quality.step]);
-    dpr = Math.min(dpr, Math.sqrt((low ? 1.3e6 : 3.6e6) / (w * h))); // (a very large screen: not all of it)
-    view.dpr = dpr;
+    // (a very large screen: not all of it)
+    const most = (k, n) => Math.min(window.devicePixelRatio || 1, k, Math.sqrt(n / (w * h)));
+    view.own = most(2, low ? 1.8e6 : 8.6e6);
+    view.dpr = Math.min(view.own, quality.pin || most(quality.scale[quality.step], low ? 1.3e6 : 5.2e6));
     nodes.forEach((n, i) => { cardTop[i] = n.offsetHeight ? n.parentElement.offsetTop + n.parentElement.offsetHeight - n.offsetHeight : 0; });
-    space.resize(w, h, dpr);
+    space.resize(w, h, view.dpr, view.own);
     fitOver();
     if (fresh || was !== view.tall) {
       voyage.lay();
@@ -4765,7 +4778,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     furnish(dom) { objects.furnish({ ...dom, gift: controls.gift, dock: controls.dock }); objects.lay(); }, relay: objects.lay, letGo: objects.free, send: objects.send,
     // the pad on the screen: { x, y } and how large it is to what it was at rest
     pad() { const T = objects.things.find((q) => q.name === 'pad'); if (!T.o) return null; project(T.top, a); return { x: (a.x * 0.5 + 0.5) * view.w, y: (0.5 - a.y * 0.5) * view.h, z: a.z, d: T.d }; },
-    dbg: { tour, trail, fight, beyond, astray, setWar, zone1, yoke, track, core1, nova, prime, let1, stick, gaze, gun, trigger, letOff, gifts, relics, evo, weather, dash, sidestep, space, get hold() { return hold; }, aimAt(p) { a.subVectors(p, ship.p); ship.yaw = cam.yaw = yawOf(a); ship.pitch = cam.pitch = pitchOf(a); }, E, out, chart, marked, controls, takeOff, land, voyageAt, get landing() { return landing; }, get pass() { return pass; }, GATE, aid, aid3, objects, ship, cam, lens, cut, voyage, space, key, quality, view, slot, get leg() { return leg; }, get course() { return course; }, get ways() { return ways; }, get clock() { return clock; } },
+    dbg: { quality, pin(r) { quality.pin = r; resize(view.w, view.h); }, tour, trail, fight, beyond, astray, setWar, zone1, yoke, track, core1, nova, prime, let1, stick, gaze, gun, trigger, letOff, gifts, relics, evo, weather, dash, sidestep, space, get hold() { return hold; }, aimAt(p) { a.subVectors(p, ship.p); ship.yaw = cam.yaw = yawOf(a); ship.pitch = cam.pitch = pitchOf(a); }, E, out, chart, marked, controls, takeOff, land, voyageAt, get landing() { return landing; }, get pass() { return pass; }, GATE, aid, aid3, objects, ship, cam, lens, cut, voyage, space, key, quality, view, slot, get leg() { return leg; }, get course() { return course; }, get ways() { return ways; }, get clock() { return clock; } },
   };
   guide.sun = SUN;
   resize(window.innerWidth, window.innerHeight);
@@ -4773,7 +4786,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   hear(canvas, 'webglcontextlost', () => { if (!up) api.drop(); });
   await space.ready;
   up = true;
-  space.resize(view.w, view.h, view.dpr);
+  space.resize(view.w, view.h, view.dpr, view.own);
   canvas.classList.add('is-on');
   lead1();
   return api;

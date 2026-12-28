@@ -944,6 +944,29 @@ uniform vec4 uShock;   // the guide's core, let go of: where that is, how far ou
 uniform vec2 uWell;    // and while it is loaded: how much is drawn in to it; how dark it gets round that
 uniform vec4 uHurt;    // the guide, hit: from which side of the screen, how hard; and how little is left of it
 uniform float uFight;  // in among those out of control: how far into that
+uniform vec3 uTx;      // a pixel of the picture it is made from; how much smaller that is than the screen (0: not)
+vec3 tame(vec3 c) { return c / (1.0 + max(c.r, max(c.g, c.b))); }
+float lum(vec3 c) { return sqrt(dot(c, vec3(0.30, 0.59, 0.11))); }
+// Where what shines meets the dark, the four looks a pixel takes at it are not enough: the light
+// wins every one of them, and the edge is a stair. So it is evened once more, along the edge,
+// as the eye will have it (and not as it is measured).
+vec3 even(vec2 uv) {
+  vec3 m = tame(max(texture2D(uT, uv).rgb, 0.0));
+  vec3 a = tame(max(texture2D(uT, uv + vec2(-0.5, 0.5) * uTx.xy).rgb, 0.0)), b = tame(max(texture2D(uT, uv + vec2(0.5, 0.5) * uTx.xy).rgb, 0.0));
+  vec3 d = tame(max(texture2D(uT, uv + vec2(-0.5, -0.5) * uTx.xy).rgb, 0.0)), e = tame(max(texture2D(uT, uv + vec2(0.5, -0.5) * uTx.xy).rgb, 0.0));
+  float lm = lum(m), la = lum(a), lb = lum(b), ld = lum(d), le = lum(e);
+  float lo = min(lm, min(min(la, lb), min(ld, le))), hi = max(lm, max(max(la, lb), max(ld, le)));
+  if (hi - lo > max(0.035, hi * 0.10)) {
+    vec2 dir = vec2(ld + le - la - lb, la + ld - lb - le);
+    float least = 1.0 / (min(abs(dir.x), abs(dir.y)) + max((la + lb + ld + le) * 0.03, 0.008));
+    dir = clamp(dir * least, -6.0, 6.0) * uTx.xy;
+    vec3 p = 0.5 * (tame(max(texture2D(uT, uv - dir / 6.0).rgb, 0.0)) + tame(max(texture2D(uT, uv + dir / 6.0).rgb, 0.0)));
+    vec3 q = p * 0.5 + 0.25 * (tame(max(texture2D(uT, uv - dir * 0.5).rgb, 0.0)) + tame(max(texture2D(uT, uv + dir * 0.5).rgb, 0.0)));
+    float lq = lum(q);
+    m = lq < lo || lq > hi ? p : q;
+  } else if (uTx.z > 0.01) m = max(m + (m - 0.25 * (a + b + d + e)) * 1.5 * uTx.z, 0.0); // (drawn smaller: its finer things brought out again)
+  return m / max(1.0 - max(m.r, max(m.g, m.b)), 0.004);
+}
 float h31(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 float puff(vec3 p) {
   vec3 i = floor(p), f = fract(p);
@@ -979,7 +1002,7 @@ void main() {
     c = vec3(0.0);
     for (int i = 0; i < TAPS; i++) c += min(texture2D(uT, uv - st * (float(i) + j)).rgb, vec3(3.0)); // (a single spark is no snow)
     c /= float(TAPS);
-  } else c = texture2D(uT, uv).rgb;
+  } else c = even(uv);
   if (uShock.w > 0.0005) { // (it takes the colours apart, as thick glass does; and is alight itself, in threads)
     vec2 q = (vP - uShock.xy) * vec2(uAspect, 1.0);
     float r = length(q), a = atan(q.y, q.x), o = r - uShock.z, g = uShock.w * 5.0;
@@ -1125,6 +1148,16 @@ export function createSpace(canvas, { low = false } = {}) {
     return rt.texture;
   }
 
+  // ...and a flat one
+  function sheet(fs, rt) {
+    jobs.push(() => {
+      const mat = new THREE.ShaderMaterial({ vertexShader: FULL_VS, fragmentShader: `precision highp float;\n${fs}`, depthTest: false, depthWrite: false });
+      draw(mat, rt);
+      renderer.setRenderTarget(null);
+      mat.dispose();
+    });
+  }
+
   // ...and a block of noise, a few slices at a time: what the clouds of the weather are made of
   function block(fs, n) {
     const rt = new THREE.WebGL3DRenderTarget(n, n, n, { depthBuffer: false }), T = rt.texture;
@@ -1152,7 +1185,7 @@ export function createSpace(canvas, { low = false } = {}) {
   const shared = { fresh: bake(BAKE.fresh, Q.cube), cloud: bake(BAKE.cloud, Q.cube) };
   const opening = jobs.length;
   shared.old = bake(BAKE.old, Q.cube);
-  const kit = createKit({ renderer, bake, parts: { NOISE, LIGHT }, time, sun, low });
+  const kit = createKit({ renderer, bake, draw: sheet, parts: { NOISE, LIGHT }, time, sun, low });
   const calm = { value: 0 };
   const skyU = { uSky: { value: skyTex }, uSun: sun, uCalm: calm, uTan: { value: new V3() }, uCam: { value: new THREE.Matrix3() } };
   const sky = new THREE.Mesh(tri, new THREE.ShaderMaterial({ vertexShader: SKY_VS, fragmentShader: SKY_FS, uniforms: skyU, depthWrite: false, depthTest: true }));
@@ -1484,7 +1517,9 @@ export function createSpace(canvas, { low = false } = {}) {
   // ---------- the picture ----------
   const HDR = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, generateMipmaps: false };
   let main = null, chain = [];
-  const size = { w: 0, h: 0 };
+  // the canvas is of the screen's own pixels, always, and so is all that is read and pressed;
+  // the space behind it is made of as many as there is time for (inner)
+  const size = { w: 0, h: 0 }, inner = { w: 0, h: 0 };
   const pass = (fs, uniforms, blend) => new THREE.ShaderMaterial({ vertexShader: FULL_VS, fragmentShader: `precision highp float;\n${fs}`, uniforms, depthTest: false, depthWrite: false, ...(blend ? { blending: THREE.AdditiveBlending, transparent: true } : { blending: THREE.NoBlending }) });
   const down = pass(DOWN_FS, { uT: { value: null }, uPx: { value: new THREE.Vector2() }, uFirst: { value: 0 } });
   const up = pass(UP_FS, { uT: { value: null }, uPx: { value: new THREE.Vector2() }, uK: { value: 1 } }, true);
@@ -1492,7 +1527,7 @@ export function createSpace(canvas, { low = false } = {}) {
     uT: { value: null }, uBloom: { value: null }, uAspect: { value: 1 }, uTime: time, uRush: { value: 0 }, uHead: { value: new THREE.Vector2() },
     uFlare: { value: new THREE.Vector4() }, uHeat: { value: 0 }, uFlash: { value: new THREE.Vector4(0.95, 0.56, 0.25, 0) }, uDim: { value: 1 },
     uCloud: { value: new THREE.Vector4() }, uShade: { value: new THREE.Vector4() }, uRun: { value: 0 }, uGrain: { value: 0 }, uAir: { value: new THREE.Vector4() },
-    uShock: { value: new THREE.Vector4() }, uWell: { value: new THREE.Vector2() }, uHurt: { value: new THREE.Vector4() }, uFight: { value: 0 },
+    uShock: { value: new THREE.Vector4() }, uWell: { value: new THREE.Vector2() }, uHurt: { value: new THREE.Vector4() }, uFight: { value: 0 }, uTx: { value: new V3(1, 1, 0) },
   });
   // what each world's are like: in the light, and in the shade
   const CLOUDS = [[[0.50, 0.44, 0.38], [0.010, 0.040, 0.062]], [[0.95, 0.44, 0.12], [0.075, 0.022, 0.008]], [[0.66, 0.43, 0.24], [0.045, 0.024, 0.018]], [[0.62, 0.55, 0.48], [0.018, 0.045, 0.085]]];
@@ -1622,23 +1657,30 @@ export function createSpace(canvas, { low = false } = {}) {
     renderer.setRenderTarget(target);
     renderer.render(flatScene, flatCam);
   }
-  function resize(w, h, dpr) {
-    const W = Math.max(2, Math.round(w * dpr)), H = Math.max(2, Math.round(h * dpr));
+  // dpr: how fine the space is made; own: the canvas, and what lies over it
+  function resize(w, h, dpr, own = dpr) {
+    const W = Math.max(2, Math.round(w * own)), H = Math.max(2, Math.round(h * own));
+    const iw = Math.max(2, Math.round(w * Math.min(dpr, own))), ih = Math.max(2, Math.round(h * Math.min(dpr, own)));
     camera.aspect = w / h;
     px.value = Math.max(1, dpr * Math.min(1.2, 0.7 + h / 2600));
-    if (W === size.w && H === size.h) return;
-    size.w = W;
-    size.h = H;
-    weather.resize(W, H);
-    renderer.setPixelRatio(1);
-    renderer.setSize(W, H, false);
+    if (W !== size.w || H !== size.h) {
+      size.w = W;
+      size.h = H;
+      renderer.setPixelRatio(1);
+      renderer.setSize(W, H, false);
+      if (plate) plate.dispose();
+      plate = null;
+    }
+    if (iw === inner.w && ih === inner.h) return;
+    inner.w = iw;
+    inner.h = ih;
+    weather.resize(iw, ih);
     if (main) main.dispose();
-    if (plate) plate.dispose();
-    plate = null;
     chain.forEach((t) => t.dispose());
-    main = new THREE.WebGLRenderTarget(W, H, { ...HDR, depthBuffer: true, samples: Q.msaa });
+    main = new THREE.WebGLRenderTarget(iw, ih, { ...HDR, depthBuffer: true, samples: Q.msaa });
+    last.uniforms.uTx.value.set(1 / iw, 1 / ih, clamp01((W / iw - 1) * 1.2));
     chain = [];
-    let cw = W, ch = H;
+    let cw = iw, ch = ih;
     for (let i = 0; i < (low ? 5 : 6); i++) {
       cw = Math.max(2, cw >> 1);
       ch = Math.max(2, ch >> 1);
@@ -1683,12 +1725,12 @@ export function createSpace(canvas, { low = false } = {}) {
       if (W.shell) W.shell.renderOrder = 10 - back * 1e-4;
       if (W.ring) W.ring.renderOrder = W.shell.renderOrder + 5e-5;
     }
-    if (worlds[0].nodes) worlds[0].nodes.material.uniforms.uPx.value = size.h / (2 * th);
+    if (worlds[0].nodes) worlds[0].nodes.material.uniforms.uPx.value = inner.h / (2 * th);
     if (worlds[1].open) worlds[1].open.value += ((S.open || 0) - worlds[1].open.value) * (1 - Math.exp(-1.6 * dt));
     gateLit.value += ((S.lit || 0) - gateLit.value) * (1 - Math.exp(-1.2 * dt));
     gate.userData.rings.forEach((r, i) => { r.rotation.z += dt * [0.05, -0.11, 0.07][i] * (1 + 2 * gateLit.value); });
 
-    passage.step(camera, S.pass || null, size.h, gateLit.value);
+    passage.step(camera, S.pass || null, inner.h, gateLit.value);
     places.tick(dt);
     // (there first, and then shot at: a bolt never goes through what has only just moved)
     const W = S.wild;
@@ -1697,12 +1739,12 @@ export function createSpace(canvas, { low = false } = {}) {
       field.step(dt, W);
       far.step(dt, W);
     }
-    if (S.track) track.step(dt, Object.assign(S.track, { eye: camera.position, aspect: camera.aspect, h: size.h }));
-    if (S.relics) relics.step(dt, Object.assign(S.relics, { eye: camera.position, aspect: camera.aspect, h: size.h }));
-    if (S.lead) lead.step(dt, Object.assign(S.lead, { eye: camera.position, aspect: camera.aspect, h: size.h }));
-    if (S.nova) nova.step(dt, S.nova, camera, size.h);
-    if (S.arena) { arena.step(dt, Object.assign(S.arena, { eye: camera.position, aspect: camera.aspect, h: size.h })); giants.step(dt, S.arena); }
-    shots.step(dt, { aspect: camera.aspect, h: size.h });
+    if (S.track) track.step(dt, Object.assign(S.track, { eye: camera.position, aspect: camera.aspect, h: inner.h }));
+    if (S.relics) relics.step(dt, Object.assign(S.relics, { eye: camera.position, aspect: camera.aspect, h: inner.h }));
+    if (S.lead) lead.step(dt, Object.assign(S.lead, { eye: camera.position, aspect: camera.aspect, h: inner.h }));
+    if (S.nova) nova.step(dt, S.nova, camera, inner.h);
+    if (S.arena) { arena.step(dt, Object.assign(S.arena, { eye: camera.position, aspect: camera.aspect, h: inner.h })); giants.step(dt, S.arena); }
+    shots.step(dt, { aspect: camera.aspect, h: inner.h });
 
     dustU.uEye.value.copy(camera.position);
     const slip = S.slip || 0;
@@ -1710,7 +1752,7 @@ export function createSpace(canvas, { low = false } = {}) {
     if (slip) dustU.uSlip.value.addScaledVector(tmp, dt);
     dustU.uVel.value.copy(S.vel).add(tmp).multiplyScalar(0.022 + 0.05 * (S.warp || 0));
     dustU.uAspect.value = camera.aspect;
-    dustU.uThin.value = 1.05 / size.h;
+    dustU.uThin.value = 1.05 / inner.h;
     dustU.uGain.value = 0.45 + Math.min(1, S.vel.length() / 260) * 0.9 + 1.4 * (S.warp || 0) + slip * 0.012;
     if (S.pass && S.pass.shade) dustU.uGain.value *= Math.max(0.05, 1 - 1.6 * S.pass.shade); // (none of it over what is read)
 
@@ -1736,7 +1778,7 @@ export function createSpace(canvas, { low = false } = {}) {
     last.uniforms.uFlare.value.w = S.low ? 0 : 1;
 
     // (the weather's clouds, on a sheet of their own; and then all of it)
-    if (S.weather) { weather.step(dt, Object.assign(S.weather, { ahead: camera.getWorldDirection(tmp2), eye: camera.position, aspect: camera.aspect, fov: S.cam.fov, w: size.w, h: size.h, vel: S.vel })); if (!passage.all) weather.draw(renderer, camera); }
+    if (S.weather) { weather.step(dt, Object.assign(S.weather, { ahead: camera.getWorldDirection(tmp2), eye: camera.position, aspect: camera.aspect, fov: S.cam.fov, w: inner.w, h: inner.h, vel: S.vel })); if (!passage.all) weather.draw(renderer, camera); }
     renderer.setRenderTarget(main);
     renderer.clear();
     // (on the way through the gate, that is all there is)
@@ -1808,7 +1850,7 @@ export function createSpace(canvas, { low = false } = {}) {
     sun, clock: time,
     get time() { return time.value; },
     get left() { return left; },
-    size,
+    size, inner,
     dispose() { renderer.dispose(); },
   };
 }

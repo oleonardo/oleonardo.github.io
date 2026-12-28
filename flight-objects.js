@@ -90,7 +90,7 @@ void main() {
   // the sky on it
   vec3 N = normalize(cross(dFdx(vW), dFdy(vW))), V = normalize(-vW);
   if (dot(N, V) < 0.0) N = -N;
-  vec3 R = reflect(-V, N), r = textureLod(uEnv, R, 1.5).rgb;
+  vec3 R = reflect(-V, N), r = textureLod(uEnv, R, 3.5).rgb;
   c += r * r * 4.0 * (0.035 + 0.5 * pow(1.0 - max(dot(N, V), 0.0), 5.0));
   float a = 0.986;
   gl_FragColor = vec4(toScreen(c) * a, a) * uOn;
@@ -146,7 +146,7 @@ void main() {
   // the sky on it, and the light along its upper edge
   vec3 N = normalize(cross(dFdx(vW), dFdy(vW))), V = normalize(-vW);
   if (dot(N, V) < 0.0) N = -N;
-  vec3 R = reflect(-V, N), r = textureLod(uEnv, R, 1.5).rgb;
+  vec3 R = reflect(-V, N), r = textureLod(uEnv, R, 3.5).rgb;
   c += r * r * 4.0 * ((cap ? 0.14 : 0.05) + 0.5 * pow(1.0 - max(dot(N, V), 0.0), 5.0));
   if (!cap) c += vec3(0.10, 0.11, 0.13) * (1.0 - smoothstep(0.012, 0.012 + px * 1.5, abs(h.y - q.y - 0.02))) * (0.4 + 1.6 * uFill);
   gl_FragColor = vec4(toScreen(c), 1.0) * uOn;

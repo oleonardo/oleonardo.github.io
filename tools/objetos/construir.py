@@ -3,8 +3,9 @@
 #   /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P tools/objetos/construir.py -- [names]
 #
 # Each is put together by code (objetos.py, out of kit.py), its shading of corners and
-# crevices is worked out once here (ambient occlusion, a value a vertex), and all of it is
-# packed small: flight-kit.js reads it back.
+# crevices is worked out once here (ambient occlusion, a value a vertex), and so is the light
+# its own lamps throw on what is by them; and all of it is packed small: flight-kit.js reads it
+# back.
 import bpy, sys, os, json, gzip, math, time
 import numpy as np
 from mathutils import Matrix, Vector
@@ -31,6 +32,7 @@ def clear():
     sc.cycles.samples = SAMPLES
     sc.cycles.use_denoising = False
     w = bpy.data.worlds.new('w')
+    w.color = (0, 0, 0)
     sc.world = w
     return sc
 
@@ -94,6 +96,12 @@ def arrays(ob):
     ao = np.ones(nl, np.float32)
     if 'ao' in me.color_attributes:
         c = np.empty(nl * 4, np.float32); me.color_attributes['ao'].data.foreach_get('color', c); ao = c.reshape(-1, 4)[:, 0]
+    gl = np.zeros((nl, 2), np.float32)
+    if 'gl' in me.color_attributes:
+        c = np.empty(nl * 4, np.float32); me.color_attributes['gl'].data.foreach_get('color', c); gl = c.reshape(-1, 4)[:, :2]
+    uv = np.zeros(nl * 2, np.float32)
+    if me.uv_layers: me.uv_layers[0].data.foreach_get('uv', uv)
+    u16 = np.round(np.clip(uv.reshape(-1, 2), 0, 1) * 65535).astype(np.int32)
     isl = islands(len(co), ed)
     dice = ((isl.astype(np.int64) * 2654435761) >> 7) % 16
     mat = np.repeat(mt, 3)
@@ -101,12 +109,15 @@ def arrays(ob):
     P = np.stack([co[:, 0], co[:, 2], -co[:, 1]], 1)
     N = np.stack([cn[:, 0], cn[:, 2], -cn[:, 1]], 1)
     n8 = octa(N)
-    key = np.stack([vi, n8[:, 0].astype(np.int32) * 256 + n8[:, 1], mat], 1)
+    key = np.stack([vi, n8[:, 0].astype(np.int32) * 256 + n8[:, 1], mat, u16[:, 0], u16[:, 1]], 1)
     u, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
     inv = inv.reshape(-1)
     s = np.zeros(len(u)); c = np.zeros(len(u))
     np.add.at(s, inv, ao); np.add.at(c, inv, 1)
     A = s / c
+    G = np.zeros((len(u), 2))
+    for k in (0, 1):
+        t = np.zeros(len(u)); np.add.at(t, inv, gl[:, k]); G[:, k] = t / c
     # in the order they are first used
     order = np.full(len(u), -1, np.int64)
     _, f = np.unique(inv, return_index=True)
@@ -114,7 +125,7 @@ def arrays(ob):
     order[rank] = np.arange(len(u))
     idx = order[inv]
     back = first[rank]
-    return P[vi[back]], n8[back], np.clip(A[rank], 0, 1), (mat[back] | (dice[vi[back]] << 4)).astype(np.uint8), idx
+    return P[vi[back]], n8[back], np.clip(A[rank], 0, 1), (mat[back] | (dice[vi[back]] << 4)).astype(np.uint8), idx, u16[back].astype(np.uint16).view(np.int16), np.sqrt(np.clip(G[rank], 0, 1))
 
 
 def planes(a):
@@ -127,12 +138,12 @@ def planes(a):
 
 
 def write(name, obs, nodes):
-    parts, head = [], {'nodes': []}
+    parts, head = [], {'f': 2, 'nodes': []}
     data = [arrays(o) for o in obs]
     big = max(np.abs(d[0]).max() for d in data)
     head['k'] = float(big)
     tv = ti = 0
-    for (P, N, A, X, I), nd in zip(data, nodes):
+    for (P, N, A, X, I, U, G), nd in zip(data, nodes):
         q = np.round(P / big * 32767).astype(np.int16)
         hi, codes = 0, np.empty(len(I), np.int64)
         for k, i in enumerate(I):
@@ -141,7 +152,7 @@ def write(name, obs, nodes):
         assert codes.max() < 65536, 'too many in one piece'
         c = codes.astype(np.uint16)
         # (the differences wrap round in 16 bits)
-        raw = [planes(q), planes(N), planes(np.round(A * 255).astype(np.uint8)[:, None]), X.tobytes(), (c & 255).astype(np.uint8).tobytes() + (c >> 8).astype(np.uint8).tobytes()]
+        raw = [planes(q), planes(N), planes(np.round(A * 255).astype(np.uint8)[:, None]), X.tobytes(), planes(U), planes(np.round(G * 255).astype(np.uint8)), (c & 255).astype(np.uint8).tobytes() + (c >> 8).astype(np.uint8).tobytes()]
         o = nd.origin
         lo, up = P.min(0), P.max(0)
         head['nodes'].append({'n': nd.name, 'o': [round(o.x, 4), round(o.z, 4), round(-o.y, 4)], 'v': len(P), 'i': len(I), 'b': [round(float(x), 3) for x in [*lo, *up]]})
@@ -165,6 +176,16 @@ def build(name):
     for i in range(13):
         m = bpy.data.materials.new(str(i))
         mats.append(m)
+        # (its lamps are lit: the amber ones red here, the agents' green, to be told apart)
+        m.use_nodes = True
+        tree = m.node_tree
+        tree.nodes.clear()
+        o = tree.nodes.new('ShaderNodeOutputMaterial')
+        shine = {kit.AMBER: (1, 0, 0, 1), kit.WINDOW: (0.35, 0, 0, 1), kit.TEAL: (0, 1, 0, 1)}.get(i)
+        q = tree.nodes.new('ShaderNodeEmission' if shine else 'ShaderNodeBsdfDiffuse')
+        q.inputs['Color'].default_value = shine or (0.5, 0.5, 0.5, 1)
+        if shine: q.inputs['Strength'].default_value = 3.0
+        tree.links.new(q.outputs[0], o.inputs[0])
     nodes = getattr(objetos, name)()
     obs = []
     for nd in nodes:
@@ -179,6 +200,9 @@ def build(name):
         ob.select_set(True)
         bpy.context.view_layer.objects.active = ob
         bpy.ops.object.bake(type='AO', target='VERTEX_COLORS')
+        ca = ob.data.color_attributes.new('gl', 'FLOAT_COLOR', 'CORNER')
+        ob.data.color_attributes.active_color = ca
+        bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT'}, target='VERTEX_COLORS')
     write(name, obs, nodes)
     print(f'   {time.time() - t:.1f} s')
 

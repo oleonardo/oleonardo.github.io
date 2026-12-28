@@ -31,6 +31,7 @@ class Node:
     def __init__(self, name, seed=7):
         self.name = name
         self.bm = bmesh.new()
+        self.uv = self.bm.loops.layers.uv.new('u')  # (where on its own face each corner is, 0..1 both ways)
         self.rnd = random.Random(seed)
         self.origin = Vector((0, 0, 0))
 
@@ -39,12 +40,17 @@ class Node:
         vs = [self.bm.verts.new(M @ v.co) for v in src.verts]
         flip = M.to_3x3().determinant() < 0
         src.verts.index_update()
+        U, D = src.loops.layers.uv.get('u'), self.uv
         for f in src.faces:
             idx = [v.index for v in f.verts]
             if flip: idx.reverse()
             try: nf = self.bm.faces.new([vs[i] for i in idx])
             except ValueError: continue
             nf.material_index = f.material_index if mat is None else mat
+            if U:
+                at = [l[U].uv.copy() for l in f.loops]
+                if flip: at.reverse()
+                for l, q in zip(nf.loops, at): l[D].uv = q
         src.free()
 
     def box(self, M, x, y, z, mat=WHITE, bevel=0.04, seg=1, taper=None):
@@ -57,10 +63,22 @@ class Node:
         bv = min(bevel, 0.42 * min(x, y, z))
         if bv > 0.001:
             bmesh.ops.bevel(b, geom=b.edges[:], offset=bv, segments=seg, profile=0.5, affect='EDGES', clamp_overlap=True)
+        # (each side laid out from edge to edge; a bevel has what the side it comes off has)
+        U, big, of = b.loops.layers.uv.new('u'), (x, y, z), {}
+        b.normal_update()
+        ways = ((1, 2), (0, 2), (0, 1))
+        put = lambda v, k: tuple(v.co[i] / big[i] + 0.5 for i in ways[k])
+        for f in b.faces:
+            k = max(range(3), key=lambda i: abs(f.normal[i]))
+            if abs(f.normal[k]) > 0.93:
+                for l in f.loops: l[U].uv = of[l.vert] = put(l.vert, k)
+        for f in b.faces:
+            if max(abs(c) for c in f.normal) <= 0.93:
+                for l in f.loops: l[U].uv = of.get(l.vert) or put(l.vert, max(range(3), key=lambda i: abs(l.vert.co[i]) / big[i]))
         self._take(b, M, mat)
 
-    def plate(self, M, pts, h, mat=WHITE, bevel=0.03):
-        """a flat piece of any outline (convex or not), h thick, on the plane z = 0"""
+    def plate(self, M, pts, h, mat=WHITE, bevel=0.03, plain=False):
+        """a flat piece of any outline (convex or not), h thick, on the plane z = 0 (plain: nothing worked into it)"""
         b = bmesh.new()
         lo = [b.verts.new((p[0], p[1], 0)) for p in pts]
         hi = [b.verts.new((p[0], p[1], h)) for p in pts]
@@ -72,6 +90,14 @@ class Node:
         if bevel > 0:
             ed = [e for e in b.edges if all(abs(v.co.z - h) < 1e-6 for v in e.verts)]
             bmesh.ops.bevel(b, geom=ed, offset=min(bevel, h * 0.9), segments=1, profile=0.5, affect='EDGES', clamp_overlap=True)
+        U = b.loops.layers.uv.new('u')
+        lx, hx, ly, hy = min(q[0] for q in pts), max(q[0] for q in pts), min(q[1] for q in pts), max(q[1] for q in pts)
+        for f in () if plain else b.faces:
+            for l in f.loops: l[U].uv = ((l.vert.co.x - lx) / (hx - lx), (l.vert.co.y - ly) / (hy - ly))
+            if abs(f.normal.z) < 0.5:
+                d = Vector((-f.normal.y, f.normal.x))
+                e = [l.vert.co.x * d.x + l.vert.co.y * d.y for l in f.loops]
+                for l, q in zip(f.loops, e): l[U].uv = ((q - min(e)) / max(max(e) - min(e), 1e-6), l.vert.co.z / h)
         bmesh.ops.triangulate(b, faces=[f for f in b.faces if len(f.verts) > 4])
         self._take(b, M, mat)
 
@@ -86,6 +112,18 @@ class Node:
             if r < 1e-5: rows.append([b.verts.new((0, 0, z))] * m)
             else: rows.append([b.verts.new((r * math.cos(a0 + (a1 - a0) * i / n), r * math.sin(a0 + (a1 - a0) * i / n), z)) for i in range(m)])
         cnt = len(P) if close else len(P) - 1
+        # how far along each band is, of the run of them that goes on without a corner
+        U, run, L = b.loops.layers.uv.new('u'), [], []
+        for j in range(cnt):
+            q = P[(j + 1) % len(P)]
+            d = Vector((q[0] - P[j][0], q[1] - P[j][1]))
+            if not L or d.length < 1e-6 or L[-1][0].length < 1e-6 or d.angle(L[-1][0]) > 0.6 or L[-1][1] != P[j][2]: run.append([])
+            run[-1].append((j, d.length))
+            L.append((d, P[j][2]))
+        V = {}
+        for r in run:
+            t, at = max(sum(x for _, x in r), 1e-6), 0
+            for j, x in r: V[j] = (at / t, (at + x) / t); at += x
         for j in range(cnt):
             A, B = rows[j], rows[(j + 1) % len(P)]
             for i in range(n):
@@ -96,6 +134,13 @@ class Node:
                 if len(q) > 2:
                     f = b.faces.new(q)
                     f.material_index = P[j][2]
+                    u0, u1, (v0, v1) = i / n, (i + 1) / n, V[j]
+                    if full: u0, u1 = 0.25 + u0 / 2, 0.25 + u1 / 2  # (all the way round: no edge that way; and to the middle, none there)
+                    if min(P[j][0], P[(j + 1) % len(P)][0]) < 1e-5: v0, v1 = (0.5 + v0 / 2, 0.5 + v1 / 2) if P[j][0] < 1e-5 else (v0 / 2, v1 / 2)
+                    at = {A[i]: (u0, v0), B[k]: (u1, v1), B[i]: (u0, v1), A[k]: (u1, v0)}
+                    if A[i] is A[k]: at[A[i]] = ((u0 + u1) / 2, v0)
+                    if B[i] is B[k]: at[B[i]] = ((u0 + u1) / 2, v1)
+                    for l in f.loops: l[U].uv = at[l.vert]
         if not full and caps:
             for i in (0, m - 1):
                 loop = [rows[j][i] for j in range(len(P))]
@@ -126,8 +171,11 @@ class Node:
             y = d.cross(x)
             up = y
             rows.append([b.verts.new(p + (x * math.cos(TAU * k / n) + y * math.sin(TAU * k / n)) * r) for k in range(n)])
-        for A, B in zip(rows, rows[1:]):
-            for k in range(n): b.faces.new((A[k], A[(k + 1) % n], B[(k + 1) % n], B[k]))
+        U, m = b.loops.layers.uv.new('u'), len(rows) - 1
+        for i, (A, B) in enumerate(zip(rows, rows[1:])):
+            for k in range(n):
+                f = b.faces.new((A[k], A[(k + 1) % n], B[(k + 1) % n], B[k]))
+                for l, q in zip(f.loops, ((k / n, i / m), ((k + 1) / n, i / m), ((k + 1) / n, (i + 1) / m), (k / n, (i + 1) / m))): l[U].uv = q
         if caps:
             b.faces.new(list(reversed(rows[0])))
             b.faces.new(rows[-1])
@@ -259,7 +307,9 @@ class Node:
 
     def quad(self, M, w, h, mat):
         vs = [self.bm.verts.new(M @ Vector(c)) for c in ((-w / 2, -h / 2, 0), (w / 2, -h / 2, 0), (w / 2, h / 2, 0), (-w / 2, h / 2, 0))]
-        self.bm.faces.new(vs).material_index = mat
+        f = self.bm.faces.new(vs)
+        f.material_index = mat
+        for l, q in zip(f.loops, ((0, 0), (1, 0), (1, 1), (0, 1))): l[self.uv].uv = q
 
     def dish(self, M, r, deep=0.32, mat=WHITE):
         """a parabola facing z, with what it listens by at its focus"""
@@ -280,5 +330,5 @@ class Node:
 
     def whip(self, M, h, r=0.02):
         self.cyl(M, r * 3.2, h * 0.12, 10, GRAPHITE, 0.01)
-        self.tube([M @ Vector((0, 0, h * 0.1)), M @ Vector((0, 0, h))], r, 5, METAL)
+        self.tube([M @ Vector((0, 0, h * q)) for q in (0.1, 0.80, 0.93, 1)], r, 6, METAL)
         self.box(M @ T(0, 0, h), r * 3, r * 3, r * 4, AMBER, 0.005)
