@@ -551,7 +551,7 @@ void main() {
 // with; tri: a triangle over all of the screen
 export function createWeather({ scene, time, sun, low, kit, relics, noise, tri, dice }) {
   const rnd = dice(4051);
-  const STEPS = low ? [26, 24, 14] : [58, 56, 34], SMALL = low ? 0.42 : 0.5;
+  const STEPS = low ? [26, 24, 14] : [58, 56, 34], SMALL = low ? [0.42, 0.36, 0.30, 0.26] : [0.5, 0.42, 0.34, 0.28]; // (the smaller, the more it is made easier: flight-scene.js, ease)
   const quad = new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], 3);
 
   // ---------- the regions ----------
@@ -587,8 +587,13 @@ export function createWeather({ scene, time, sun, low, kit, relics, noise, tri, 
   sheet.visible = false;
   sheet.renderOrder = 12; // (over the airs of the worlds, under what shines)
   scene.add(sheet);
+  let eased = 0;
+  const of = { w: 0, h: 0 };
+  function ease(k) { eased = k; if (of.w) resize(of.w, of.h); }
   function resize(w, h) {
-    const W = Math.max(2, Math.round(w * SMALL)), H = Math.max(2, Math.round(h * SMALL));
+    of.w = w;
+    of.h = h;
+    const W = Math.max(2, Math.round(w * SMALL[eased])), H = Math.max(2, Math.round(h * SMALL[eased]));
     if (W === size.w && H === size.h) return;
     size.w = W;
     size.h = H;
@@ -1090,7 +1095,7 @@ export function createWeather({ scene, time, sun, low, kit, relics, noise, tri, 
   }
 
   return {
-    zones, feel, air, take, step, draw, resize, bolt, on, HIT, END,
+    zones, feel, air, take, step, draw, resize, ease, bolt, on, HIT, END,
     get speaks() { return M.how !== 'off'; }, get taking() { return T.i >= 0; }, get t() { return T.i >= 0 ? T.t : 0; }, get which() { return T.i; }, get at() { return T.at; }, get handed() { return T.hand; },
     dbg: { T, FU, GU, BU, slots, sheet, form, face, M, bolts, heart, sky, evenScene, get rig() { return rig; }, get rt() { return rt; } },
   };

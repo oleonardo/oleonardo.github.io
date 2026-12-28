@@ -546,7 +546,7 @@
   if (!panel.step) panel.step = () => 0;
 
   function frame(now) {
-    const ms = last ? now - last : 16.7;
+    const began = performance.now(), ms = last ? now - last : 16.7;
     last = now;
     let dt = ms / 1000 + carry;
     carry = 0;
@@ -568,6 +568,7 @@
       if (!flight) watchQuality(ms, now);
     }
 
+    if (flight) flight.work = performance.now() - began;
     const keepGoing = engine || flight ? !reduced || !engine || engine.busy || settling || guideBusy : settling || guideBusy;
     if (keepGoing && !document.hidden) {
       raf = requestAnimationFrame(frame);

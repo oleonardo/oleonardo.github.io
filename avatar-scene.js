@@ -196,7 +196,7 @@ export async function start({ reduced = false } = {}) {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   // Drawn at the screen's own sharpness for as long as the machine keeps up: a run of
   // slow frames and it goes down a step, for good (see frame).
-  const quality = { dpr: (navigator.deviceMemory || 8) > 4 ? 2 : 1.5, slow: 0, n: 0 };
+  const quality = { dpr: (navigator.deviceMemory || 8) > 4 ? 2 : 1.5, slow: 0, n: 0, ease: 0, cast: 0 };
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(FOV, 1, 1, 60);
@@ -2450,6 +2450,19 @@ export async function start({ reduced = false } = {}) {
     }
   }
 
+  // How fine it is drawn. (Where the space has had to be made easier for the machine, so is the
+  // guide, and its shadows are not cast anew at every frame: flight.js, watch.)
+  function fineness() {
+    view.dpr = Math.min(window.devicePixelRatio || 1, view.dock ? 2 : quality.dpr, view.dock ? 2 : Math.sqrt(4.5e6 / Math.max(1, view.w * view.h)), view.dock ? 2 : [2, 1.25, 1, 0.8][quality.ease]);
+    // (a canvas given a size is emptied, be it the size it has: the bar of a phone's browser
+    // coming and going is no reason to)
+    if (canvas.width !== Math.floor(view.w * view.dpr) || canvas.height !== Math.floor(view.h * view.dpr) || renderer.getPixelRatio() !== view.dpr) {
+      renderer.setPixelRatio(view.dpr);
+      renderer.setSize(view.w, view.h, false);
+    }
+    pMat.uniforms.uPx.value = view.dpr;
+  }
+
   function resize() {
     scrubReset();
     if (nodes.storyStage) storyPersp = parseFloat(getComputedStyle(nodes.storyStage).perspective) || 2000;
@@ -2474,17 +2487,10 @@ export async function start({ reduced = false } = {}) {
       const cs = getComputedStyle(canvas), px = (k, d) => parseFloat(cs.getPropertyValue(k)) || d;
       view.spot = { l: px('--dock-l', 0) + home.left - r.left, t: px('--dock-t', 0) + home.top - r.top, w: px('--dock-w', view.w), h: px('--dock-h', view.h) };
     }
-    view.dpr = Math.min(window.devicePixelRatio || 1, view.dock ? 2 : quality.dpr, view.dock ? 2 : Math.sqrt(4.5e6 / Math.max(1, view.w * view.h)));
-    // (a canvas given a size is emptied, be it the size it has: the bar of a phone's browser
-    // coming and going is no reason to)
-    if (canvas.width !== Math.floor(view.w * view.dpr) || canvas.height !== Math.floor(view.h * view.dpr) || renderer.getPixelRatio() !== view.dpr) {
-      renderer.setPixelRatio(view.dpr);
-      renderer.setSize(view.w, view.h, false);
-    }
+    fineness();
     camera.aspect = view.w / view.h;
     camera.updateProjectionMatrix();
     view.wpp = (2 * CAM_Z * Math.tan(THREE.MathUtils.degToRad(FOV / 2))) / view.h;
-    pMat.uniforms.uPx.value = view.dpr;
     goal = anchorFor(section);
     clearDust(); // (laid out for the old screen)
     if (view.dock && trans && trans.kind === 'hop') trans = null;
@@ -7864,7 +7870,10 @@ export async function start({ reduced = false } = {}) {
     const slow = gameOn() && window.abissalFlight ? window.abissalFlight.guide.slow : 1, dt = Math.min(raw, 0.05) * dbg.timeScale * (slow || 1);
 
     if (quality.less) { quality.less = false; quality.dpr = quality.dpr > 1.5 ? 1.5 : 1.25; resize(); } // (before it is drawn, not after: that would leave it empty)
+    const ease = gameOn() && window.abissalFlight && window.abissalFlight.ease || 0;
+    if (ease !== quality.ease) { quality.ease = ease; fineness(); }
     update(dt, now);
+    if (ease) { renderer.shadowMap.autoUpdate = false; if (++quality.cast > ease) { quality.cast = 0; renderer.shadowMap.needsUpdate = true; } } else renderer.shadowMap.autoUpdate = true;
     renderer.render(scene, camera);
     dirty = false;
     // (on a high-Hz monitor, step supersampling down sooner so VSync stays locked at 120–165+ fps)

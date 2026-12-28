@@ -1101,6 +1101,20 @@ void main() {
 `;
 
 // ---------------------------------------------------------------------------
+// What the machine draws with, by the name it gives: 3 nothing at all (its processor does it by
+// itself), 2 very little (what came in an office machine of some years ago), 1 what is built into
+// a processor today, 0 all the rest, whatever does not say, and phones: those are made light as it is.
+export function gradeOf(gl) {
+  if (matchMedia('(pointer: coarse)').matches) return 0;
+  let name = '';
+  try { const i = gl.getExtension('WEBGL_debug_renderer_info'); name = String(gl.getParameter(i ? i.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); } catch (e) { /* it does not say */ }
+  if (window.__gpuName) name = window.__gpuName; // (as a test has it)
+  if (/swiftshader|llvmpipe|softpipe|basic render/i.test(name)) return 3;
+  if (/Intel.*\b(HD|UHD) Graphics|Intel.*\bGMA\b|Mali|PowerVR|GeForce (GT |MX|[2-9]\d\dM?X?\b)|Radeon(\(TM\))? (HD|R[2-7])\b/i.test(name)) return 2;
+  if (/Intel.*\bIris|Intel\(R\) Graphics|Adreno|Radeon(\(TM\))? (Graphics|Vega \d+ |RX Vega \d+ |\d{3}M)/i.test(name)) return 1;
+  return 0;
+}
+
 // The space
 // ---------------------------------------------------------------------------
 export function createSpace(canvas, { low = false } = {}) {
@@ -1109,6 +1123,8 @@ export function createSpace(canvas, { low = false } = {}) {
     renderer.dispose();
     throw new Error('flight: no float targets');
   }
+  const grade = gradeOf(renderer.getContext());
+  low = low || grade > 0;
   renderer.autoClear = false;
   renderer.toneMapping = THREE.NoToneMapping;
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace; // (the last pass writes sRGB itself)
@@ -1120,8 +1136,8 @@ export function createSpace(canvas, { low = false } = {}) {
   const sun = { value: SUN };
   const rnd = dice(2027);
   const Q = low
-    ? { cube: 384, sky: 512, stars: 1700, dust: 220, rocks: 90, steps: 8, plates: 3, globe: 64, msaa: 2 }
-    : { cube: 1024, sky: 1024, stars: 5200, dust: 520, rocks: 260, steps: 14, plates: 5, globe: 128, msaa: 4 };
+    ? { cube: 384, sky: 512, stars: 1700, dust: 220, rocks: 90, steps: 8, plates: 3, globe: 64 }
+    : { cube: 1024, sky: 1024, stars: 5200, dust: 520, rocks: 260, steps: 14, plates: 5, globe: 128 };
 
   // ---------- baking, a face at a time ----------
   const tri = new THREE.BufferGeometry();
@@ -1520,6 +1536,18 @@ export function createSpace(canvas, { low = false } = {}) {
   // ---------- the picture ----------
   const HDR = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, generateMipmaps: false };
   let main = null, chain = [];
+  // How much it is made easier for a machine that does not keep up, once there are few pixels
+  // to it already (flight.js, watch). 0: nothing is left out, all of it is as it was meant.
+  //   looks a pixel takes at an edge: of the space, of the screens and keys
+  let eased = 0;
+  const LOOKS = low ? [2, 0, 0, 0] : [4, 2, 0, 0], EDGES = [4, 4, 2, 2];
+  function ease(k) {
+    if (k === eased) return;
+    eased = k;
+    weather.ease(k);
+    if (main && main.samples !== LOOKS[k]) { main.samples = LOOKS[k]; main.dispose(); }
+    if (plate && plate.samples !== EDGES[k]) { plate.dispose(); plate = null; }
+  }
   // the canvas is of the screen's own pixels, always, and so is all that is read and pressed;
   // the space behind it is made of as many as there is time for (inner)
   const size = { w: 0, h: 0 }, inner = { w: 0, h: 0 };
@@ -1615,7 +1643,7 @@ export function createSpace(canvas, { low = false } = {}) {
       draw(shade, null);
     }
     if (!D.any) return;
-    if (!plate) plate = new THREE.WebGLRenderTarget(size.w, size.h, { type: THREE.UnsignedByteType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false, depthBuffer: true, samples: 4 });
+    if (!plate) plate = new THREE.WebGLRenderTarget(size.w, size.h, { type: THREE.UnsignedByteType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false, depthBuffer: true, samples: EDGES[eased] });
     kit.deck.value = D.dim;
     renderer.setRenderTarget(plate);
     renderer.setClearColor(0x000000, 0);
@@ -1680,7 +1708,7 @@ export function createSpace(canvas, { low = false } = {}) {
     weather.resize(iw, ih);
     if (main) main.dispose();
     chain.forEach((t) => t.dispose());
-    main = new THREE.WebGLRenderTarget(iw, ih, { ...HDR, depthBuffer: true, samples: Q.msaa });
+    main = new THREE.WebGLRenderTarget(iw, ih, { ...HDR, depthBuffer: true, samples: LOOKS[eased] });
     last.uniforms.uTx.value.set(1 / iw, 1 / ih, clamp01((W / iw - 1) * 1.2));
     chain = [];
     let cw = iw, ch = ih;
@@ -1849,7 +1877,7 @@ export function createSpace(canvas, { low = false } = {}) {
   const whole = ready.then(() => make(0));
 
   return {
-    renderer, scene, deck, showDeck, strip, seal, camera, worlds, bodies, places, kit, rocks, field, shots, far, relics, lead, nova, surge, track, weather, arena, giants, inlay, overlay, passage, ready, whole, resize, render, clearRoad, clearView, layHoops, lightHoop, showRoad,
+    renderer, scene, deck, showDeck, strip, seal, camera, worlds, bodies, places, kit, rocks, field, shots, far, relics, lead, nova, surge, track, weather, arena, giants, inlay, overlay, passage, ready, whole, resize, ease, low, grade, render, clearRoad, clearView, layHoops, lightHoop, showRoad,
     sun, clock: time,
     get time() { return time.value; },
     get left() { return left; },

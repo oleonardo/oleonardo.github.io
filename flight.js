@@ -82,7 +82,11 @@ const bend = (k) => 0.36 * k + 0.64 * k * k * k;
 
 // places: what the page has, by its areas: see flight-free.js, createChart
 export async function start({ stage, canvas, places = [], low = false, reducedData = false }) {
-  const space = createSpace(canvas, { low });
+  // (how much it had to be made easier a moment ago, in this very tab: if by a good deal, it is made light from the start)
+  let eased = 0;
+  try { eased = clamp(+sessionStorage.getItem('abissal_ease') || 0, 0, 3); } catch (e) { /* private mode */ }
+  const space = createSpace(canvas, { low: low || eased > 1 });
+  low = space.low; // (what it is drawn with may be too little for all of it)
   const worlds = space.worlds;
   // (whatever it listens to, and has put in the page, goes with it: see drop)
   const over1 = new AbortController();
@@ -92,7 +96,19 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   const view = { w: 1, h: 1, tall: false, fov: 50, dpr: 1, own: 1 }; // (dpr: how fine the space is made; own: the screen's)
   // (at: how many steps down it is where one stands and reads, and where one flies; wait: how long
   // all has to go well before one more is tried)
-  const quality = { step: 0, scale: low ? [1.4, 1.15, 0.95, 0.8, 0.65] : [2, 1.7, 1.4, 1.2, 1, 0.8, 0.65], at: [0, 0], avg: 0.016, hold: -3, wait: 7, up: false, pin: 0 };
+  // ease: and from there on, what else is left out of it (flight-scene.js, ease): never as long
+  // as there are pixels to spare; vain: how many steps down in a row have changed nothing, because
+  // it is not the drawing that takes so long; spare: how much the guide is made easier for that;
+  // slow: how many of the last frames were (0..1); work: how much of one is the page's own
+  const quality = {
+    step: 0, scale: low ? [1.4, 1.15, 0.95, 0.95, 0.8, 0.8, 0.65, 0.5] : [2, 1.7, 1.4, 1.2, 1, 1, 0.8, 0.8, 0.65, 0.5], ease: low ? [0, 0, 0, 1, 1, 2, 2, 3] : [0, 0, 0, 0, 0, 1, 1, 2, 2, 3],
+    at: [0, 0], avg: 0.016, hold: -3, wait: 7, up: false, pin: 0, work: 0, was: 0, from: 0, vain: 0, spare: 0, rest: 0, slow: 0,
+  };
+  // (one that is known to have little to draw with begins with less, and is given more if it can;
+  // and one that had to come down to that, just now, does not go through all of it again)
+  if (space.grade) quality.step = [0, 0, 3, quality.scale.length - 1][space.grade];
+  if (eased) quality.step = Math.max(quality.step, quality.ease.indexOf(1));
+  quality.at[0] = quality.at[1] = quality.step;
 
   // ---------- state ----------
   const ship = { p: START.p.clone(), v: new V3(), yaw: START.yaw, pitch: START.pitch, yawV: 0, pitchV: 0, speed: 0, thrust: 0.4, rest: 0, push: 0, lean: 0 };
@@ -3609,23 +3625,53 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     }
     Q.hold += dt;
     Q.avg += (dt - Q.avg) * 0.05;
+    Q.work += (Math.min(0.1, api.work / 1000) - Q.work) * 0.05;
     if (Q.pin || document.hidden) return;
     const by = mode === 'hand' ? 1 : 0;
+    const limit = !Q.hzDt ? 0.0225 : by && Q.scale[Q.step] > 1.45 ? Math.max(0.0095, Q.hzDt * 1.45) : 0.0185;
+    Q.slow += ((dt > limit ? 1 : 0) - Q.slow) * 0.05;
     if (Q.at[by] !== Q.step && Q.hold > 0.6) { fine(Q.at[by]); return; }
     if (Q.hold < 2) return;
-    const limit = !Q.hzDt ? 0.0225 : by && Q.scale[Q.step] > 1.45 ? Math.max(0.0095, Q.hzDt * 1.45) : 0.0185;
     if (Q.avg > limit) {
       if (Q.up) { Q.wait = Math.min(120, Q.wait * 3); Q.up = false; } // (it was one too many: not again for a while)
-      if (Q.at[by] < Q.scale.length - 1) fine(++Q.at[by]);
+      // (most of a frame gone before there is anything to draw: the guide is made easier first;
+      // and where fewer pixels have not made it any faster, it has them back)
+      // (one long frame among good ones is no slow machine: that never leaves anything out)
+      const busy = Q.work > 0.72 * Q.avg, always = Q.slow > 0.5;
+      if (busy && always && Q.spare < 2) { Q.spare++; Q.hold = 0; return; }
+      if ((Q.rest -= Q.hold) > 0) { Q.hold = 0; return; }
+      if (Q.was) Q.vain = Q.avg > Q.was * 0.95 ? Q.vain + 1 : 0;
+      if (Q.vain > 2 && busy) { Q.at[by] = Q.from; Q.vain = Q.was = 0; Q.rest = 60; fine(Q.at[by]); return; }
+      if (!Q.vain) Q.from = Q.at[by];
+      const n = Q.avg > 0.045 && Q.slow > 0.85 ? 2 : 1, was = Q.avg;
+      for (let i = 0; i < n; i++) { const k = next(Q.at[by], 1); if (always || Q.ease[k] <= Q.ease[Q.at[by]]) Q.at[by] = k; }
+      if (Q.at[by] !== Q.step) { fine(Q.at[by]); Q.was = was; }
     } else if (!by && Q.at[0] > 0 && Q.hold > Q.wait && Q.avg < (Q.hzDt || 0.0167) * 1.12) {
       Q.up = true;
-      fine(--Q.at[0]);
-    } else if (Q.hold > 6) Q.up = false;
+      fine(Q.at[0] = next(Q.at[0], -1));
+    } else if (Q.spare && Q.hold > Q.wait && Q.avg < (Q.hzDt || 0.0167) * 1.12 && Q.work < 0.45 * Q.avg) {
+      Q.spare--;
+      Q.hold = 0;
+    } else if (!by && !Q.at[0] && Q.ease[Q.at[1]] && Q.hold > Q.wait) { // (nor does the flight go on without, once there is time for all of it again)
+      Q.at[1] = next(Q.at[1], -1);
+      Q.hold = 0;
+    } else if (Q.hold > 6) { Q.up = false; Q.was = Q.vain = 0; }
   }
+  // (the next step that is another picture: on a screen of few pixels the first ones are all the same)
+  function next(k, dir) {
+    const Q = quality, like = (i, j) => Q.ease[i] === Q.ease[j] && Math.abs(fineOf(i) - fineOf(j)) < 0.01, end = dir > 0 ? Q.scale.length - 1 : 0;
+    let n = k;
+    while (n !== end && like(n, k)) n += dir;
+    if (dir < 0) while (n > 0 && like(n - 1, n)) n--;
+    return n;
+  }
+  const most = (k, n) => Math.min(window.devicePixelRatio || 1, k, Math.sqrt(n / (view.w * view.h))); // (a very large screen: not all of it)
+  const ownOf = (k) => most(2, Math.min(low ? (matchMedia('(pointer: coarse)').matches ? 1.8e6 : 2.4e6) : 8.6e6, [9e9, 9e9, 3.2e6, 2.1e6][quality.ease[k]])), fineOf = (k) => Math.min(ownOf(k), most(quality.scale[k], low ? (space.grade === 1 ? 2.1e6 : 1.3e6) : 5.2e6));
   function fine(step) {
     quality.step = step;
     quality.hold = 0;
     quality.avg = quality.hzDt || 0.016;
+    try { sessionStorage.setItem('abissal_ease', quality.ease[step]); } catch (e) { /* private mode */ }
     resize(view.w, view.h);
   }
   const fitOver = () => { if (over) { over.setQuality({ dpr: view.own, count: Math.round(over.most * ramp(view.dpr, 0.3, 1.2)) }); over.resize(view.w, view.h); } };
@@ -3635,10 +3681,9 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     view.h = h;
     view.tall = w / h < 0.92;
     view.fov = view.tall ? 58 : 50;
-    // (a very large screen: not all of it)
-    const most = (k, n) => Math.min(window.devicePixelRatio || 1, k, Math.sqrt(n / (w * h)));
-    view.own = most(2, low ? 1.8e6 : 8.6e6);
-    view.dpr = Math.min(view.own, quality.pin || most(quality.scale[quality.step], low ? 1.3e6 : 5.2e6));
+    view.own = ownOf(quality.step);
+    view.dpr = Math.min(view.own, quality.pin || fineOf(quality.step));
+    space.ease(quality.pin ? 0 : quality.ease[quality.step]);
     nodes.forEach((n, i) => { cardTop[i] = n.offsetHeight ? n.parentElement.offsetTop + n.parentElement.offsetHeight - n.offsetHeight : 0; });
     space.resize(w, h, view.dpr, view.own);
     fitOver();
@@ -4826,6 +4871,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
 
   // ---------- out ----------
   const api = {
+    work: 0, // (how long the page's own part of a frame takes, ms: app.js, frame)
+    get ease() { return quality.pin ? 0 : Math.max(quality.ease[quality.step], quality.spare); }, // (how much the guide is made easier: avatar-scene.js, stepFrame)
     guide, frame, resize, goTo, enter, leave, ask, panel,
     // the page opened: the view out in the deep, waiting; and there it comes (arriving: till the
     // page is to be seen, that is till it is about there)
