@@ -1331,8 +1331,9 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     let yv = mx * G.turn * (soft ? mix(1, swift, 0.5) : swift), pv = my * G.climb * (soft ? 1 : swift);
     if (course) {
       const C = course, end = C.pts[C.pts.length - 1], rest = ship.p.distanceTo(end);
-      // (one from another area: once the page is there, and it is not to come in faster than it can stop)
-      if (C.late ? (Math.abs(s - C.to.s) < 0.05 && (rest < 60 + ship.speed * 0.5 || ship.speed < 480)) || C.t > 6 : rest < 34 + ship.speed * 0.4 || C.t > 22) { land(C.to); return; }
+      // (one from another area: once the page is there, and it is not to come in faster than it can stop.
+      // However long that takes: put down while the page is still far off, the view would be cut to there)
+      if (C.late ? (Math.abs(s - C.to.s) < 0.05 && (rest < 60 + ship.speed * 0.5 || ship.speed < 480)) || C.t > 30 : rest < 34 + ship.speed * 0.4 || C.t > 22) { land(C.to); return; }
       while (C.k < C.pts.length - 1 && C.pts[C.k].distanceTo(ship.p) < 24 + ship.speed * 0.26) C.k++;
       // (it looks past the post it is coming to, over to the next)
       const reach = 24 + ship.speed * 0.26, k1 = Math.min(C.k + 1, C.pts.length - 1);
