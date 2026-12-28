@@ -7240,6 +7240,15 @@ html.is-detail:has(.is-air[open]) .avatar-stage:not(.is-over) {
   transition: transform 0.5s var(--ease-out), opacity 0.3s ease, visibility 0s linear 0.5s;
 }
 
+/* (the way back is not marked under what is being said) */
+.is-wild .marks {
+  transition: opacity 0.25s;
+}
+
+.is-wild:has(.duel-call.is-on) .marks {
+  opacity: 0;
+}
+
 .is-duel:not(.is-wild) .marks,
 .is-duel :is(.free-bar, .land-btn, .gift, .dock) {
   opacity: 0 !important;
@@ -7664,6 +7673,11 @@ html.is-detail:has(.is-air[open]) .avatar-stage:not(.is-over) {
     left: 12px;
     width: calc(100vw - 24px);
     transform: none;
+  }
+
+  /* (clear of the way back, which hangs over that end of it) */
+  .duel-boss i {
+    right: 92px;
   }
 
   .duel-exit {

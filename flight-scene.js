@@ -1508,7 +1508,7 @@ export function createSpace(canvas, { low = false } = {}) {
   const weather = createWeather({ scene, time, sun, low, kit, relics, noise: billows, tri, dice });
   const surge = createSurge({ scene, time, many: relics.cores.length });
   const arena = createArena({ scene, time, low, kit, shots });
-  const giants = createWild({ scene, time, low, kit, shots });
+  const giants = createWild({ scene, time, low, kit, shots, sun, noise: billows });
   // (who shoots back: there, or past the edge of the map; never both)
   const whose = (o) => (o.wild ? giants : arena);
   shots.foes = {
@@ -1774,7 +1774,7 @@ export function createSpace(canvas, { low = false } = {}) {
     if (S.relics) relics.step(dt, Object.assign(S.relics, { eye: camera.position, aspect: camera.aspect, h: inner.h }));
     if (S.lead) lead.step(dt, Object.assign(S.lead, { eye: camera.position, aspect: camera.aspect, h: inner.h }));
     if (S.nova) { nova.step(dt, S.nova, camera, inner.h); surge.step(dt, camera, inner.h); }
-    if (S.arena) { arena.step(dt, Object.assign(S.arena, { eye: camera.position, aspect: camera.aspect, h: inner.h })); giants.step(dt, S.arena); }
+    if (S.arena) { arena.step(dt, Object.assign(S.arena, { cam: camera, eye: camera.position, aspect: camera.aspect, h: inner.h })); giants.step(dt, S.arena); }
     shots.step(dt, { aspect: camera.aspect, h: inner.h });
 
     dustU.uEye.value.copy(camera.position);

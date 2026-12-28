@@ -3497,7 +3497,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // (stacked, the page's text runs over all of it: held down there)
     const under = abroad() ? 1 : O.stacked ? 1 - 0.42 * smooth((s - 5.6) / 0.4) - 0.12 * looking - (s > 10 && s < 11 ? 0.16 * Math.sin(Math.PI * (s - 10)) : 0) : O.tall ? 1 - 0.42 * smooth((s - 10.3) / 0.6) : 1;
     veil += ((O.aside ? 0.5 : 1) * under - veil) * damp(4, idle);
-    objects.step(idle, { s, b: s > 10 ? 4 : clamp(s - 6, 0, 4), phase: O.phase, layer: O.layer, road: O.road, seat: O.seat, shift: O.shift, aside: O.aside, page: coming ? 0 : O.page * (1 - out.page), fade: coming ? 0 : O.page, free: roams(), tour: tour.on, keys: controls.on && controls.keyed && !tour.on ? 1 : 0, help: controls.on && helps && !tour.on ? 1 : 0, offer: controls.on && controls.offered && !tour.on ? 1 : 0, dock: controls.on && bay.on ? 1 : 0, gift: controls.given && gifts.card && !tour.on ? gifts.card.i : -1, marks: mode === 'hand' || (s > 4.5 && s < 5.4 && stage.matches('.is-live.is-pinned')), near: shown && stage.classList.contains('has-near') && warp < 0.02 && mode !== 'inside' && mode !== 'dive' ? near : -1, lens, guide: guideAt() });
+    objects.step(idle, { s, b: s > 10 ? 4 : clamp(s - 6, 0, 4), phase: O.phase, layer: O.layer, road: O.road, seat: O.seat, shift: O.shift, aside: O.aside, page: coming ? 0 : O.page * (1 - out.page), fade: coming ? 0 : O.page, free: roams(), tour: tour.on, keys: controls.on && controls.keyed && !tour.on ? 1 : 0, help: controls.on && helps && !tour.on ? 1 : 0, offer: controls.on && controls.offered && !tour.on ? 1 : 0, dock: controls.on && bay.on ? 1 : 0, gift: controls.given && gifts.card && !tour.on ? gifts.card.i : -1, marks: (mode === 'hand' && !(fight.wild && fight.duel.dbg.H.call > 0)) || (s > 4.5 && s < 5.4 && stage.matches('.is-live.is-pinned')), near: shown && stage.classList.contains('has-near') && warp < 0.02 && mode !== 'inside' && mode !== 'dive' ? near : -1, lens, guide: guideAt() });
     panel.step(idle);
     panel.paint();
     playKey.step(idle);
@@ -3824,7 +3824,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     upThere(S.goal.c, S.goal.up);
     const d = S.goal.c.distanceTo(abroad() ? ship.p : lens.p) - S.goal.r, reach = gate ? 150 : N1.reach;
     // (all of it to who flies by hand; with a page to be read, a glimpse of where that goes on)
-    S.k = (fight.on && !fight.wild) || fight.down || fight.dark || pass || coming || cut.on || mode === 'dive' || mode === 'inside' || (weather.taking || relics.taking) ? 0 : (by ? 1 : 0.5) * Math.max(by ? 0.3 : 0, ramp(d, reach * 0.5, reach * 1.15)) * (track.count && track.near < 430 ? 0.35 : 1);
+    S.k = (fight.on && (!fight.wild || fight.duel.dbg.H.call > 0)) || fight.down || fight.dark || pass || coming || cut.on || mode === 'dive' || mode === 'inside' || (weather.taking || relics.taking) ? 0 : (by ? 1 : 0.5) * Math.max(by ? 0.3 : 0, ramp(d, reach * 0.5, reach * 1.15)) * (track.count && track.near < 430 ? 0.35 : 1);
   }
   trail.door = { c: GATE.c, r: GATE.r, up: null };
   const sight = make('div', 'sight', '<i></i>', { 'aria-hidden': 'true' });
@@ -4342,7 +4342,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   // and he is one more thing in their way: hunted from there on, till he is back where they do not
   // follow, or down; and then it is in the last place he was at that it goes on, with all it had.
   //   off: how far off the road it is, on: the nearest of that    from: the last place it was at
-  const beyond = { off: 0, on: new V3(), from: null, told: false, air: 0, t: 0, near: 1e9 };
+  const beyond = { off: 0, on: new V3(), from: null, told: false, told1: new Set(), air: 0, t: 0, near: 1e9 };
   // How far that is off all there is on the map: the road, and the turns off it.
   const st1 = new V3(), st2 = new V3(), st3 = new V3();
   function astray(p, o) {
@@ -4394,8 +4394,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
         if (d > 11000 || (B.off > 1500 && d > 4600 && on < 0.35 && b.dot(c.subVectors(ship.p, B.on)) > 0)) setWar();
       }
       if (B.off < 1900) B.told = false; else if (!B.told && B.off > WILD.rim && !course) { B.told = true; note = { t: ['Você está saindo do mapa. Daqui em diante, por sua conta e risco', 'Saindo do mapa: por sua conta e risco'], till: clock + 6 }; sfx('foe-load', { gain: 0.8, rate: 0.8 }); }
-      B.near = giants.ready && T.at && T.k > 0.4 ? Math.min(giants.L.p.distanceTo(ship.p), giants.D.p.distanceTo(ship.p)) : 1e9;
-      if (T.at && giants.ready && !course && !pass && !weather.taking && !relics.taking && nova.k < 0.02 && giants.L.p.distanceTo(ship.p) < 7400 && (B.off > WILD.deep || (B.off > WILD.back + 250 && B.near < 1500))) { enterWild(); return true; }
+      B.near = giants.ready && T.at && T.k > 0.4 ? giants.near(ship.p) : 1e9;
+      if (T.at && giants.ready && !course && !pass && !weather.taking && !relics.taking && nova.k < 0.02 && giants.near(ship.p) < 7400 && (B.off > WILD.deep || (B.off > WILD.back + 250 && B.near < 1500))) { enterWild(); return true; }
       return false;
     }
     if (!fight.wild) return false;
@@ -4408,7 +4408,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       if (o < 0) ship.v.addScaledVector(a, -1.25 * o);
       if (giants.hurt(9, c.copy(ship.p).addScaledVector(a, -3), 'wall')) { ship.v.addScaledVector(a, 90); ship.speed *= 0.7; pace1.speed = 0; body.v.give += 4; sfx('land', { rate: 0.8 }); }
     }
-    if (!fight.down && B.off < WILD.back && giants.L.mode !== 'strike') {
+    if (!fight.down && B.off < WILD.back && !giants.striking) {
       leaveWild();
       note = { t: ['De volta ao mapa: eles não passam daqui', 'De volta ao mapa'], till: clock + 5 };
       sfx('duel-clear');
@@ -4429,8 +4429,8 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     note = null;
     gun.lock = null;
     fight.duel.end('');
-    fight.duel.as(G9.name);
     giants.begin();
+    fight.duel.as(G9.name);
     choose(out.here || beyond.from);
   }
   function leaveWild() {
@@ -4696,18 +4696,32 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     const { hurt, evade, now, guard, near: by1, lost: down1, hit } = arena.on;
     Object.assign(giants.on, {
       hurt, evade, now, guard, hit, near: by1, lost: down1,
-      start() {
+      start(f) {
         fight.cred.clear();
         Object.assign(gifts, { two: 0, charge: 2 });
-        fight.duel.call('Fora do mapa', 'Duas máquinas de guerra lutam aqui há séculos, e nenhuma obedece a ninguém. Fuja.', 4.4, 'foe');
+        fight.duel.call('Fora do mapa', `O ${f.name} viu o robô. Fuja.`, 3.4, 'foe');
         fight.duel.tip(coarse.matches ? 'Siga a marca para voltar ao mapa' : 'Siga a marca para voltar ao mapa · <kbd>Q</kbd><kbd>E</kbd> esquiva · <kbd>Shift</kbd> turbo', 11);
         sfx('duel-in');
-        controls.live.textContent = 'Fora do mapa. O Leviatã está atrás do robô. Volte para a rota, ou Esc para voltar.';
+        controls.live.textContent = `Fora do mapa. O ${f.name} está atrás do robô. Volte para a rota, ou Esc para voltar.`;
       },
+      // (now the other one)
+      swap(f, was) {
+        fight.duel.as(f.name);
+        fight.duel.call(f.name, `O ${was.name} recuou. Agora o ${f.name} caça o robô.`, 2.6, 'foe');
+        controls.live.textContent = `O ${f.name} está atrás do robô.`;
+      },
+      // (the ship: gone through; heard and felt as far as it is seen)
+      fall(f, p) {
+        from2('giant-fall', p, 1, 1, 9000);
+        by2(p, 2.0, 6000);
+        if (fight.wild && !fight.down && p.distanceTo(ship.p) < 4200) slowly(0.4, 0.55);
+      },
+      back(f) { fight.duel.call(f.name, 'Voltou do escuro, atrás do robô.', 2.4, 'foe'); controls.live.textContent = `O ${f.name} voltou e está atrás do robô.`; },
       roar(f, reels) { from2('giant-roar', f.p, 1, reels ? 1.15 : 1, 7000); by2(f.p, 1.1, 5000); if (reels) { slowly(0.4, 0.4); fight.duel.tip('<b>Ele recuou</b> aproveite para fugir', 3); } },
       tell(f) {
         from2('giant-tell', f.p, 1, f.act === 'beam' ? 1.2 : 1, 4000);
-        if (f.act === 'beam' ? !beyond.beams : !beyond.bites) { beyond[f.act === 'beam' ? 'beams' : 'bites'] = true; fight.duel.tip(f.act === 'beam' ? '<b>Raio</b> saia da linha vermelha' : '<b>Mordida</b> esquive quando ele chegar perto', 2.6); }
+        const how = { beam: '<b>Raio</b> saia da linha de luz', bite: '<b>Mordida</b> esquive quando ele chegar perto', spit: '<b>Rajada</b> esquive antes dos tiros chegarem' }[f.act];
+        if (how && !beyond.told1.has(f.act)) { beyond.told1.add(f.act); fight.duel.tip(how, 2.6); }
       },
       beam(f) { from2('foe-beam', f.p, 1, 0.7, 4000); shake = Math.max(shake, 0.7); },
       snap(f, p) { from2('giant-snap', p, 1, 1, 2600); by2(p, 1, 900); },

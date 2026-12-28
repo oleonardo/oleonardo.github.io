@@ -200,6 +200,7 @@ uniform vec4 uHaze;    // what of the sky lies before what is as far off as that
 uniform float uWorn;   // (how long it has been dead)
 uniform vec2 uVast;    // how many of its great plates there are to a unit of it, and of its windows
 uniform float uGone;   // (and none of it there at all, 0..1: let through a speck at a time)
+uniform vec4 uKin;     // the light of its kind; and whose: 0 the Leviathan's, 1 the Basilisk's, which is pale
 #endif
 #ifdef RIVAL
 uniform vec4 uMark[6]; // where a shot has just landed on it, and how long ago (s; less than nothing: nowhere)
@@ -449,7 +450,7 @@ void main() {
     alb = vec3(0.012);
     rough = 0.12;
   } else if (m == 10) { // working light, white
-    glow = vec3(0.86, 0.94, 1.0) * 1.9 * uLit;
+    glow = vec3(0.86, 0.94, 1.0) * 1.9 * uLit * (1.0 - uFoe.w);
     alb = vec3(0.2);
   } else if (m == 13) { // a strip that changes: amber, till it is flown through; and the agents' from there on, both ways round from where that was
     float a = abs(mod(atan(vP.y, vP.x) - uTurn.y + 9.42477796, 6.28318531) - 3.14159265) / 3.14159265;
@@ -503,9 +504,18 @@ void main() {
 #endif
     alb = mix(alb, vec3(0.42, 0.36, 0.35), edge * 0.7);
     glow = mix(vec3(0.55, 0.018, 0.035), vec3(0.02, 0.32, 0.27), uFoe.x) * pow(1.0 - max(dot(N, V), 0.0), 3.5) * 0.30 * uLit * (1.0 - uFoe.w);
+#ifdef VAST
+    if (uKin.w > 0.5) {
+      glow = uKin.rgb * vec3(0.55, 0.60, 0.78) * pow(1.0 - max(dot(N, V), 0.0), 3.5) * 0.30 * uLit;
+      alb = vD > 11.5 ? alb.r * vec3(0.34, 0.16, 0.92) : alb * 2.6 + vec3(0.018, 0.017, 0.022);
+    }
+#endif
   } else if (m == 15) { // and what is alight on them: nothing else out there is that red
     float run = 0.80 + 0.20 * sin(uTime * 5.0 + dot(vP, vec3(2.1, 1.3, 0.9)));
     vec3 own = mix(vec3(1.0, 0.030, 0.045), vec3(0.10, 0.92, 0.76), uFoe.x);
+#ifdef VAST
+    own = uKin.rgb;
+#endif
     glow = (own * (2.2 + 2.6 * uHot + 6.0 * uFoe.z) + vec3(1.0, 0.55, 0.45) * 2.5 * uFoe.z) * run * uLit * (1.0 - uFoe.w);
 #ifdef WORN
     glow *= 0.34; // (the place's own: less of it, so that those in there are what is alight)
@@ -539,7 +549,7 @@ void main() {
       vec2 q = uv * uVast.y * vec2(1.0, 0.62), id = floor(q), f = abs(fract(q) - 0.5);
       float row = step(0.80, hash(vec2(id.y, dice * 5.0 + floor(q.x * 0.045)))), lit1 = step(0.42, hash(id + dice * 3.0)), far = smoothstep(0.30, 0.12, px * uVast.y);
       float pane = smoothstep(0.30, 0.24, f.x) * smoothstep(0.17, 0.12, f.y);
-      glow += mix(vec3(0.62, 0.82, 1.0), vec3(1.0, 0.86, 0.68), step(0.8, hash(id.yx + 5.0))) * row * mix(0.09, pane * lit1, far) * (1.0 - burnt) * 1.7 * uLit;
+      glow += mix(vec3(0.62, 0.82, 1.0), vec3(1.0, 0.86, 0.68), step(0.8, hash(id.yx + 5.0))) * row * mix(0.09, pane * lit1, far) * (1.0 - burnt) * 1.7 * uLit * (1.0 - uFoe.w);
       alb = mix(alb, vec3(0.02), row * pane * far);
     }
     alb = mix(alb, vec3(0.085, 0.078, 0.072) * mix(0.6, 1.3, h0), uWorn * 0.88);

@@ -62,9 +62,10 @@ const PARTS = ['head', 'torso', 'legL', 'legR', 'armL', 'armR'];
 // All of a list's shapes in one, with the corners that fall into the same small cell of it made
 // one: as many as can be told apart from where it is seen (up to 4096 cells from its middle; past
 // that two far corners would pass for one).  list: [shape, material, dice, where]
-export function thin(list, cell) {
+export function thin(list, cell, marks) { // (marks: where in it each of them begins)
   const ids = new Map(), P = [], N = [], X = [], C = [], idx = [], p = new V3(), n = new V3(), m3 = new THREE.Matrix3(), tri = [0, 0, 0];
   for (const [g, mat, dice, M] of list) {
+    if (marks) marks.push(idx.length);
     const pos = g.attributes.position, nor = g.attributes.normal, ix = g.index, count = ix ? ix.count : pos.count, key = (dice * 16 + mat) & 255;
     const own = new Int32Array(pos.count).fill(-1);
     if (M) m3.getNormalMatrix(M);

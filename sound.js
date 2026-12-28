@@ -125,6 +125,7 @@
       'giant-roar': { file: 'thunder', gain: 0.62, cool: 1.5, rate: 0.36, with: [{ id: 'portal-out', gain: 0.5, rate: 0.3 }, { id: 'palm-brake', gain: 0.4, rate: 0.32, late: 0.08 }, { id: 'transmit', gain: 0.24, rate: 0.36, late: 0.2 }] },
       'giant-tell': { file: 'transmit', gain: 0.42, cool: 0.6, rate: 0.38, with: [{ id: 'palm-brake', gain: 0.34, rate: 0.42 }, { id: 'thunder', gain: 0.26, rate: 0.5, late: 0.15 }] },
       'giant-snap': { file: 'stunt-impact', gain: 0.6, cool: 0.3, rate: 0.5, with: [{ id: 'rock-break', gain: 0.4, rate: 0.5 }, { id: 'land', gain: 0.5, rate: 0.45, late: 0.03 }] },
+      'giant-fall': { file: 'rock-break', gain: 0.72, cool: 2, rate: 0.34, with: [{ id: 'thunder', gain: 0.7, rate: 0.28 }, { id: 'stunt-impact', gain: 0.6, rate: 0.36, late: 0.04 }, { id: 'portal-out', gain: 0.5, rate: 0.3, late: 0.2 }, { id: 'dissolve', gain: 0.3, rate: 0.4, late: 0.7 }] }, // (the ship, gone through)
       'giant-gun': { file: 'thunder', gain: 0.3, cool: 0.09, rate: 1.25, vary: 0.08, with: [{ id: 'land', gain: 0.4, rate: 0.7 }] },
       hurt: { file: 'stunt-impact', gain: 0.46, cool: 0.12, rate: 1.2, vary: 0.06, with: [{ id: 'zap', gain: 0.26, rate: 0.8 }] },
       'low-life': { file: 'land', gain: 0.4, cool: 0.4, rate: 0.62, with: [{ id: 'land', gain: 0.28, rate: 0.56, late: 0.17 }] },
