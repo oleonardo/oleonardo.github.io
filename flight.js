@@ -3934,7 +3934,9 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   bar.append(route);
   stage.append(bar);
   const deckEl = stage.querySelector('.deck'), keepOff = [stage.querySelector('.work-head'), deckEl, route, help, controls.key, controls.near, controls.fire, controls.dash, controls.nova, controls.gift, controls.dock];
-  nodes.forEach((n) => {
+  nodes.forEach((n, i) => {
+    // (what the area is, on the screen of each: a title of its own over the sky went along with the flight)
+    n.querySelector('.project-body').prepend(make('p', 'project-case mono', `<span>Caso em vídeo</span><span>${i + 1} de ${nodes.length}</span>`));
     const cta = n.querySelector('.cta');
     n.ctaWas = cta.textContent;
     cta.textContent = 'Entrar no mundo';
@@ -4165,7 +4167,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   };
 
   // Names never over one another, nor over what is written on the panel: the nearest first,
-  // and what has no room only shows its frame.
+  // and what has no room shows none; nor does the world it is at, whose card has its name.
   const tagRects = [], headBox = [0, 0, 0, 0], deckBox = [0, 0, 0, 0], cardBox = [0, 0, 0, 0], titleBox = [0, 0, 0, 0];
   const titleEl = stage.querySelector('.work-title');
   // how far (x, y) is from it, to its side or over it
@@ -4208,11 +4210,12 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     for (const o of order) if (!o.crowd && !o.tw) { o.tw = o.tag.offsetWidth; o.th = o.tag.offsetHeight; }
     for (const o of order) {
       if (o.crowd) continue;
+      if (o.is && o.i >= 0) { if (!o.mute) { o.mute = true; o.el.classList.add('is-mute'); } continue; }
       const w = o.tw, h = o.th;
       // (at the edge of the screen its name keeps inside it)
-      // (nor over a nearer world: then from the other end of its frame)
-      // (and one as large as the zone is named under the menu, not behind it)
-      const l0 = o.out ? o.mx - w / 2 : o.mx - o.s / 2, t0 = o.out ? o.my + 26 : o.my - o.s / 2 - 8 - h, t1 = o.zone && !o.out ? Math.round(Math.max(0, 84 - t0)) : 0;
+      // (nor over a nearer world: then to one side of its own)
+      // (and one that fills the screen is named under the menu, not behind it)
+      const l0 = o.mx - w / 2, t0 = o.out ? o.my + 26 : o.my - o.s / 2 - 8 - h, t1 = !o.out ? Math.round(Math.max(0, 84 - t0)) : 0;
       let low = t1, t = t0 + low;
       const fit = (x) => { const l = clamp(x, 10, Math.max(10, view.w - w - 10)); return [l - 6, t - 2, l + w + 6, t + h + 2]; };
       const hits = (b) => over(b) || !o.out && discs.some((q) => q !== o && q.d < o.d && Math.hypot(clamp(q.x, b[0], b[2]) - q.x, clamp(q.y, b[1], b[3]) - q.y) < q.R + 8);
@@ -4224,7 +4227,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
         mute = true;
         for (const y of o.out ? [-56 - h] : [h + o.s + 16, 0, guide.on ? Math.min(0, guide.y - guide.h * 0.57 - h - 8 - t0) : 0, Math.round((h + o.s + 16) / 2), near >= 0 ? Math.round(headBox[3] - 18 - t0) : 0]) {
           low = y; t = t0 + low;
-          const q = [fit(l0), fit(o.mx - w / 2), fit(o.mx + o.s / 2 - w), fit(o.mx + o.s / 2 + 14)].find((b) => !hits(b));
+          const q = [fit(l0), fit(o.mx - o.s / 2), fit(o.mx + o.s / 2 - w), fit(o.mx + o.s / 2 + 14)].find((b) => !hits(b));
           if (q) { box = q; mute = false; break; }
         }
         if (mute) { low = t1; t = t0 + low; }
@@ -5082,7 +5085,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       document.documentElement.classList.remove('is-pilot', 'is-held', 'is-bare', 'is-unseen');
       controls.drop();
       for (const n of [layer, bar]) n.remove();
-      for (const n of nodes) { n.classList.remove('is-active'); n.querySelector('.cta').textContent = n.ctaWas; const h = n.querySelector('.flight-hint'); if (h) h.remove(); }
+      for (const n of nodes) { n.classList.remove('is-active'); n.querySelector('.cta').textContent = n.ctaWas; for (const h of n.querySelectorAll('.flight-hint, .project-case')) h.remove(); }
       stage.classList.remove('is-live', 'is-ready', 'is-pinned', 'is-hand', 'is-away', 'has-near');
       space.dispose();
     },

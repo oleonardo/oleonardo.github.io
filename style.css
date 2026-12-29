@@ -1624,6 +1624,21 @@ html[data-sound="on"] .sound-bars i {
   padding: 18px 24px 22px;
 }
 
+.project-case {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  margin: 0;
+  font-size: var(--t-label);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--foam);
+}
+
+.project-case span + span {
+  color: var(--mist);
+}
+
 .project-tags {
   display: flex;
   flex-wrap: wrap;
@@ -1796,29 +1811,22 @@ html[data-sound="on"] .sound-bars i {
   opacity: 1;
 }
 
-.has-flight .work-head {
+/* What the areas flown over are called is on the screens there and in the menu. Their own titles
+   have no screen to stand on: over the sky they went along with the flight, flat on the glass.
+   They are there for who has the page read out, and for its outline. */
+.has-flight .work-head,
+.js.in-space .story-head {
   position: absolute;
-  top: calc(var(--topbar-h) + clamp(16px, 4.2vh, 40px) + var(--lift) * 0.5);
+  top: calc(var(--topbar-h) + 14px);
   left: var(--side);
-  z-index: 2;
-  max-width: 420px;
+  width: 1px;
+  height: 24px;
   margin: 0;
   padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
   pointer-events: none;
-  transition: opacity 0.4s ease;
-}
-
-/* (another world may be right behind it, and they are large and bright: a shade of its own) */
-.has-flight .work-head::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: -90px -120px -80px -140px;
-  background: radial-gradient(closest-side, rgba(4, 7, 14, 0.86) 34%, rgba(4, 7, 14, 0.6) 62%, transparent);
-}
-
-.has-flight .work-lead {
-  display: block;
 }
 
 /* the card of the world in front: a panel, its poster is the world itself */
@@ -1899,7 +1907,7 @@ html[data-sound="on"] .sound-bars i {
 }
 
 /* in a world, or on the way in or out of it, there is only the world */
-.has-flight .work-stage.is-away :is(.work-head, .deck, .flight-bar) {
+.has-flight .work-stage.is-away :is(.deck, .flight-bar) {
   opacity: 0;
   pointer-events: none;
 }
@@ -1947,7 +1955,7 @@ html[data-sound="on"] .sound-bars i {
   visibility: hidden;
 }
 
-/* four corners round the world, as large as it looks */
+/* what of it can be pressed: as much as it looks. Nothing is drawn there, its name is enough */
 .mark-box {
   position: absolute;
   width: var(--s);
@@ -1955,27 +1963,16 @@ html[data-sound="on"] .sound-bars i {
   transform: translate(-50%, -50%);
   pointer-events: auto;
   cursor: pointer;
-  opacity: 0.75;
-  background:
-    linear-gradient(var(--mist), var(--mist)) 0 0 / 14px 1px,
-    linear-gradient(var(--mist), var(--mist)) 0 0 / 1px 14px,
-    linear-gradient(var(--mist), var(--mist)) 100% 0 / 14px 1px,
-    linear-gradient(var(--mist), var(--mist)) 100% 0 / 1px 14px,
-    linear-gradient(var(--mist), var(--mist)) 0 100% / 14px 1px,
-    linear-gradient(var(--mist), var(--mist)) 0 100% / 1px 14px,
-    linear-gradient(var(--mist), var(--mist)) 100% 100% / 14px 1px,
-    linear-gradient(var(--mist), var(--mist)) 100% 100% / 1px 14px;
-  background-repeat: no-repeat;
 }
 
 .mark-tag {
   position: absolute;
   top: calc(var(--s) * -0.5 - 8px);
-  left: calc(var(--s) * -0.5);
+  left: 0;
   display: flex;
   gap: 10px;
   align-items: baseline;
-  transform: translate(var(--dx, 0px), calc(var(--dy, 0px) - 100%));
+  transform: translate(calc(-50% + var(--dx, 0px)), calc(var(--dy, 0px) - 100%));
   font-size: var(--t-label);
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -2096,28 +2093,15 @@ html[data-sound="on"] .sound-bars i {
   color: #ff8286;
 }
 
-/* the one it is at */
-.mark.is-near .mark-box {
-  opacity: 1;
-  background-image: linear-gradient(var(--amber), var(--amber)), linear-gradient(var(--amber), var(--amber)), linear-gradient(var(--amber), var(--amber)), linear-gradient(var(--amber), var(--amber)),
-    linear-gradient(var(--amber), var(--amber)), linear-gradient(var(--amber), var(--amber)), linear-gradient(var(--amber), var(--amber)), linear-gradient(var(--amber), var(--amber));
-  background-size: 26px 2px, 2px 26px, 26px 2px, 2px 26px, 26px 2px, 2px 26px, 26px 2px, 2px 26px;
-}
-
 /* the gate to the next area: a ring */
 .mark.is-gate .mark-box {
-  border: 1px dashed rgba(255, 179, 92, 0.55);
   border-radius: 50%;
-  background: none;
 }
 
 /* off the screen: at its edge, an arrow the way it lies */
 .mark.is-out .mark-box {
   width: 12px;
   height: 12px;
-  border: 1px solid var(--mist);
-  background: none;
-  transform: translate(-50%, -50%) rotate(45deg);
 }
 
 .mark.is-out .mark-arrow {
@@ -2158,9 +2142,6 @@ html[data-sound="on"] .sound-bars i {
 }
 
 /* (all of them things of the ship's, where its cards are: flight-objects.js, mark) */
-.flight-hud.is-thing .mark-box,
-.flight-hud.is-thing .mark.is-near .mark-box,
-.flight-hud.is-thing .mark.is-gate .mark-box,
 .flight-hud.is-thing .sight i::before {
   border-color: transparent;
   background: none;
@@ -2747,33 +2728,6 @@ html.is-held,
     bottom: 0;
   }
 
-  .has-flight .work-head {
-    top: calc(var(--topbar-h) + 10px);
-    right: var(--gutter);
-    max-width: none;
-  }
-
-  .has-flight .work-title {
-    font-size: 30px;
-  }
-
-  /* (a world may be right behind it) */
-  .has-flight .work-head {
-    text-shadow: 0 0 16px rgba(4, 7, 14, 0.85), 0 1px 3px rgba(4, 7, 14, 0.7);
-  }
-
-  /* (it explains itself once, before the first world) */
-  .has-flight .work-lead {
-    margin-top: 6px;
-    font-size: var(--t-note);
-  }
-
-  .has-flight .work-stage.has-gift .work-lead,
-  .has-flight .work-stage.has-near .work-lead {
-    opacity: 0;
-    transition: opacity 0.4s ease;
-  }
-
   .has-flight .deck {
     right: var(--gutter);
     bottom: calc(max(12px, env(safe-area-inset-bottom, 0px)) + 58px);
@@ -2828,13 +2782,9 @@ html.is-held,
   }
 
   /* (in the game there is no key: a line there says what a finger held down does) */
-  /* (a longer one in two lines: at its left there is what the area is called) */
   .is-game .free-bar .flight-help {
     position: static;
     display: block;
-    max-width: min(210px, calc(100vw - 180px));
-    line-height: 1.5;
-    text-wrap: balance;
     padding: 3px 9px 2px;
     background: rgba(4, 7, 14, 0.5);
     clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
@@ -2848,9 +2798,7 @@ html.is-held,
     left: var(--gutter);
     display: block;
     width: fit-content;
-    max-width: none;
     margin: 0 auto;
-    line-height: 1.7;
     text-align: center;
   }
 
@@ -2973,10 +2921,6 @@ html.is-held,
     display: none;
   }
 
-  .has-flight .work-lead {
-    display: none;
-  }
-
   /* (what it has been given: there too, and no wider than the guide leaves it) */
   .gift {
     top: auto;
@@ -3025,9 +2969,6 @@ html.is-held,
     -webkit-line-clamp: 3;
   }
 
-  .has-flight .work-lead {
-    display: none;
-  }
 }
 
 /* ---------- desktop 3D stages (need JS to be driven) ---------- */
@@ -4290,10 +4231,6 @@ html.is-held,
     padding: clamp(24px, 3.8vh, 34px) clamp(28px, 2.6vw, 38px) clamp(28px, 4.2vh, 38px);
   }
 
-  .in-space .story-head::before {
-    opacity: 0.5;
-  }
-
   .js.in-space :is(.beat-platform .platform-screen, .beat-seat .seat-screen) {
     width: min(620px, 45vw);
     margin-left: 12px;
@@ -4921,22 +4858,6 @@ html.gate:is(.gate-3d, :not(.gate-ready)) :is(main, .topbar) {
     pointer-events: none;
   }
 
-  .on-stage .story-head {
-    position: absolute;
-    top: calc(var(--topbar-h) + 14px);
-    left: var(--gutter);
-    z-index: 2;
-    margin: 0;
-  }
-
-  .on-stage .story-head .kicker {
-    margin-bottom: 6px;
-  }
-
-  .on-stage .story-title {
-    font-size: 30px;
-  }
-
   .on-stage .story-orbit {
     position: fixed;
     inset: 0;
@@ -5295,10 +5216,6 @@ html.gate:is(.gate-3d, :not(.gate-ready)) :is(main, .topbar) {
   }
 
   .on-stage .beat-title,
-  .on-stage .story-title {
-    font-size: 42px;
-  }
-
   .on-stage :is(.story-rail, .orbit-rail) {
     font-size: 13px;
   }
@@ -7162,11 +7079,6 @@ html.is-detail:has(.is-air[open]) .avatar-stage:not(.is-over) {
     line-height: 1.55;
   }
 
-  .on-stage .story-title,
-  .has-flight .work-title {
-    font-size: 26px;
-  }
-
   .on-stage :is(.tl-meta, .tl-span, .tl-item .tags li) {
     font-size: 10.5px;
   }
@@ -7778,7 +7690,7 @@ html.is-detail:has(.is-air[open]) .avatar-stage:not(.is-over) {
   transition: transform 0.5s var(--ease-out), opacity 0.3s ease, visibility 0s linear 0.5s;
 }
 
-.is-tour :is(.marks, .free-bar, .land-btn, .gift, .dock, .deck, .work-head, .flight-bar) {
+.is-tour :is(.marks, .free-bar, .land-btn, .gift, .dock, .deck, .flight-bar) {
   opacity: 0 !important;
   visibility: hidden !important;
   pointer-events: none !important;
