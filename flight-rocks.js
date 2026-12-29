@@ -371,7 +371,7 @@ export function createRocks({ scene, parts, time, sun, low, dice, ground, worlds
       for (const w of worlds) {
         d.subVectors(o.p, w.c);
         const need = w.r * w.reach + 24 + o.r;
-        if (d.length() < need) o.p.copy(w.c).addScaledVector(d.normalize(), need + rnd() * 60);
+        if (d.length() < need) o.p.copy(w.c).addScaledVector(d.normalize(), need + rnd() * 1.2 * w.r);
       }
       o.home.copy(o.p);
       put(o);

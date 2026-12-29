@@ -1208,9 +1208,14 @@
             s.snap = true;
             panel.wake();
           };
+          // (it is there already, farther down in what has a scroll of its own: off from the contact on a
+          // phone. That is not scrolled back under who has just taken off: only as it comes down again)
+          const [y0, y1] = ends(o.top());
+          if (s.roam && y1 - y0 > 24 && window.scrollY > y0 && window.scrollY <= y1 + 2) return;
           const wait = s.roam ? GONE - (performance.now() - s.off) : 0;
           if (wait > 0) laterT = setTimeout(() => { if (later) later(); }, wait); else later();
         };
+        f.onDown = () => { if (later) later(); };
         // (what is to stand in there is got ready on the way down)
         f.onEnter = (node) => fillProject(node.dataset.project);
         f.onOpen = (node) => {

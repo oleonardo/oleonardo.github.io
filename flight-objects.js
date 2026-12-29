@@ -1770,7 +1770,7 @@ export function createObjects({ space, voyage, view, low }) {
     for (const S of [groups.info[0], groups.form[0]]) {
       const b = placeOf(S.el, null), was = [S.p.clone(), S.q.clone(), S.px, S.w, S.h];
       stand(S, P1, b.x + b.w / 2, b.y - y0 + b.h / 2, b.w, b.h, 30, view.tall ? 0 : S.kind === 'info' ? 0.10 : -0.10, 0);
-      S.hung = { p: S.p.clone(), q: S.q.clone(), px: S.px, w: b.w, h: b.h, x: b.x, y: b.y, x1: new V3(1, 0, 0).applyQuaternion(P1.q), y1: new V3(0, 1, 0).applyQuaternion(P1.q) };
+      S.hung = { y0, p: S.p.clone(), q: S.q.clone(), px: S.px, w: b.w, h: b.h, x: b.x, y: b.y, x1: new V3(1, 0, 0).applyQuaternion(P1.q), y1: new V3(0, 1, 0).applyQuaternion(P1.q) };
       [S.px, S.w, S.h] = [was[2], was[3], was[4]];
       S.p.copy(was[0]);
       S.q.copy(was[1]);
@@ -2042,7 +2042,18 @@ export function createObjects({ space, voyage, view, low }) {
       }
     }
     const hangs = !!S.hung && C.free;
-    if (hangs) {
+    // (taken off from, on a phone or with the page anywhere but at its top, they are not where they
+    // hang: put there, they came down the screen again as if it scrolled. They go out where they
+    // were, and are there again once that is behind us)
+    if (!hangs) S.gone = null;
+    else if (!S.freed && s > 10.5 && (view.tall || Math.abs(window.scrollY - S.hung.y0) > 8)) S.gone = { x: S.box ? S.box.left : 0, y: S.box ? S.box.top + window.scrollY : 0 };
+    if (hangs && S.gone) {
+      const d = va.subVectors(S.hung.p, C.lens.p).length();
+      on = text = 0;
+      S.ox = S.gone.x;
+      S.oy = S.gone.y - window.scrollY;
+      if (S.on < 0.01 && (d > 300 || va.dot(vb.set(0, 0, -1).applyQuaternion(C.lens.q)) < -4)) S.gone = null;
+    } else if (hangs) {
       // (the contact's, for who comes by in flight: where they are at the end of the page)
       const H = S.hung, d = va.subVectors(C.lens.p, H.p).length(), side = va.dot(vb.set(0, 0, 1).applyQuaternion(H.q)) / Math.max(d, 1e-3);
       on = 1 - ramp(d, 300, 420);

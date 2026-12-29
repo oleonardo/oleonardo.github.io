@@ -366,8 +366,8 @@ void main() {
   float on = 0.0, hot = 0.0, wire = 0.0;
   if (abs(m) < 0.30) {
     // it goes over cell by cell: each one lights up, then turns
-    vec3 c = cell(d * 15.0);
-    float at = m + (c.z - 0.5) * 0.20;
+    vec3 c = cell(d * 30.0);
+    float at = m + (c.z - 0.5) * 0.15;
     on = smoothstep(-0.004, 0.004, at);
     float line = smoothstep(0.075, 0.015, c.y - c.x);
     float lip = exp(-pow(at * 24.0, 2.0));
@@ -451,7 +451,7 @@ void main() {
     float p = fract(uTime * 0.045 + aS.w * 7.0);
     away = smoothstep(0.06, 0.34, p) * (1.0 - smoothstep(0.62, 0.90, p));
   }
-  float lift = 0.012 + uOpen * (0.05 + 0.16 * aS.x) + 0.014 * sin(uTime * 0.7 + aS.x * 40.0) + away * (0.20 + 0.32 * aS.w);
+  float lift = 0.007 + uOpen * (0.02 + 0.07 * aS.x) + 0.006 * sin(uTime * 0.7 + aS.x * 40.0) + away * (0.07 + 0.15 * aS.w);
   mat3 R = turn(aC, away * (aS.w - 0.5) * 2.4);
   vec3 side = normalize(cross(aC, vec3(0.31, 0.9, 0.2)));
   mat3 T = turn(side, away * (aS.w - 0.35) * 0.6);
@@ -1136,8 +1136,8 @@ export function createSpace(canvas, { low = false } = {}) {
   const sun = { value: SUN };
   const rnd = dice(2027);
   const Q = low
-    ? { cube: 384, sky: 512, stars: 1700, dust: 220, rocks: 90, steps: 8, plates: 3, globe: 64 }
-    : { cube: 1024, sky: 1024, stars: 5200, dust: 520, rocks: 260, steps: 14, plates: 5, globe: 128 };
+    ? { cube: 384, sky: 512, stars: 1700, dust: 220, rocks: 90, steps: 8, plates: 5, globe: 64 }
+    : { cube: 1024, sky: 1024, stars: 5200, dust: 520, rocks: 260, steps: 14, plates: 9, globe: 128 };
 
   // ---------- baking, a face at a time ----------
   const tri = new THREE.BufferGeometry();
@@ -1284,7 +1284,7 @@ export function createSpace(canvas, { low = false } = {}) {
     addGlobe(W, globeMat(W, NET_FS, { uA: { value: bake(BAKE.net, Q.cube) } }));
     addAir(W, [0.16, 0.52, 0.62], [0.95, 0.42, 0.18], 3.0, 0.5);
     // agents all over it, each joined to its nearest; every ninth is a person
-    const n = low ? 200 : 420, P = [];
+    const n = low ? 420 : 1000, P = [];
     for (let i = 0; i < n; i++) {
       const y = 1 - (2 * (i + 0.5)) / n, r = Math.sqrt(1 - y * y), a = i * 2.399963 + rnd() * 0.5;
       P.push(new V3(r * Math.cos(a), y + (rnd() - 0.5) * 0.12, r * Math.sin(a)).normalize());
@@ -1307,8 +1307,8 @@ export function createSpace(canvas, { low = false } = {}) {
         const key = Math.min(i, j) * 1000 + Math.max(i, j);
         if (seen.has(key)) continue;
         seen.add(key);
-        const hop = 0.008 + Math.sqrt(d2) * 0.13, seed = rnd(), base = pos.length / 3;
-        const at = (u, out) => out.copy(P[from]).lerp(P[to], u).normalize().multiplyScalar(1.004 + hop * 4 * u * (1 - u));
+        const hop = 0.003 + Math.sqrt(d2) * 0.06, seed = rnd(), base = pos.length / 3;
+        const at = (u, out) => out.copy(P[from]).lerp(P[to], u).normalize().multiplyScalar(1.002 + hop * 4 * u * (1 - u));
         for (let k = 0; k <= SEG; k++) {
           const u = k / SEG;
           at(u, A);
@@ -1343,7 +1343,7 @@ export function createSpace(canvas, { low = false } = {}) {
     W.body.add(nodes);
     W.nodes = nodes;
     // and the three rings of people's decisions round it all
-    W.rings = [[1.34, 0.011, 1.18, 0.35, 48], [1.47, 0.0085, 0.5, 1.2, 72], [1.6, 0.0125, 1.62, -0.75, 36]].map(([r, t, rx, rz, seg], k) => {
+    W.rings = [[1.34, 0.0042, 1.18, 0.35, 144], [1.47, 0.0032, 0.5, 1.2, 216], [1.6, 0.0048, 1.62, -0.75, 108]].map(([r, t, rx, rz, seg], k) => {
       const m = new THREE.Mesh(new THREE.TorusGeometry(r, t, 4, 220), ringMat([seg, 0.62, 2.2 - k * 0.35, 1.2 + k * 0.4]));
       m.scale.setScalar(W.r);
       const h = new THREE.Group();
@@ -1360,8 +1360,8 @@ export function createSpace(canvas, { low = false } = {}) {
     const W = worlds[1];
     W.speed = 0.03;
     W.body.rotation.set(0.2, 0, -0.18);
-    W.air = 1.34;
-    addGlobe(W, globeMat(W, CORE_FS, {}, false), 0.925);
+    W.air = 1.16;
+    addGlobe(W, globeMat(W, CORE_FS, {}, false), 0.955);
     const plates = new THREE.Mesh(plateGeometry(Q.plates, rnd), new THREE.ShaderMaterial({ vertexShader: PLATE_VS, fragmentShader: PLATE_FS, uniforms: { uSun: sun, uTime: time, uOpen: { value: 0 } } }));
     plates.scale.setScalar(W.r);
     plates.frustumCulled = false;
@@ -1744,7 +1744,7 @@ export function createSpace(canvas, { low = false } = {}) {
       W.group.updateMatrixWorld();
       W.turn.value.setFromMatrix4(W.body.matrixWorld);
       const d = tmp.subVectors(W.c, camera.position).length() / W.r;
-      W.close.value = clamp01((2.6 - d) / 1.4);
+      W.close.value = clamp01(((W.far ? 2.6 : 3.8) - d) / 1.4);
       // (inside its air, the far side of the shell is the one to draw)
       const inside = d < W.air * 1.03;
       if (W.shell && W.shell.material.side !== (inside ? THREE.BackSide : THREE.FrontSide)) {
@@ -1914,10 +1914,10 @@ function plateGeometry(split, rnd) {
     e2.crossVectors(v, e1);
     const ring = f.map((c) => ({ c, a: Math.atan2(c.dot(e2), c.dot(e1)) })).sort((x, y) => x.a - y.a).map((o) => o.c);
     const wide = ring.reduce((m, c) => Math.max(m, c.distanceTo(v)), 0);
-    const high = 1 + dieA * 0.012;
+    const high = 1 + dieA * 0.007;
     // its corners: at the foot, at the rim, and in from the rim on its face
     const at = (c, k, r) => new V3().copy(v).lerp(c, k).normalize().multiplyScalar(r);
-    const foot = ring.map((c) => at(c, 0.9, 0.93)), rim = ring.map((c) => at(c, 0.93, high - 0.012)), face = ring.map((c) => at(c, 0.86, high));
+    const foot = ring.map((c) => at(c, 0.9, 0.96)), rim = ring.map((c) => at(c, 0.93, high - 0.007)), face = ring.map((c) => at(c, 0.86, high));
     const mid = new V3().copy(v).multiplyScalar(high);
     const put = (p, kind, inn) => {
       pos.push(p.x, p.y, p.z);

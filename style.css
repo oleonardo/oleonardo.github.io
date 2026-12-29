@@ -1808,6 +1808,15 @@ html[data-sound="on"] .sound-bars i {
   transition: opacity 0.4s ease;
 }
 
+/* (another world may be right behind it, and they are large and bright: a shade of its own) */
+.has-flight .work-head::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -90px -120px -80px -140px;
+  background: radial-gradient(closest-side, rgba(4, 7, 14, 0.86) 34%, rgba(4, 7, 14, 0.6) 62%, transparent);
+}
+
 .has-flight .work-lead {
   display: block;
 }
@@ -2686,6 +2695,15 @@ html.is-held,
   mask-image: linear-gradient(to bottom, transparent var(--cut), #000 calc(var(--cut) + 26px));
 }
 
+/* (nor does what has a scroll of its own, the contact on a phone, spring back at its end, where
+   it is taken off from) */
+@media (hover: none), (pointer: coarse) {
+  .is-game,
+  .is-game body {
+    overscroll-behavior-y: none;
+  }
+}
+
 /* (a game, on a touch screen: a finger flies, or flicks on to the next place) */
 .is-stick:not(.is-locked),
 .is-stick:not(.is-locked) body {
@@ -2810,9 +2828,13 @@ html.is-held,
   }
 
   /* (in the game there is no key: a line there says what a finger held down does) */
+  /* (a longer one in two lines: at its left there is what the area is called) */
   .is-game .free-bar .flight-help {
     position: static;
     display: block;
+    max-width: min(210px, calc(100vw - 180px));
+    line-height: 1.5;
+    text-wrap: balance;
     padding: 3px 9px 2px;
     background: rgba(4, 7, 14, 0.5);
     clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
@@ -2826,7 +2848,9 @@ html.is-held,
     left: var(--gutter);
     display: block;
     width: fit-content;
+    max-width: none;
     margin: 0 auto;
+    line-height: 1.7;
     text-align: center;
   }
 

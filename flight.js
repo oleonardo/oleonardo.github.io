@@ -62,9 +62,9 @@ const FLY = {
   cruise: 130, boost: 320, // by hand (units/s)
   turn: 1.35, climb: 1.25, // (rad/s, the stick all the way)
   dive: 1.5, lift: 0.42, rise: 1.7, // into a world, down to its clouds; up into them again, and back out (s)
-  near: 5.0, // from this many radii its card is up, whichever way it goes
-  sees: [2.3, 1.3], // flown at, or in sight of it at a halt, from this many times where it is best seen from (wide, tall)
-  touch: 1.55, // flown into, from this many
+  near: 3.0, // from this many radii its card is up, whichever way it goes
+  sees: [1.45, 1.15], // flown at, or in sight of it at a halt, from this many times where it is best seen from (wide, tall)
+  touch: 1.45, // flown into, from this many
   drive: 225, // along the road, to the next place
   far: 5.4, // out in the open, that much faster than near anything
   room: [170, 1450], // and that open it is: with the nearest place this near, and this far off
@@ -202,7 +202,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   }
   const tanV = (fov = view.fov) => Math.tan((fov * Math.PI) / 360);
   // a world, looked at from its best side: the camera there, and where the guide hangs in it
-  const cardTop = []; // (px; on a phone each world's card is under it: resize)
+  const cardTop = [], cardEnd = []; // (px; on a phone each world's card is under it, else at its left: resize)
   // Come to by hand, it is not taken round to that side: it hangs where it came to a stop (p),
   // or, come from afar, on the side it came from. { i, yaw, pitch, p }: see moor
   let berth = null;
@@ -214,11 +214,17 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     const S = out || {};
     S.yaw = yaw;
     S.pitch = pitch;
-    S.D = view.tall ? 11 : 10;
-    [S.sx, S.sy] = view.tall ? [0, -0.11] : [-0.12, -0.16];
+    S.D = view.tall ? 13 : 14;
+    [S.sx, S.sy] = view.tall ? [0, -0.11] : [-0.19, -0.16];
     // (its feet clear of the card)
-    if (view.tall && cardTop[i]) S.sy = clamp(1 - (2 * (cardTop[i] - 14)) / view.h + BODY / 2 / th / S.D, S.sy, 0.2);
-    S.cam = (S.cam || new V3()).copy(W.c).addScaledVector(F, -d).addScaledVector(R, -W.at[k][0] * ta * d).addScaledVector(U, -W.at[k][1] * th * d);
+    // (at its left, clear of that: a little farther over, or over it where it goes on under the guide)
+    const own = BODY / 2 / th / S.D, clear = cardEnd[i] ? (2 * (cardEnd[i] + 16 + 0.36 * own * view.h)) / view.w - 1 : -1;
+    if (!view.tall && clear < -0.06) S.sx = Math.max(S.sx, clear);
+    else if (cardTop[i]) S.sy = clamp(1 - (2 * (cardTop[i] - 14)) / view.h + own, S.sy, 0.2);
+    // (as large as it is, on a narrow screen it goes farther over: beside the guide, not behind it)
+    const across = view.tall ? W.at[k][0] : Math.max(W.at[k][0], S.sx + (Math.tan(Math.asin(1 / W.d[k])) + 0.045) / ta);
+    S.aside = Math.atan(across * ta); // (so far off the middle of the view it is, once there)
+    S.cam = (S.cam || new V3()).copy(W.c).addScaledVector(F, -d).addScaledVector(R, -across * ta * d).addScaledVector(U, -W.at[k][1] * th * d);
     S.p = (S.p || new V3()).copy(S.cam).addScaledVector(F, S.D).addScaledVector(R, S.sx * ta * S.D).addScaledVector(U, S.sy * th * S.D);
     if (B && B.p) {
       S.p.copy(B.p);
@@ -428,7 +434,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   const CALM = 1.7, LONG = 1.15; // (rad/s: how soon it is still; and at the longest)
   const best = (i) => WORLDS[i].d[view.tall ? 1 : 0]; // (its radii: where it is best seen from)
   const zone0 = (i) => Math.max(FLY.near, best(i) * 1.08), zone = (i) => Math.max(zone0(i), best(i) * FLY.sees[view.tall ? 1 : 0]);
-  const IN_VIEW = [[0.08, 0.6, -0.25, 0.3], [-0.5, 0.5, 0.05, 0.5]]; // (x, y: where its middle may be, on a wide screen and a tall one)
+  const IN_VIEW = [[0.08, 0.66, -0.25, 0.3], [-0.5, 0.5, 0.05, 0.5]]; // (x, y: where its middle may be, on a wide screen and a tall one)
   // (asked for: brought there by a course, it is to be looking at it)
   function moor(i, asked) {
     const W = WORLDS[i], d = ship.p.distanceTo(W.c);
@@ -436,8 +442,11 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // (so it is where it was flown at with the key down, and too slow to glide all the way)
     const short = bound.by && bound.by.world === W && d > best(i) * W.r * 1.3 && ship.v.length() < (d - best(i) * W.r) * 0.9;
     if (asked || short || d > zone(i) * W.r + 45) {
+      // (straight on along the line it is on, and turned aside from the world only as far as it is
+      // to be seen there: large as it is, to its side it would be a long way round)
+      const aside = slot(i, 0).aside;
       a.subVectors(W.c, ship.p);
-      goTo(i, false, { i, yaw: yawOf(a), pitch: clamp(pitchOf(a), -0.6, 0.6), p: null });
+      goTo(i, false, { i, yaw: wrapPi(yawOf(a) - aside), pitch: clamp(pitchOf(a), -0.6, 0.6), p: null });
       return;
     }
     // (on along the way it has, as far as its pace takes it; the world ahead, up to where it is
@@ -458,11 +467,11 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     const [x0, x1, y0, y1] = IN_VIEW[view.tall ? 1 : 0], th = tanV(), hx = Math.atan(th * (view.w / view.h)), hy = Math.atan(th);
     for (let n = 0; n < 4; n++) {
       aim(B.yaw, B.pitch, F);
-      a.copy(B.p).addScaledVector(F, -11);
+      a.copy(B.p).addScaledVector(F, view.tall ? -13 : -14);
       b.subVectors(W.c, a);
       // (beside the guide, not behind it: the nearer, the farther over)
       const dy = wrapPi(yawOf(b) - B.yaw), dp = pitchOf(b) - B.pitch, ta = Math.tan(hx);
-      const lo = view.tall ? x0 * hx : Math.max(x0 * hx, Math.atan(Math.min(0.42 * ta, W.r / b.length() + 0.052 - 0.06 * ta)));
+      const lo = view.tall ? x0 * hx : Math.max(x0 * hx, Math.atan(Math.min(0.56 * ta, W.r / b.length() + 0.07 - 0.15 * ta)));
       B.yaw = wrapPi(B.yaw + dy - clamp(dy, lo, x1 * hx));
       B.pitch = clamp(B.pitch + dp - clamp(dp, y0 * hy, y1 * hy), -0.9, 0.9);
     }
@@ -749,6 +758,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     }
     reframe(UP);
     landing = descent(o);
+    if (o && !o.ship && !o.line && api.onDown) api.onDown();
     // (to the line: no place of the page either. It is held to where that is now, and hangs there)
     if (o && o.line) note = null;
     if (o && o.line) Object.assign(landing, { s: null, line: { c: o.c.clone(), dir: o.dir.clone(), n: track.count, zone: !!o.zone }, going: o.going, yaw: 0 });
@@ -1520,13 +1530,15 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // (what it would only slide along, it goes round, well before; and off from in front of a
     // world, it comes round to the side of it, if the stick says nothing else)
     if (!course && go && out.face >= 0) {
-      const on = a.subVectors(worlds[out.face].c, ship.p).normalize().dot(F);
+      // (as long as it is in the way: headed clear of it, it goes where it is headed)
+      const W = worlds[out.face], d = a.subVectors(W.c, ship.p).length(), on = a.divideScalar(d).dot(F), inWay = 1 - ramp((d * Math.sqrt(Math.max(0, 1 - on * on))) / W.r, 1.3, 1.75);
       basis(ship.yaw, ship.pitch);
       if (Math.abs(mx) > 0.2) out.hand = Math.sign(mx); else if (!out.hand) out.hand = Math.sign(a.subVectors(worlds[(out.face + 1) % worlds.length].c, ship.p).dot(R)) || 1;
-      yv += out.hand * 1.15 * ramp(on, 0.35, 0.9) * (1 - 0.7 * Math.abs(mx)) * (1 - ramp(Math.abs(my), 0.4, 0.9)) * ramp(out.away, 0, 0.35);
+      yv += out.hand * 1.15 * ramp(on, 0.35, 0.9) * inWay * (1 - 0.7 * Math.abs(mx)) * (1 - ramp(Math.abs(my), 0.4, 0.9)) * ramp(out.away, 0, 0.35);
     }
     if (!course) {
-      for (const W of worlds) skirt(W.c, W.r * 1.22, W.r * 0.8, 0.5);
+      // (the one it is leaving, a little wider: there is where it goes on to, round it)
+      for (const W of worlds) { const by = W.i === out.face; skirt(W.c, W.r * (by ? 1.38 : 1.22), W.r * 0.8, by ? 0.75 : 0.5); }
       for (const S of SOLID) skirt(S.c, S.r * S.keep, 20 + ship.speed * 0.3, 1);
       yv += round1.yaw;
       pv += round1.pitch;
@@ -1582,8 +1594,10 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     for (const W of worlds) {
       const d = a.subVectors(ship.p, W.c).length();
       a.divideScalar(d);
-      // (by who is flying it: left to itself it does not go in)
-      if (go && !course && gifts.dash > 0.8 && d < W.r * FLY.touch && ship.speed > 35 && -a.dot(F) > 0.5) { enter(W.i); return; }
+      // (by who is flying it: left to itself it does not go in; and right at it: on the way past
+      // one as large as that, it is past it)
+      const at1 = -a.dot(F);
+      if (go && !course && gifts.dash > 0.8 && d < W.r * FLY.touch && ship.speed > 35 && at1 > 0.5 && d * Math.sqrt(Math.max(0, 1 - at1 * at1)) < W.r * 0.85) { enter(W.i); return; }
       const keep = W.r * 1.22;
       if (d < keep) {
         ship.p.copy(W.c).addScaledVector(a, keep);
@@ -3749,7 +3763,10 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     view.own = ownOf(quality.step);
     view.dpr = Math.min(view.own, quality.pin || fineOf(quality.step));
     space.ease(quality.pin ? 0 : quality.ease[quality.step]);
-    nodes.forEach((n, i) => { cardTop[i] = n.offsetHeight ? n.parentElement.offsetTop + n.parentElement.offsetHeight - n.offsetHeight : 0; });
+    nodes.forEach((n, i) => {
+      cardTop[i] = n.offsetHeight ? n.parentElement.offsetTop + n.parentElement.offsetHeight - n.offsetHeight : 0;
+      cardEnd[i] = n.offsetHeight ? n.parentElement.offsetLeft + n.offsetLeft + n.offsetWidth : 0;
+    });
     space.resize(w, h, view.dpr, view.own);
     fitOver();
     if (fresh || was !== view.tall) {
@@ -4202,12 +4219,12 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       let box = fit(l0), mute = hits(box);
       if (mute && !o.out) { const other = fit(o.mx + o.s / 2 - w); if (!hits(other)) { box = other; mute = false; } }
       // (where the story goes on is always told by name: under its frame, for there is a light over
-      // it; and with no room there over that, or over the guide, when it is right before it)
+      // it; and with no room there over that, or over the guide, when it is right before it; or else on it, or by its side)
       if (o.next && (mute || !o.out)) {
         mute = true;
-        for (const y of o.out ? [-56 - h] : [h + o.s + 16, 0, guide.on ? Math.min(0, guide.y - guide.h * 0.57 - h - 8 - t0) : 0]) {
+        for (const y of o.out ? [-56 - h] : [h + o.s + 16, 0, guide.on ? Math.min(0, guide.y - guide.h * 0.57 - h - 8 - t0) : 0, Math.round((h + o.s + 16) / 2), near >= 0 ? Math.round(headBox[3] - 18 - t0) : 0]) {
           low = y; t = t0 + low;
-          const q = [fit(l0), fit(o.mx - w / 2), fit(o.mx + o.s / 2 - w)].find((b) => !hits(b));
+          const q = [fit(l0), fit(o.mx - w / 2), fit(o.mx + o.s / 2 - w), fit(o.mx + o.s / 2 + 14)].find((b) => !hits(b));
           if (q) { box = q; mute = false; break; }
         }
         if (mute) { low = t1; t = t0 + low; }
@@ -4286,7 +4303,15 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       // (the frame of the one it is at keeps off its card, and off the title)
       if (is && o.i >= 0 && !out) s = Math.min(s, 2 * Math.min(clearOf(cardBox, x, y), clearOf(titleBox, x, y), y - (view.tall ? 82 : 92), view.h - y - 26) - 28);
       // (nor any other on the card, or the title)
-      if (!is && !out && near >= 0 && Math.min(clearOf(cardBox, x, y), clearOf(titleBox, x, y)) < s / 2 + 12) under = true;
+      // (but where the story goes on is told wherever that is: with a frame that fits in there; and
+      // right behind the one or the other, between the two)
+      const room1 = !is && !out && near >= 0 ? Math.min(clearOf(cardBox, x, y), clearOf(titleBox, x, y)) : 1e9;
+      if (room1 < s / 2 + 12) {
+        const y0 = headBox[3] - 30, y1 = cardBox[1];
+        if (!o.next || view.tall || (room1 < 27 && y1 - y0 < 96)) under = true;
+        else if (room1 >= 27) s = Math.max(26, 2 * room1 - 28);
+        else { s = 26; o.my = y = clamp(y, y0 + 28, y1 - 62); }
+      }
       // (a planet between: it is only marked, as something that far off is)
       if (text) o.veiled = by && !out && behind(lens.p, o.c);
       // Marked: what there is to see from here; flying by hand, what is out of sight too.
@@ -4894,20 +4919,22 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   });
   hear(window, 'keyup', (e) => { const k = KEYS[e.code]; if (k) key[k] = 0; if (k === 'go') bound.push = -1; letOff(e.code); });
   hear(window, 'blur', freeHands);
-  let press = null, held = false; // (held: the press under way was a hold, no click)
+  let press = null, stuck = null, freed = -1e4, held = false; // (stuck: the finger on the stick, till it is off the screen; freed: when one that was no tap was)
+  // (held: the press under way was a hold, no click)
   // (what has a use of its own, and, till it is in the air, whatever there is to read)
-  const USES = 'a, button:not(.mark, .avatar-hit), .project-card, dialog, .sound-gate', FORMS = `${USES}, input, textarea, select, label, .terminal, .seat-panel, .topbar`, READS = `${USES}, .avatar-hit, input, textarea, select, label, form, .tl-card, .terminal, .seat-panel, .phase, .layer, .level, .proof, p, h1, h2, h3, h4, .topbar, .footer`;
+  const USES = 'a, button:not(.mark, .avatar-hit), .project-card, dialog, .sound-gate', FIELDS = `${USES}, input, textarea, select, label, .seat-panel, .topbar`, FORMS = `${FIELDS}, .terminal`, READS = `${USES}, .avatar-hit, input, textarea, select, label, form, .tl-card, .terminal, .seat-panel, .phase, .layer, .level, .proof, p, h1, h2, h3, h4, .topbar, .footer`;
   hear(document, 'pointerdown', (e) => {
     const touch = e.pointerType !== 'mouse';
     if (shownRound()) { if (e.button === 0 && !(e.target.closest && e.target.closest('.tour-skip'))) tour.ask(); return; }
     if (!touch) { held = false; return; } // (its keys: see grips)
     if (e.button !== 0 || !free() || (!pilot && !game)) return;
     // (on a world's marker too: held, it is the stick; tapped, it is that world)
-    if (!e.target.closest || e.target.closest(mode === 'hand' ? USES : game ? FORMS : READS)) return;
+    // (nor is the contact's console, half of a phone's screen, in the way: only its fields are)
+    if (!e.target.closest || e.target.closest(mode === 'hand' ? USES : game ? (long ? FIELDS : FORMS) : READS)) return;
     // (the other thumb, with one on the stick)
     if (hold && e.pointerId !== hold.id && mode === 'hand') { gun.finger = e.pointerId; trigger('finger'); return; }
     held = false;
-    press = { x: e.clientX, y: e.clientY, id: e.pointerId, t: performance.now(), rest: !pilot, off: false, touch, far: 0 };
+    press = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, id: e.pointerId, t: performance.now(), rest: !pilot, off: false, touch, far: 0 };
     // (a click is not a hold: it takes a moment, or a move. Nor is a flick, app.js: from rest
     // a finger has to stay)
     press.timer = setTimeout(grab, pilot ? 0 : 240);
@@ -4919,6 +4946,7 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     held = true;
     press = null;
     if (!takeOff()) { hold = null; return; }
+    if (hold && hold.touch) stuck = hold;
     document.documentElement.classList.add('is-held');
   }
   // (a hold on the page marks no text; nor does the mouse, drawn over the space: but in a field)
@@ -4952,13 +4980,17 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
       press.y = e.clientY;
       // (a finger that sets off at once is on its way to a flick; if it doesn't let go, it
       // is the stick after all)
-      // (where the page has a scroll of its own, it is that)
-      if (far && press.rest && long) { clearTimeout(press.timer); press = null; } else if (far && press.rest) { if (!press.off) { press.off = true; clearTimeout(press.timer); press.timer = setTimeout(grab, 420); } } else if (far) grab();
+      // (where the page has a scroll of its own, it is that: as far as there is any of it left)
+      if (far && press.rest && long && !pastEnd(e)) { clearTimeout(press.timer); press = null; } else if (far && press.rest) { if (!press.off) { press.off = true; clearTimeout(press.timer); press.timer = setTimeout(grab, 420); } } else if (far) grab();
     }
   }, { passive: true });
+  // (up, from the very end of the page: there is nothing more of it to come, so that is no scroll)
+  const atEnd = () => { const D = document.documentElement; return D.scrollHeight - window.scrollY - window.innerHeight < 4; };
+  const pastEnd = (o) => !!press && press.sy - o.clientY > 1 && press.sy - o.clientY > Math.abs(o.clientX - press.sx) && atEnd();
   // (the finger that took the stick over a page that scrolls does not scroll it too)
-  if (coarse.matches) document.addEventListener('touchmove', (e) => { if (hold && e.cancelable) e.preventDefault(); }, { passive: false });
+  if (coarse.matches) hear(document, 'touchmove', (e) => { if (e.cancelable && (hold || (press && press.rest && long && e.touches.length === 1 && pastEnd(e.touches[0])))) e.preventDefault(); }, { passive: false });
   const drop = (e) => {
+    if (stuck && e.pointerId === stuck.id) { if (performance.now() - stuck.t > 280) freed = performance.now(); stuck = null; }
     if (e.pointerId === gun.finger) { gun.finger = null; letOff('finger'); return; }
     // (one that only taps, in the air: that is what to shoot at)
     const shoots = (o) => { if (mode === 'hand' && !o.key && e.type === 'pointerup' && !(e.target.closest && e.target.closest('.mark'))) trigger(null, 3, { x: e.clientX, y: e.clientY }); };
@@ -4968,6 +5000,9 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
   };
   hear(window, 'pointerup', drop);
   hear(window, 'pointercancel', drop);
+  // (come down with the finger still on the stick, there may be a key of the page's under it by
+  // now: to let go of the one is not to press the other)
+  hear(document, 'click', (e) => { if (e.detail > 0 && performance.now() - freed < 400) { freed = -1e4; e.preventDefault(); e.stopPropagation(); } }, { capture: true });
   // The mouse's keys (grips). On the page they are the page's.
   hear(document, 'mousedown', (e) => {
     // (with Ctrl it is the right one, as a Mac has it)
@@ -5022,8 +5057,9 @@ export async function start({ stage, canvas, places = [], low = false, reducedDa
     // flown by hand: off, and down again (on: whether it is); the page to be at a place's own
     // part of it; and from the page: its scroll taken up again (whether that is meant: what is
     // left of one from before it set off is not), a link of it
-    // onNext: the place the story goes on at is another now
-    onFree: null, onPlace: null, onNext: null, get next() { return trail.next; }, get abroad() { return abroad(); }, get roams() { return roams(); },
+    // onDown: it is on its way down to the place it was last told of; onNext: the place the story
+    // goes on at is another now
+    onFree: null, onPlace: null, onDown: null, onNext: null, get next() { return trail.next; }, get abroad() { return abroad(); }, get roams() { return roams(); },
     pull() { if (shownRound()) return false; if (mode === 'hand' && out.t > 0.6) out.pulled = true; return mode !== 'hand' || out.pulled; },
     drive,
     // (to that place, by its order in the page: from the air, or taking off for it)

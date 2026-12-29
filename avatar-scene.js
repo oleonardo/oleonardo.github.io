@@ -2377,23 +2377,32 @@ export async function start({ reduced = false } = {}) {
 
   // Docked, at the contact: it gets on the top edge of the console as that comes up under
   // its corner, and goes up with it. Nothing there is ever behind it.
-  const ride = { k: 0, px: 0, out: 0, was: '' };
+  // (off from there it leaves from where it was, whatever becomes of the console. With that scrolled
+  // up out of sight, and it with it, it does not come down from over the top of the screen: it is
+  // in its corner, there little by little)
+  //   to: how far up it is; away: flying; lost: it was out of sight; seen: how much of it is there
+  const ride = { k: 0, px: 0, out: 0, was: '', to: 0, away: false, lost: false, seen: 1 };
   function stepRide(dt) {
     const on = view.dock && section === 'contato' && !!nodes.terminal;
     ride.k += ((on ? 1 : 0) - ride.k) * damp(9, dt);
     if (ride.k < 0.002) ride.k = 0;
     if (ride.k > 0.998) ride.k = 1;
+    const away = roaming();
+    if (away !== ride.away) { ride.away = away; ride.lost = away && ride.out * ride.k > 0.5; ride.seen = ride.lost ? 0 : 1; }
+    ride.seen = Math.min(1, ride.seen + dt / 0.28);
     let to = 0;
-    if (ride.k && nodes.terminal) {
+    if (away) to = ride.lost ? 0 : ride.to;
+    else if (ride.k && nodes.terminal) {
       const T = nodes.terminal.getBoundingClientRect(), foot = window.innerHeight - 12;
       to = Math.max(0, foot - (T.top - 9));
       // (up at the bar it is out of sight)
       ride.out = smooth(clamp01((barBottom + 26 - (T.top - 9 - view.spot.h)) / 34));
     } else ride.out = 0;
+    ride.to = to;
     ride.px = to * ride.k;
     const up1 = view.dock && !view.full && ride.px > 0.2 ? `0px ${(-ride.px).toFixed(1)}px` : '';
     if (up1 !== ride.was) { ride.was = up1; canvas.style.translate = up1; }
-    const o = view.dock && !roaming() && ride.out * ride.k > 0.01 ? (1 - ride.out * ride.k).toFixed(2) : ''; // (out flying, it is not up there on the console)
+    const o = !view.dock ? '' : away ? (ride.seen < 1 ? smooth(ride.seen).toFixed(2) : '') : ride.out * ride.k > 0.01 ? (1 - ride.out * ride.k).toFixed(2) : ''; // (out flying, it is not up there on the console)
     if (canvas.style.opacity !== o) canvas.style.opacity = o;
   }
 

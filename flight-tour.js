@@ -63,7 +63,8 @@ export function createTour({ M, ship, home, sfx, soft, say, seen }) {
     b.copy(r0.dir).normalize();
     c.crossVectors(b, UP).normalize();
     pass(r0.p, b.clone().multiplyScalar(-128).addScaledVector(UP, 17).addScaledVector(c, -26), b.clone().multiplyScalar(-24).addScaledVector(UP, 3).addScaledVector(c, -4), b.clone().multiplyScalar(60), r1.p.clone().sub(r0.p).lerp(r2.p.clone().sub(r0.p), 0.3), { side: 0.04, name: M.track.name, say: 'Passe pelas argolas e conquiste o super ataque.' });
-    pass(M.worlds[0].c, v(-150, 46, 330), v(-128, 34, 262), v(-60, 4, 0), v(-70, 8, -40), { side: 0.02, on: 52, name: 'Mundos dos projetos', say: 'Pouse em cada um e veja o que construí.' });
+    const W0 = M.worlds[0], w = (x, y, z) => v(x, y, z).multiplyScalar(W0.r); // (in its radii: it is large)
+    pass(W0.c, w(-1.55, 0.48, 3.3), w(-1.42, 0.40, 2.95), w(-0.6, 0.04, 0), w(-0.66, 0.08, -0.3), { side: 0.02, on: 0.5 * W0.r, name: 'Mundos dos projetos', say: 'Pouse em cada um e veja o que construí.' });
     const Z = M.zones[0];
     pass(Z.c, v(-520, 60, 1290), v(-450, 40, 1130), v(0, 0, 0), v(30, 0, 0), { side: 0.06, on: 80, name: 'Regiões de clima', say: 'Atravesse uma delas e o robô evolui.' });
     b.copy(M.gate.n);

@@ -39,10 +39,10 @@ export const WIDE = 1.5;
 // az, el the way the camera looks (0: down the road, -z; + to the right / up), d how far
 // from it, in its radii, at where its middle comes on screen (-1..1; [wide, tall] screens).
 export const WORLDS = [
-  { key: 'ai-dlc', c: out(150, -14, -560), r: 60, air: 1.16, reach: 1.75, az: 0.3, el: -0.1, d: [3.5, 5.6], at: [[0.4, 0.02], [0, 0.3]] },
-  { key: 'banco-abc', c: out(-430, 96, -1180), r: 60, air: 1.2, reach: 1.6, az: -0.42, el: 0.1, d: [3.5, 5.4], at: [[0.4, 0.02], [0, 0.3]] },
-  { key: 'ciee', c: out(420, -96, -1900), r: 92, air: 1.07, reach: 2.6, az: 0.265, el: -0.2, d: [4.1, 6.9], at: [[0.42, 0.04], [0, 0.3]] },
-  { key: 'app-ouze', c: out(-330, 40, -2660), r: 64, air: 1.12, reach: 1.5, az: -0.3, el: -0.06, d: [3.3, 5.2], at: [[0.42, 0.02], [0, 0.3]] },
+  { key: 'ai-dlc', c: out(150, -14, -560), r: 300, air: 1.07, reach: 1.7, az: 0.3, el: -0.1, d: [2.5, 4.2], at: [[0.5, 0.02], [0, 0.34]] },
+  { key: 'banco-abc', c: out(-430, 96, -1180), r: 300, air: 1.2, reach: 1.5, az: -0.42, el: 0.1, d: [2.55, 4.2], at: [[0.5, 0.02], [0, 0.34]] },
+  { key: 'ciee', c: out(420, -96, -1900), r: 380, air: 1.035, reach: 2.5, az: 0.265, el: -0.2, d: [3.0, 5.1], at: [[0.5, 0.04], [0, 0.34]] },
+  { key: 'app-ouze', c: out(-330, 40, -2660), r: 315, air: 1.055, reach: 1.45, az: -0.3, el: -0.06, d: [2.45, 4.1], at: [[0.5, 0.02], [0, 0.34]] },
 ];
 export const GATE = { c: out(190, 74, -3420), r: 58, n: new V3(-0.36, -0.03, 0.93).normalize() };
 
